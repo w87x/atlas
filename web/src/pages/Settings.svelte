@@ -60,13 +60,31 @@
   const retStatuses = ['done', 'failed', 'cancelled', 'partial'];
   const toggleRetStatus = (s, on) => { const cur = new Set(ret.task_statuses || []); on ? cur.add(s) : cur.delete(s); ret.task_statuses = [...cur]; };
   let gr = $state({ code_review_off: false, tool_repeat_warn: 3, tool_repeat_abort: 5, text_repeat_abort: 2, tool_fail_warn: 3, tool_fail_block: 6, stall_off: false, stall_min: 20, autonomous_boost_pct: 50, autonomous_max_iterations: 60, task_token_warn: 700000, task_token_max: 1200000 });
+  // subtasks: whether Atlas may fork short-lived sub-runs of itself, and how far (settings key "subtasks")
+  let sub = $state({ enabled: true, max_per_run: 3, max_depth: 1 });
   let nf = $state({ ask: { show: true, external: false }, error: { show: true, external: true }, connection: { show: true, external: false } });
   let cleaning = $state(false);
-  async function cleanNow() {
+  // Clean up now runs the retention sweep without waiting for the hourly tick; non-zero days
+  // override the configured retention for this one run (0 = as configured, save the edit first).
+  async function cleanNow(logsDays = 0, tasksDays = 0) {
     cleaning = true;
-    const r = await call('maintenance.cleanup');
+    const r = await call('maint.cleanup', { logs_days: logsDays, tasks_days: tasksDays });
     cleaning = false;
-    if (r) toast(`Removed ${r.logs} log entries, ${r.tasks} tasks, ${r.sessions} sessions`);
+    if (r) toast(r.summary || `Removed ${r.logs} log entries, ${r.tasks} tasks, ${r.sessions} sessions`);
+  }
+  let sweep = $state({ logs: 0, tasks: 0 }); // the Maintenance card's one-off day overrides
+  // the resets are double-guarded: this dialog lists what survives and unlocks only once RESET is typed
+  let reset = $state(null); // { scope, confirm, busy } while the dialog is open
+  let resetOpen = $state(false);
+  function openReset(scope) { reset = { scope, confirm: '', busy: false }; resetOpen = true; }
+  async function doReset() {
+    reset.busy = true;
+    const ok = await call('maint.reset', { scope: reset.scope });
+    reset.busy = false;
+    if (!ok) return; // the error was toasted; the dialog stays open to retry or cancel
+    resetOpen = false;
+    toast(reset.scope === 'all' ? 'Erased — like a fresh install' : 'Produced data erased — keys and integrations kept');
+    // nothing else to reset here: the server cancels running work, re-seeds and re-emits status
   }
   const zones = (() => { try { return Intl.supportedValuesOf('timeZone'); } catch { return ['UTC']; } })();
   const zoneOpts = [{ value: '', label: '(system)' }, ...zones.map((z) => ({ value: z, label: z }))];
@@ -97,6 +115,12 @@
       });
       loadSetting('retention', ret).then((v) => (ret = v));
       loadSetting('guardrails', gr).then((v) => (gr = v));
+      loadSetting('subtasks', sub).then((v) => {
+        // 0 means "use the built-in default" on the server; show the real number instead
+        if (!v.max_per_run) v.max_per_run = 3;
+        if (!v.max_depth) v.max_depth = 1;
+        sub = v;
+      });
       loadSetting('notifications', nf).then((v) => (nf = v));
     });
   });
@@ -742,6 +766,13 @@
           <Switch checked={!gr.code_review_off} label="when a coding task finishes: run the project's checks and have Reviewer judge the diff (shown in Library → Code)" onchange={(v) => (gr.code_review_off = !v)} />
           <div class="row"><Button variant="primary" onclick={() => saveSetting('guardrails', gr, 'Saved')}>Save</Button></div>
         </Panel>
+        <Panel title="Subtasks" id="set.subtasks" collapsible resizable>
+          <Switch bind:checked={sub.enabled} label="subtasks — Atlas may fork short-lived sub-runs of itself for independent work" />
+          <div class="sm mute">A child is the same agent on the same queue, marked under its parent: it never shows on its own in the belts and failure notices — a failed sub-task is its parent's business.</div>
+          <div class="two"><Field label="Max per run" hint="subtask calls one run may fork; default 3"><NumberInput bind:value={sub.max_per_run} min={1} max={6} step={1} /></Field>
+            <Field label="Max depth" hint="how deep sub-runs may fork sub-runs; default 1 — children cannot fork"><NumberInput bind:value={sub.max_depth} min={1} max={3} step={1} /></Field></div>
+          <div class="row"><Button variant="primary" onclick={() => saveSetting('subtasks', sub, 'Saved')}>Save</Button></div>
+        </Panel>
         <Panel title="Memory · digesting" hint="Digesting turns raw chat messages into stored facts. It runs after enough messages wait (or the oldest is 20 minutes old). Auto-merge folds near-duplicate banks together." id="set.memory-digesting" collapsible resizable>
           <div class="sm mute">Raw conversation is distilled into facts on this cadence; new messages also wake the pipeline sooner.</div>
           <div class="two"><Field label="Digest raw messages every (s)"><NumberInput bind:value={mem.process_every_s} min={30} max={86400} step={30} unit="s" /></Field><Field label="Batch size"><NumberInput bind:value={mem.raw_batch} min={5} max={200} step={5} /></Field></div>
@@ -778,7 +809,25 @@
           <div class="sm mute">How long finished tasks (with their agent sessions) and log entries are kept. 0 keeps them forever. Cleanup runs hourly.</div>
           <div class="two"><Field label="Finished tasks"><NumberInput bind:value={ret.tasks_days} min={0} max={3650} step={5} unit="days" /></Field><Field label="Logs"><NumberInput bind:value={ret.logs_days} min={0} max={3650} step={1} unit="days" /></Field></div>
           <Field label="Remove tasks that ended as" hint="none ticked = every finished task. “partial” runs are resumable, so they are kept unless ticked."><div class="row wrap gap-12">{#each retStatuses as st}<Checkbox checked={(ret.task_statuses || []).includes(st)} label={st} onchange={(v) => toggleRetStatus(st, v)} />{/each}</div></Field>
-          <div class="row"><Button variant="primary" onclick={() => saveSetting('retention', ret, 'Saved')}>Save</Button><Button loading={cleaning} onclick={cleanNow}>Clean now</Button></div>
+          <div class="row"><Button variant="primary" onclick={() => saveSetting('retention', ret, 'Saved')}>Save</Button><Button loading={cleaning} onclick={() => cleanNow()}>Clean now</Button></div>
+        </Panel>
+        <Panel title="Maintenance" id="set.maintenance" collapsible resizable>
+          <div class="sm mute">What the sweep is set to right now (edit it in Retention above). It runs hourly on its own; the button runs it at once — old logs first, then finished tasks, then the sessions that belonged to them.</div>
+          <div class="kv"><span>Finished tasks kept</span><b>{ret.tasks_days ? `${ret.tasks_days} days` : 'forever'}</b></div>
+          <div class="kv"><span>…removed when the tasks ended as</span><b>{ret.task_statuses?.length ? ret.task_statuses.join(', ') : 'any status'}</b></div>
+          <div class="kv"><span>Logs kept</span><b>{ret.logs_days ? `${ret.logs_days} days` : 'forever'}</b></div>
+          <h4>One-off sweep</h4>
+          <div class="sm mute">Clean older than this many days, just this once; leave at 0 to use the configured retention.</div>
+          <div class="two"><Field label="Finished tasks"><NumberInput bind:value={sweep.tasks} min={0} max={3650} step={1} unit="days" /></Field><Field label="Logs"><NumberInput bind:value={sweep.logs} min={0} max={3650} step={1} unit="days" /></Field></div>
+          <div class="row"><Button variant="primary" loading={cleaning} onclick={() => cleanNow(sweep.logs, sweep.tasks)}>Clean up now</Button></div>
+        </Panel>
+        <Panel title="Reset — danger zone" tone="err" id="set.reset" collapsible resizable>
+          <div class="sm mute">Wipes this atlas on purpose. Running work is cancelled first; the server then re-seeds and re-emits its state, so the app comes back empty by itself.</div>
+          <div class="row"><Button variant="danger" onclick={() => openReset('data')}>Erase produced data (keep keys & integrations)</Button></div>
+          <div class="sm mute">Tasks, chats, memory, briefings, artifacts, logs and usage history go. Keys and integrations stay.</div>
+          <hr />
+          <div class="row"><Button variant="danger" onclick={() => openReset('all')}>Erase everything (fresh install)</Button></div>
+          <div class="sm mute">Everything above plus the keys and integrations — an empty database, like the very first run.</div>
         </Panel>
       </div>
     {:else if tab === 'notify'}
@@ -872,6 +921,28 @@
     <Field label="Chain (first is tried first)"><OrderedList bind:value={lst.models} options={listModelOpts} addLabel="add model…" /></Field>
   {/if}
   {#snippet footer()}<Button variant="ghost" onclick={() => (lOpen = false)}>Cancel</Button><Button variant="primary" disabled={!lst?.name?.trim() || !lst?.models?.length} onclick={saveList}>Save</Button>{/snippet}
+</Modal>
+
+<Modal bind:open={resetOpen} tone="err" title={reset?.scope === 'all' ? 'Erase everything' : 'Erase produced data'} width={520}>
+  {#if reset}
+    {#if reset.scope === 'data'}
+      <div class="sm">Tasks, chats, memory, briefings, artifacts, logs and usage history are erased for good.</div>
+      <div class="sm mute">What survives:</div>
+      <div class="sm pre">API keys &amp; providers
+models &amp; fallback lists
+MCP servers
+skills &amp; skill hubs
+tool settings &amp; plugins
+document sources (their indexed chunks go)
+Telegram topics
+all settings</div>
+    {:else}
+      <div class="sm">The database is emptied completely — everything the app produced, and everything it was wired up with.</div>
+      <div class="sm mute">Nothing survives: API keys, providers, models, MCP servers, skills, tool settings, document sources, Telegram wiring and settings go too — like a fresh install. Run “Erase produced data” instead if you only mean to clear the work.</div>
+    {/if}
+    <Field label="Type RESET to confirm" hint="there is no undo"><Input bind:value={reset.confirm} placeholder="RESET" /></Field>
+  {/if}
+  {#snippet footer()}<Button variant="ghost" onclick={() => (resetOpen = false)}>Cancel</Button><Button variant="danger" disabled={(reset?.confirm || '').trim() !== 'RESET'} loading={reset?.busy} onclick={doReset}>Erase</Button>{/snippet}
 </Modal>
 
 <style>

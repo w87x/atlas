@@ -43,6 +43,7 @@ var Actions = []Action{
 	{"memory_dedupe", "Decide whether a new fact repeats or corrects an old one", "Memory", "aux"},
 	{"skill_tidy", "Merge skills that teach the same procedure", "Autonomy", "main"},
 	{"memory_sweep", "Judge look-alike facts across the whole memory and merge true duplicates", "Memory", "main"},
+	{"memory_crosscheck", "Cross-check batched facts against each other: retire duplicates, fold complementary ones into one enriched fact", "Memory", "main"},
 	{"memory_rerank", "Re-rank memory search results", "Memory", "aux"},
 	{"memory_reflect", "Draw conclusions from facts (reflection)", "Memory", "aux"},
 	{"memory_analyze", "Deep analysis: insights, questions, contradictions", "Memory", "main"},

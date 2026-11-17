@@ -35,7 +35,7 @@ import (
 
 // Version is overridden at release build time via -ldflags "-X atlas/internal/app.Version=vX.Y.Z"
 // (see .github/workflows/release.yml); a plain `go build` keeps this default.
-var Version = "0.6.0"
+var Version = "0.6.1"
 
 type App struct {
 	Cfg *config.Config
@@ -530,7 +530,7 @@ func (a *App) kbLoop(ctx context.Context) {
 
 func (a *App) memoryLoop(ctx context.Context) {
 	for {
-		cfg := settings.Load(ctx, a.Settings, settings.KeyMemory, settings.Memory{ProcessEvery: 300, RawBatch: 40})
+		cfg := settings.Load(ctx, a.Settings, settings.KeyMemory, settings.Memory{ProcessEvery: 300, RawBatch: 40, CrossCheck: true})
 		if cfg.ProcessEvery < 30 {
 			cfg.ProcessEvery = 300
 		}
@@ -663,6 +663,26 @@ func (a *App) memoryLoop(ctx context.Context) {
 				a.Logf("info", "memory", "%s", sw)
 			}
 			a.memJob("duplicate sweep", fmt.Sprintf("%d pairs, %d merged", sw.Pairs, sw.Merged), sw.Changes() > 0, err)
+			// neither storing nor the pair sweep ever shows a bank to the model as a whole; the cross-check
+			// sends batches of unchecked facts from one bank together, so duplicates and complementary
+			// fragments get folded even when they never looked alike enough to become a pair
+			a.memStage("cross-checking")
+			if cfg.CrossCheck {
+				crs, err := a.Memory.CrossCheckRun(ctx, 3)
+				if err != nil {
+					a.Logf("warn", "memory", "cross-check failed: %v", err)
+				}
+				folded := 0
+				for _, cr := range crs {
+					folded += cr.Changes()
+					if cr.Changes() > 0 {
+						a.Logf("info", "memory", "%s", cr)
+					}
+				}
+				a.memJob("cross-check", fmt.Sprintf("%d batches, %d facts folded", len(crs), folded), folded > 0, err)
+			} else {
+				a.memJob("cross-check", off, false, nil)
+			}
 			if cfg.SynthOff {
 				a.memJob("synthesis", off, false, nil)
 			} else {

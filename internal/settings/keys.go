@@ -281,6 +281,13 @@ type Memory struct {
 	// level-3 principles once SynthAfter new lower-level items exist (0 = 6) unless SynthOff.
 	SynthOff   bool `json:"synth_off"`
 	SynthAfter int  `json:"synth_after"`
+	// Cross-check (memory.CrossCheckRun): whole batches of one bank's unchecked facts go to the model
+	// together — full duplicates are retired and complementary fragments merged into one enriched fact —
+	// batch after resumable batch. On by default; a settings blob saved before this field existed reads
+	// false, so the Settings page pre-checks the switch. CrossCheckBatch is how many facts one batch holds
+	// (0 = 24, clamped to 8-60).
+	CrossCheck      bool `json:"cross_check"`
+	CrossCheckBatch int  `json:"cross_check_batch"`
 }
 
 type Onboarding struct {
