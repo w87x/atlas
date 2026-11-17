@@ -22,9 +22,9 @@
 
 <style>
   .ov { position: fixed; inset: 0; z-index: 2100; background: rgba(0, 4, 0, 0.72); display: flex; align-items: flex-start; justify-content: center; padding: 6vh 12px 12px; overflow: auto; }
-  .dlg { --c: var(--line-3); background: var(--bg-1); border: 1px solid var(--c); box-shadow: 0 12px 48px rgba(0, 0, 0, 0.8), var(--glow); display: flex; flex-direction: column; max-height: 88vh; }
-  .dlg.attn { --c: var(--attn); box-shadow: 0 12px 48px rgba(0, 0, 0, 0.8), var(--glow-attn); }
-  .dlg.err { --c: var(--err); background: color-mix(in srgb, var(--err-bg) 92%, var(--bg-1)); box-shadow: 0 12px 48px rgba(0, 0, 0, 0.8), var(--glow-err); }
+  .dlg { --c: var(--line-3); --tone: var(--fg); --tone-g: var(--glow-sm); background: var(--bg-1); border: 1px solid var(--c); box-shadow: 0 12px 48px rgba(0, 0, 0, 0.8), var(--glow); display: flex; flex-direction: column; max-height: 88vh; }
+  .dlg.attn { --c: var(--attn); --tone: var(--attn); --tone-g: var(--glow-attn); box-shadow: 0 12px 48px rgba(0, 0, 0, 0.8), var(--glow-attn); }
+  .dlg.err { --c: var(--err); --tone: var(--err); --tone-g: var(--glow-err); background: color-mix(in srgb, var(--err-bg) 92%, var(--bg-1)); box-shadow: 0 12px 48px rgba(0, 0, 0, 0.8), var(--glow-err); }
   .dlg.err header, .dlg.err footer { background: color-mix(in srgb, var(--err) 12%, var(--bg-1)); }
   .dlg.err .t { color: var(--err-hi); }
   /* neutral chrome on the red dialog: the green line, close and cancel controls would clash with it */

@@ -12,10 +12,10 @@
 
 <style>
   .inp { display: flex; align-items: center; width: 100%; background: var(--bg); border: 1px solid var(--line-2); border-radius: var(--r); }
-  .inp:focus-within { border-color: var(--fg); box-shadow: var(--glow-sm); }
+  .inp:focus-within { border-color: var(--tone, var(--fg)); box-shadow: var(--tone-g, var(--glow-sm)); }
   .invalid { border-color: var(--err-dim); }
   .disabled { opacity: 0.5; }
-  input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; padding: 3px 7px; color: var(--fg-hi); caret-color: var(--fg); }
+  input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; padding: 3px 7px; color: var(--fg-hi); caret-color: var(--tone, var(--fg)); }
   .sm input { padding: 1px 5px; font-size: var(--fs-sm); }
   input::placeholder { color: var(--fg-faint); }
   .eye { background: none; border: 0; color: var(--fg-mute); padding: 0 6px; }

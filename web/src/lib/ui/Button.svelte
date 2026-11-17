@@ -10,7 +10,7 @@
 
 <style>
   .btn {
-    --c: var(--fg); --cbg: var(--bg-3); --cg: var(--glow-sm);
+    --c: var(--tone, var(--fg)); --cbg: var(--bg-3); --cg: var(--tone-g, var(--glow-sm));
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
     background: transparent; color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
     border-radius: var(--r); padding: 3px 11px; line-height: 1.3;

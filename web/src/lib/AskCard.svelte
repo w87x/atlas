@@ -19,7 +19,7 @@
 <div class="ask" class:compact>
   <div class="q">
     <span class="tag">{confirm ? 'CONFIRM' : 'QUESTION'}</span>
-    <span class="who">{ask.agent}</span>
+    <span class="who">{ask.agent_display || ask.agent}</span>
     {#if confirm || items.length === 1}<span class="txt">{ask.text}</span>{/if}
     {#if ask.since}<span class="age">waiting {ago(ask.since)}</span>{/if}
   </div>

@@ -32,6 +32,7 @@
   let listOpen = $state(false); // narrow screens: the chat list is a drawer
   const busy = $derived(!!S.chatBusy[S.chatTopic]);
   const topic = $derived(S.chatTopic);
+  const me = $derived(S.status?.name || 'Atlas'); // the assistant's display name (Settings → personality)
   const chatAsks = $derived(asksForChat(S.asks, topic));
   // questions born as tasks (the interview; anything asked from a chat that grew into a task) have no
   // topic — they render pinned here, above the composer, in the open conversation (App's bar excludes
@@ -264,7 +265,7 @@
           {@const m = it.m}
           {#if m.moved_from && it.first}<div class="mv">↳ from “{m.moved_title}”</div>{/if}
           {#if m.role === 'user'}
-            <div class="m user" class:steer={m.steered}><span class="who">{S.userName || 'user'}:</span>{#if m.steered}<span class="steertag" title="sent while Atlas was working — it steers the current turn">↳ steering</span>{/if}<span class="tx"><span class="pre">{m.text}</span>
+            <div class="m user" class:steer={m.steered}><span class="who">{S.userName || 'user'}:</span>{#if m.steered}<span class="steertag" title={`sent while ${me} was working — it steers the current turn`}>↳ steering</span>{/if}<span class="tx"><span class="pre">{m.text}</span>
               {#if m.images?.length}<span class="pics">{#each m.images as id}<a href={artifactUrl(id)} target="_blank" rel="noopener noreferrer"><img src={artifactUrl(id)} alt="attached" loading="lazy" /></a>{/each}</span>{/if}</span><span class="ts" title={stamp(m.created_at)}>{clock(m.created_at)}</span></div>
           {:else if m.role === 'system'}
             <div class="m sys" class:bad={m.text.startsWith('Error')}><span class="who">system:</span><span class="tx pre">{m.text}</span></div>
@@ -273,11 +274,11 @@
           {/if}
         {/if}
       {:else}
-        <div class="m agent"><span class="who"><span class="gl"><Glyph name="Atlas" /></span>Atlas:</span><span class="tx">Hi! I'm Atlas — tell me what you need and I'll take it from there. Type <code>/</code> for commands.</span></div>
+        <div class="m agent"><span class="who"><span class="gl"><Glyph name="Atlas" /></span>{me}:</span><span class="tx">Hi! I'm {me} — tell me what you need and I'll take it from there. Type <code>/</code> for commands.</span></div>
       {/each}
       <!-- clarification questions from an agent that really does not know what to do sit here, in the conversation, as one form -->
       {#each chatAsks as a (a.id)}
-        <div class="m askrow"><span class="who"><span class="gl"><Glyph name={a.agent} /></span>{a.agent} needs you:</span><div class="tx askbox"><AskCard ask={a} /></div></div>
+        <div class="m askrow"><span class="who"><span class="gl"><Glyph name={a.agent} /></span>{a.agent_display || a.agent} needs you:</span><div class="tx askbox"><AskCard ask={a} /></div></div>
       {/each}
     </div>
     {#if unread > 0}<button class="pill" onclick={toBottom}>↓ {unread} new</button>{/if}
@@ -301,14 +302,14 @@
       {#each pinnedAsks as a (a.id)}
         <button type="button" class="pinrow" onclick={() => { askModal = a; askOpen = true; }} title="open the question form">
           <span class="pglyph"><Glyph name={a.agent} size={12} /></span>
-          <span class="ptxt ellipsis grow">{a.agent} needs you — {a.items?.length || 1} question{(a.items?.length || 1) === 1 ? '' : 's'}</span>
+          <span class="ptxt ellipsis grow">{a.agent_display || a.agent} needs you — {a.items?.length || 1} question{(a.items?.length || 1) === 1 ? '' : 's'}</span>
           <span class="pbtn">Answer</span>
         </button>
       {/each}
     </div>
   {/if}
 
-  <Modal bind:open={askOpen} title={askModal ? `${askModal.agent} needs you` : ''} width={640} tone="attn" expandable>
+  <Modal bind:open={askOpen} title={askModal ? `${askModal.agent_display || askModal.agent} needs you` : ''} width={640} tone="attn" expandable>
     {#if askModal}
       {#if askModal.is_chat && !askModal.chat_topic}
         <div class="sm mute mb8">a question from something you started — your answer continues that work</div>
@@ -355,7 +356,7 @@
       </div>
       <div class="grow">
         <Textarea bind:this={ta} bind:value={text} autosize rows={1} maxRows={7} mono={false} {onkey} {onpaste}
-          placeholder={busy ? (S.narrow ? 'Atlas is working — send to steer…' : 'Atlas is working — messages you send now steer the current turn…') : (S.narrow ? 'Message Atlas' : 'Message Atlas   (Enter to send · Shift+Enter new line · / for commands)')}
+          placeholder={busy ? (S.narrow ? `${me} is working — send to steer…` : `${me} is working — messages you send now steer the current turn…`) : (S.narrow ? `Message ${me}` : `Message ${me}   (Enter to send · Shift+Enter new line · / for commands)`)}
           onenter={send} />
       </div>
       <div class="send">
