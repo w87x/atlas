@@ -30,6 +30,10 @@ var interviewHeaders = map[string]string{ // form header → the lead-in of the 
 	"media":   "How the user wants media handled: ",
 	"reach":   "How to reach the user when something needs them: ",
 	"limits":  "Atlas must never, without asking first: ",
+	// "name" is recognized so its answer routes out of the follow-up catch-all, but it is not a
+	// memory fact: it becomes the personality display name (settings), from which the app takes
+	// its title (see Status.Name).
+	"name": "",
 }
 
 // interviewInput is the standing instruction the interview task runs on. The question set and
@@ -41,14 +45,16 @@ func (a *App) interviewInput(ctx context.Context) string {
 		reach = append(extra, "In-app bell — notifications wait in Atlas's bell")
 	}
 	var sb strings.Builder
-	sb.WriteString("Your user is taking the get-to-know-you interview: a short, four-question chat so you can work well for them. Keep it warm and brief — no research, no analysis, nothing beyond the interview.\n\n")
-	fmt.Fprintf(&sb, "Call ask_user ONCE, as a form (the %q argument) of exactly these four items, word for word, and do nothing else first:\n", "questions")
+	sb.WriteString("Your user is taking the get-to-know-you interview: a short, five-question chat so you can work well for them. Keep it warm and brief — no research, no analysis, nothing beyond the interview.\n\n")
+	fmt.Fprintf(&sb, "Call ask_user ONCE, as a form (the %q argument) of exactly these five items, word for word, and do nothing else first:\n", "questions")
 	sb.WriteString(`1. question: "How is your homelab laid out — NAS, hosts, key services — in a sentence?", header: "Homelab", type: "text"
 2. question: "When you look for media, how should the search-and-download flow go?", header: "Media", type: "single", options: ["Confirm, then download (Recommended) — show me what you found and wait for my go-ahead", "Handle it end to end — once I ask, search and start the download without further check-ins", "Search only — leave the downloading to me"]
 `)
 	fmt.Fprintf(&sb, "3. question: %q, header: \"Reach\", type: \"single\", options: [%s]\n", "When something needs you, how should I reach you?",
 		`"`+strings.Join(reach, `", "`)+`"`)
-	sb.WriteString("4. question: \"Anything I should never do without asking first? Empty is fine.\", header: \"Limits\", type: \"text\"\n\n")
+	sb.WriteString(`4. question: "Anything I should never do without asking first? Empty is fine.", header: "Limits", type: "text"
+5. question: "And what should I call myself? A short name I go by with you — 'Atlas' or an empty answer keeps the default.", header: "Name", type: "text"
+`)
 	sb.WriteString("After the answers are back you may ask at most one short follow-up — a single plain ask_user question, no form — and only if an answer truly begs a clarification. Then close in no more than two sentences: thank the user and say you noted their answers. Do not store the answers yourself (no memory_store for them): the system files them to memory directly.")
 	return sb.String()
 }
@@ -162,6 +168,20 @@ func (a *App) saveInterview(ctx context.Context, t tasks.Task) {
 	store := func(text string) {
 		if _, err := a.Memory.Store(ctx, memory.StoreReq{Bank: "user", Text: text, Tags: []string{interviewFactsTag}, Source: "user", Confidence: 0.95, TaskID: t.ID}); err != nil {
 			a.Logf("warn", "onboarding", "could not store an interview fact: %v", err)
+		}
+	}
+	// the chosen name is presentation, not a fact: it becomes the personality display name,
+	// from which the app takes its title and brand (Status.Name)
+	if n := strings.TrimSpace(answers["name"]); n != "" && !isNothing(n) {
+		if r := []rune(n); len(r) > 32 {
+			n = string(r[:32])
+		}
+		pers := settings.Load(ctx, a.Settings, settings.KeyPersonality, settings.Personality{})
+		pers.Name = n
+		if err := a.Settings.Set(ctx, settings.KeyPersonality, pers); err != nil {
+			a.Logf("warn", "onboarding", "could not save the chosen name %q: %v", n, err)
+		} else {
+			a.Logf("info", "onboarding", "the user named their assistant %q", n)
 		}
 	}
 	stored := 0

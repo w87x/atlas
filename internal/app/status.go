@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"atlas/internal/settings"
@@ -17,7 +18,8 @@ type LED struct {
 }
 
 type Status struct {
-	Setup      bool   `json:"setup"` // true while no database is connected
+	Setup      bool   `json:"setup"`          // true while no database is connected
+	Name       string `json:"name,omitempty"` // the assistant's display name (Settings → personality); the UI title and brand follow it, empty = Atlas
 	Onboarded  bool   `json:"onboarded"`
 	Version    string `json:"version"`
 	LEDs       []LED  `json:"leds"`
@@ -48,6 +50,9 @@ func (a *App) Status(ctx context.Context) Status {
 	}
 	st.Vector = a.DB.Vector
 	st.Onboarded = settings.Load(ctx, a.Settings, settings.KeyOnboarding, settings.Onboarding{}).Done
+	if pers := settings.Load(ctx, a.Settings, settings.KeyPersonality, settings.Personality{}); strings.TrimSpace(pers.Name) != "" {
+		st.Name = strings.TrimSpace(pers.Name)
+	}
 	dbState := "ok"
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()

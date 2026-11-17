@@ -278,11 +278,12 @@ func QOptions(in []string) []string {
 	return out
 }
 
-// QItems turns what an agent wrote into form items (at most 4, blank questions skipped).
+// QItems turns what an agent wrote into form items (at most 5 — the interview's fixed form
+// asks five; a free-form agent form stays shorter by convention — blank questions skipped).
 func QItems(in []QRaw) []QItem {
 	var items []QItem
 	for _, q := range in {
-		if strings.TrimSpace(q.Question) == "" || len(items) >= 4 {
+		if strings.TrimSpace(q.Question) == "" || len(items) >= 5 {
 			continue
 		}
 		o := QOptions(q.Options)

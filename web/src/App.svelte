@@ -64,6 +64,8 @@
   const narrow = $derived(small && !desktopView);
   let drawer = $state(false); // the "More" sheet on a phone
   $effect(() => { if (!mq) return; const f = () => { small = mq.matches; if (!small) drawer = false; }; mq.addEventListener('change', f); return () => mq.removeEventListener('change', f); });
+  // the tab title and the brand follow the chosen display name (Settings → personality)
+  $effect(() => { document.title = S.status?.name || 'Atlas'; });
   $effect(() => { S.page; drawer = false; });
   $effect(() => { S.narrow = narrow; });
   function setDesktopView(on) { desktopView = on; drawer = false; try { localStorage.setItem('assistant.desktopView', on ? '1' : '0'); } catch {} }
@@ -113,7 +115,7 @@
 <div class="shell" class:mobile={narrow} class:sheet class:drawer class:nav-c={!narrow && !S.navOpen} class:w-c={!narrow && !S.widgetOpen}>
   <header class="top">
     {#if !narrow}<button class="ico" onclick={menu} title="Toggle menu"><Icon name="menu" /></button>{/if}
-    <div class="brand"><Logo size={24} /><span class="wm">Atlas</span></div>
+    <div class="brand"><Logo size={24} /><span class="wm">{S.status?.name || 'Atlas'}</span></div>
     <span class="sep"></span>
     <span class="pg">{cur.label}</span>
     {#if PAGE_HELP[cur.id]}<Hint title={cur.label} text={PAGE_HELP[cur.id]} />{/if}

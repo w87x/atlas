@@ -64,6 +64,7 @@ func TestPostSetupInterviewQueuedOnce(t *testing.T) {
 		`question: "When you look for media, how should the search-and-download flow go?"`,
 		`question: "When something needs you, how should I reach you?"`,
 		`question: "Anything I should never do without asking first? Empty is fine."`,
+		`question: "And what should I call myself? A short name I go by with you — 'Atlas' or an empty answer keeps the default."`,
 		"In-app bell (Recommended)",
 	} {
 		if !strings.Contains(x.Input, want) {
@@ -161,7 +162,7 @@ func TestInterviewAnswersBecomeUserFacts(t *testing.T) {
 		}
 	}
 	ask("1. How is your homelab laid out…\n2. …\n(answer each, one per line)",
-		"Homelab: DS923+ with a couple of VMs\nMedia: Confirm, then download (Recommended)\nReach: In-app bell (Recommended)\nLimits: never touch the DSM Settings app")
+		"Homelab: DS923+ with a couple of VMs\nMedia: Confirm, then download (Recommended)\nReach: In-app bell (Recommended)\nLimits: never touch the DSM Settings app\nName: X-99")
 	ask("Which VM runs the indexers?", "the one called media")
 
 	if err := a.Tasks.Finish(ctx, x.ID, tasks.Done, "Thank you — noted.", "", ""); err != nil {
@@ -175,6 +176,9 @@ func TestInterviewAnswersBecomeUserFacts(t *testing.T) {
 
 	if ob := settings.Load(ctx, a.Settings, settings.KeyOnboarding, settings.Onboarding{}); !ob.Done {
 		t.Fatal("a finished interview must mark onboarding done")
+	}
+	if pers := settings.Load(ctx, a.Settings, settings.KeyPersonality, settings.Personality{}); pers.Name != "X-99" {
+		t.Fatalf("the chosen name must become the personality display name, got %+v", pers)
 	}
 	type fact struct {
 		text       string

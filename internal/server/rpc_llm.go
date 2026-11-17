@@ -238,6 +238,9 @@ func (s *Server) registerLLM() {
 		if r.Key == settings.KeyRuntime { // takes effect immediately
 			a.Engine.SetLLMConcurrency(settings.Load(ctx, a.Settings, settings.KeyRuntime, settings.DefaultRuntime()).LLMConcurrency)
 		}
+		if r.Key == settings.KeyPersonality { // the tab title and brand follow the display name
+			a.Emit("status", a.Status(ctx))
+		}
 		return true, nil
 	})
 }
