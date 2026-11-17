@@ -41,7 +41,16 @@
   const actionGroups = $derived([...new Set(actionCatalog.map((a) => a.group))].map((g) => ({ g, items: actionCatalog.filter((a) => a.group === g) })));
   function setAction(id, v) { if (v) modelActions.choice[id] = v; else delete modelActions.choice[id]; saveSetting('model_actions', modelActions, 'Saved'); }
   let gen = $state({ user_name: '', timezone: '', language: '', locale: '', planner_off: false, routing_off: false, deferred_mcp: false, chat_housekeeping_off: false });
-  let pers = $state({ name: 'Atlas', voice: '' });
+  // personality (Settings → personality): display name + graded response-style traits + bounded freeform.
+  // "balanced"/"neutral" on every axis is the built-in behaviour — the server renders no directive for it.
+  const traitOptions = {
+    detail: ['balanced', 'brief', 'thorough'],
+    humor: ['balanced', 'never', 'often'],
+    formality: ['neutral', 'casual', 'formal'],
+    initiative: ['balanced', 'asked', 'proactive'],
+  };
+  const traitDefaults = { detail: 'balanced', humor: 'balanced', formality: 'neutral', initiative: 'balanced' };
+  let pers = $state({ name: 'Atlas', traits: { ...traitDefaults }, extra: '' });
   let ctx = $state({ compact_at: 0.8, target: 0.2 });
   let mem = $state({ process_every_s: 300, raw_batch: 40, reflect_off: false, reflect_after: 8, auto_merge_off: false, hints: '', process_min: 6, entities_off: false, entities_after: 8, analyze_off: false, analyze_after: 12, synth_off: false, synth_after: 6, bookmarks_off: false, digest_off: false, digest_days: 7, verify_off: false, auto_ingest_off: false });
   let rt = $state({ llm_concurrency: 4 });
@@ -92,7 +101,7 @@
   $effect(() => {
     untrack(() => {
       loadSetting('general', gen).then((v) => (gen = v));
-      loadSetting('personality', pers).then((v) => (pers = v));
+      loadSetting('personality', pers).then((v) => { v.traits = { ...traitDefaults, ...(v.traits || {}) }; v.extra ??= ''; pers = v; });
       loadSetting('model_checks', { checks: {} }).then((v) => (chk.saved = v.checks || {}));
       loadSetting('model_actions', { choice: {} }).then((v) => (modelActions = { choice: v.choice || {} }));
       call('models.actions', {}, { quiet: true }).then((r) => (actionCatalog = r || []));
@@ -401,9 +410,15 @@
           <Checkbox checked={!gen.chat_housekeeping_off} onchange={(v) => (gen.chat_housekeeping_off = !v)} label="tidy chats — once a day suggest merging two chats about one subject, moving off-topic messages to a chat of their own, archiving a stale chat or renaming one that drifted (nothing happens until you agree)" />
           <div class="row"><Button variant="primary" onclick={() => saveSetting('general', gen, 'Saved')}>Save</Button></div>
         </Panel>
-        <Panel title="Atlas">
+        <Panel title={S.status?.name || 'Atlas'}>
           <Field label="Name" hint="how Atlas introduces itself to you (its internal name stays Atlas)"><Input bind:value={pers.name} placeholder="Atlas" /></Field>
-          <Field label="Voice" hint="how it speaks — freeform; tone, formality, humor (empty = plain and direct)"><Textarea bind:value={pers.voice} rows={3} mono={false} placeholder="e.g. calm and direct, occasional dry humor, no filler" /></Field>
+          <div class="two">
+            <Field label="Detail" hint="brief — answer first, tight; thorough — reasoning and caveats"><Select bind:value={pers.traits.detail} options={traitOptions.detail} /></Field>
+            <Field label="Humor" hint="never — strictly business; often — a light touch welcome"><Select bind:value={pers.traits.humor} options={traitOptions.humor} /></Field>
+            <Field label="Formality" hint="casual — plain colleague phrasing; formal — polished, no slang"><Select bind:value={pers.traits.formality} options={traitOptions.formality} /></Field>
+            <Field label="Initiative" hint="asked — exactly what was asked, no add-ons; proactive — suggests next steps, flags problems"><Select bind:value={pers.traits.initiative} options={traitOptions.initiative} /></Field>
+          </div>
+          <Field label="Anything else" hint="freeform notes on how it should respond — 256 characters max"><Textarea bind:value={pers.extra} rows={2} mono={false} maxlength="256" placeholder="e.g. calm and direct, occasional dry humor, no filler" /></Field>
           <div class="row"><Button variant="primary" onclick={savePers}>Save</Button></div>
           <hr />
           <div class="sm mute">Teach it about yourself: a short interview — homelab, media flow, how to reach you, hard limits. The answers become memory facts and can be updated any time by running it again.</div>

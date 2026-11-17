@@ -487,11 +487,24 @@ type Charter struct {
 	Text string `json:"text"`
 }
 
-// Personality is the product's presentation: the name it introduces itself by and how it
-// speaks. The engine's internal agent id stays "Atlas" regardless — this is prompt-level only.
+// Personality is the product's presentation: the name it introduces itself by, graded
+// response-style knobs and bounded freeform notes. The engine's internal agent id stays
+// "Atlas" regardless — this is prompt-level only.
 type Personality struct {
-	Name  string `json:"name"`  // display name, empty → Atlas
-	Voice string `json:"voice"` // freeform speaking style, given to the model verbatim
+	Name   string            `json:"name"`   // display name, empty → Atlas
+	Traits PersonalityTraits `json:"traits"` // graded response-style knobs; defaults render nothing
+	Extra  string            `json:"extra"`  // freeform response notes, ≤256 bytes, given to the model verbatim
+	Voice  string            `json:"voice"`  // legacy pre-traits freeform field; folded into Extra when read
+}
+
+// PersonalityTraits are the graded response-style axes the user tunes in Settings.
+// Deliberately tiny fixed vocabularies; every non-default value compiles into one
+// prompt directive (see Engine.soul), "balanced"/"neutral" and empty render nothing.
+type PersonalityTraits struct {
+	Detail     string `json:"detail,omitempty"`     // brief | balanced | thorough
+	Humor      string `json:"humor,omitempty"`      // never | balanced | often
+	Formality  string `json:"formality,omitempty"`  // casual | neutral | formal
+	Initiative string `json:"initiative,omitempty"` // asked | balanced | proactive
 }
 
 // Opds configures an OPDS 1.x e-book catalog (a LAN Calibre, Calibre-Web, COPS or any
