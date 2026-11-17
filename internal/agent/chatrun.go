@@ -141,9 +141,18 @@ func (e *Engine) chatLoop(ctx context.Context, m UserMsg, images []int64, key st
 		e.Emit("chat.preparing", map[string]any{"topic": m.Topic, "busy": false})
 	}
 	for {
+		// the planner pre-step (see plan.go): one cheap, bounded classification of the message ahead of
+		// the main run — talk is noted and forgotten, work gets a plan card before anything has happened.
+		plan, planned := e.classify(ctx, input)
+		if planned {
+			e.Emit("run.plan", map[string]any{"run": ar.Info.ID, "kind": plan.Kind, "title": plan.Title, "steps": plan.Steps})
+		}
 		task, terr := e.Tasks.Create(ctx, tasks.Task{FromKind: "user", FromName: "user", ToAgent: atlas.Name, Input: input, SessionID: &sess.ID}, true)
 		ar.Info.TaskID = task.ID
 		ar.Info.Title = task.Title
+		if planned && plan.Kind == "task" && plan.Title != "" {
+			ar.Info.Title = plan.Title // a task's plan names the run for the activity feeds; run.start carries it below
+		}
 		ar.task.Store(textutil.Brief(input, 90))
 		spec := RunSpec{Profile: atlas, Session: sess, Input: input, InputImages: images, Provenance: "user", Channel: m.Channel, Topic: m.Topic,
 			Interactive: true, Steer: ar.steer, Run: ar}

@@ -91,6 +91,7 @@ func (e *Engine) StartDispatcher(ctx context.Context, maxRuns int) {
 	if maxRuns <= 0 {
 		maxRuns = 6
 	}
+	e.dispRuns.Store(int64(maxRuns)) // the subtask tool reads this to refuse spawning into a saturated queue
 	_, _ = e.ReconcilePendingAsks(ctx)
 	_, _ = e.Tasks.CancelOrphanedRunning(ctx)
 	_, _ = e.Tasks.RequeueRunning(ctx)
@@ -256,6 +257,12 @@ func (e *Engine) RunTask(ctx context.Context, t tasks.Task, o TaskOpts) tasks.Ta
 	}
 	spec := RunSpec{Profile: p, Session: sess, Task: &t, Input: input, Provenance: prov,
 		Channel: "task", Interactive: t.Depth == 0 && (t.FromKind == "user" || t.FromKind == "telegram")}
+	if t.Depth > 0 {
+		// a spawned sub-run (see subtask.go): it owes its parent one finished answer and cannot
+		// reach the user; the preamble is derived from the task tree, so a restarted or woken
+		// child picks it up again the same way
+		spec.Preamble = subRunPreamble
+	}
 	res, err := e.Run(tctx, spec)
 	if err != nil {
 		return fail(err)

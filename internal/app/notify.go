@@ -5,6 +5,7 @@ import (
 	"atlas/internal/tools/builtin"
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,8 +55,18 @@ func (a *App) notifyRef(kind, level, title, text, ref string) {
 	}
 	a.Hub.Broadcast("notification", it)
 	if cfg.External && kind != "ask" { // asks are already delivered by the sinks themselves
-		a.Engine.NotifySinks(ctx, agent.Notice{Agent: "Atlas", Text: title + ": " + text, Level: level})
+		a.Engine.NotifySinks(ctx, agent.Notice{Agent: a.DisplayName(ctx), Text: title + ": " + text, Level: level})
 	}
+}
+
+// displayedName picks the user-facing name an engine event carries: "agent_display" when the
+// event provides one (see Engine.DisplayName), falling back to the internal "agent" id.
+func displayedName(m map[string]any) string {
+	if who, _ := m["agent_display"].(string); strings.TrimSpace(who) != "" {
+		return strings.TrimSpace(who)
+	}
+	who, _ := m["agent"].(string)
+	return who
 }
 
 // observe turns backend events into notifications.
@@ -63,7 +74,7 @@ func (a *App) observe(typ string, data any) {
 	switch typ {
 	case "ask.request":
 		if m, ok := data.(map[string]any); ok {
-			who, _ := m["agent"].(string)
+			who := displayedName(m)
 			txt, _ := m["text"].(string)
 			title := who + " needs you"
 			if k, _ := m["kind"].(string); k == "confirm" {
@@ -71,6 +82,19 @@ func (a *App) observe(typ string, data any) {
 			}
 			id, _ := m["id"].(int64)
 			go a.notifyRef("ask", "attention", title, txt, fmt.Sprintf("ask:%d", id))
+		}
+	case "ask.lapsed": // a clarify's wait ran out: the ask is dead, its question lives on as waiting_input
+		if m, ok := data.(map[string]any); ok {
+			who := displayedName(m)
+			txt, _ := m["text"].(string)
+			text, ref := "", ""
+			if id, _ := m["task"].(int64); id != 0 {
+				ref = fmt.Sprintf("task:%d", id) // the question is answerable there now, so the notice points at the task
+				text = fmt.Sprintf("“%s” went unanswered past its hour; it now waits in Today → Needs your attention. Answer it there to pick the work back up.", textutil.Cut(txt, 160))
+			} else {
+				text = fmt.Sprintf("“%s” went unanswered past its hour; ask again in the chat and we'll pick it up.", textutil.Cut(txt, 160))
+			}
+			go a.notifyRef("ask", "attention", who+" — the question lapsed", text, ref)
 		}
 	case "ask.done": // answered (in the UI, Telegram, anywhere) or cancelled: its notification is no longer news
 		if m, ok := data.(map[string]any); ok {
@@ -90,7 +114,7 @@ func (a *App) observe(typ string, data any) {
 		if _, dup := notifiedTasks.LoadOrStore(t.ID, struct{}{}); dup {
 			return
 		}
-		go a.Notify("error", "error", t.ToAgent+" failed", textutil.Cut(t.Title+": "+t.Error, 300))
+		go a.Notify("error", "error", a.DisplayName(context.Background())+" failed", textutil.Cut(t.Title+": "+t.Error, 300))
 	}
 }
 

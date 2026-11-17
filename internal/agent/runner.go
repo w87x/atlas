@@ -81,7 +81,10 @@ type Engine struct {
 	chatRun map[string]*activeRun // chat session key → active Atlas run (for steering)
 	asks    map[int64]*pendingAsk
 	cancels map[int64]context.CancelFunc // task id → cancel
-	Sinks   []NoticeSink
+	// dispRuns is how many tasks the dispatcher runs at once (set by StartDispatcher; 0 → its default) —
+	// the subtask tool reads it to tell a saturated queue from one with room (see subtask.go)
+	dispRuns atomic.Int64
+	Sinks    []NoticeSink
 	// Bell files a housekeeping notice in the notification bell (wired by the app); nil falls back to the chat.
 	Bell func(kind, level, title, text string)
 	// OnTaskDone, when set, is called after a task finished successfully (used to review coding workspaces).
@@ -97,6 +100,11 @@ func NewEngine(d Deps) *Engine {
 	en.cancels = map[int64]context.CancelFunc{}
 	if en.Emit == nil {
 		en.Emit = func(string, any) {}
+	}
+	// the fork tool is the engine's own (a child RUN of the one agent — see subtask.go): it goes on
+	// the engine's registry here, alongside what RegisterTools adds, so every engine instance has it
+	if en.Tools != nil {
+		en.Tools.Register(en.toolSubtask())
 	}
 	return en
 }
@@ -119,6 +127,15 @@ func (e *Engine) sem() chan struct{} {
 	return e.llmSem
 }
 
+// dispatcherSlots reports how many tasks the dispatcher runs at once (0 before it started →
+// the StartDispatcher default).
+func (e *Engine) dispatcherSlots() int64 {
+	if n := e.dispRuns.Load(); n > 0 {
+		return n
+	}
+	return 6
+}
+
 type activeRun struct {
 	Info    RunInfo
 	steer   chan string
@@ -136,6 +153,9 @@ type activeRun struct {
 	imgMu               sync.Mutex
 	pendingImages       []int64 // pictures sent while the run was working, delivered with the next steering message
 	verification        *verificationBudget
+	// subtasks counts the subtask calls this run has forked (bounded by settings.Subtasks.MaxPerRun);
+	// atomic because fanned-out calls in one turn increment it concurrently
+	subtasks atomic.Int64
 }
 
 // A shared budget prevents a verification job from multiplying its searches.
@@ -403,6 +423,9 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 	// only a background task (no chat turn) may be put aside for a long sleep and resumed later
 	env.CanSuspend = spec.Task != nil && !spec.Interactive
 	env.Ask = func(ctx context.Context, q tools.Question) (string, error) {
+		if spec.Task != nil && spec.Task.Depth > 0 { // a sub-run has no user behind it — not even for approvals
+			return "", errors.New("you are a sub-run: you cannot reach the user; decide with your best judgement and name what you could not settle in your result")
+		}
 		if q.Kind != "confirm" && !spec.Interactive {
 			return "", errors.New("no interactive user is available for this autonomous task; continue with your best judgement and state your assumptions")
 		}

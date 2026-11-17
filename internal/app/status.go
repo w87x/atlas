@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"atlas/internal/agent"
 	"atlas/internal/settings"
 )
 
@@ -35,6 +36,20 @@ type Status struct {
 	Startup  *StartupInfo `json:"startup,omitempty"`
 }
 
+// DisplayName is the assistant's user-facing name — the personality display name
+// (Settings → personality) when one is set, else the fixed Atlas. The internal agent id stays
+// Atlas everywhere; this is what titles, notices and surfaces render. Callers without a
+// database (setup mode) get the fixed name.
+func (a *App) DisplayName(ctx context.Context) string {
+	if a.Settings == nil {
+		return agent.AtlasName
+	}
+	if n := strings.TrimSpace(settings.Load(ctx, a.Settings, settings.KeyPersonality, settings.Personality{}).Name); n != "" {
+		return n
+	}
+	return agent.AtlasName
+}
+
 // Status computes the current status snapshot for the status bar.
 func (a *App) Status(ctx context.Context) Status {
 	st := Status{Version: Version}
@@ -50,8 +65,8 @@ func (a *App) Status(ctx context.Context) Status {
 	}
 	st.Vector = a.DB.Vector
 	st.Onboarded = settings.Load(ctx, a.Settings, settings.KeyOnboarding, settings.Onboarding{}).Done
-	if pers := settings.Load(ctx, a.Settings, settings.KeyPersonality, settings.Personality{}); strings.TrimSpace(pers.Name) != "" {
-		st.Name = strings.TrimSpace(pers.Name)
+	if n := a.DisplayName(ctx); n != agent.AtlasName { // "" = Atlas: the UI's brand fallback keeps working
+		st.Name = n
 	}
 	dbState := "ok"
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)

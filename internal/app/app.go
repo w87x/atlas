@@ -35,7 +35,7 @@ import (
 
 // Version is overridden at release build time via -ldflags "-X atlas/internal/app.Version=vX.Y.Z"
 // (see .github/workflows/release.yml); a plain `go build` keeps this default.
-var Version = "0.5.0"
+var Version = "0.6.0"
 
 type App struct {
 	Cfg *config.Config
@@ -771,10 +771,36 @@ func (a *App) Close() {
 	a.stopExtensions()
 	codexapp.Default.Close() // the Codex app-server, if models ran through it
 	if a.DB != nil {
+		// the asks still pending die with the process unless they are parked first: every one
+		// becomes durable here, BEFORE the database they must be written to closes — a restart
+		// must never again leave a running task with its question gone and nowhere to answer
+		// (the workers' contexts above are already cancelled, so the pass runs on its own)
+		a.startupStage("Parking unanswered questions", "")
+		a.parkAsks()
 		a.startupStage("Closing the database", "waiting for running queries to finish")
 		a.DB.Close()
 	}
 	a.ready.Store(false)
+}
+
+// parkAsks is the stop-time reconcile pass (Engine.ReconcileOnStop): each still-pending ask is
+// converted into state the next boot can serve — a task parks in waiting_input carrying its
+// question, a chat-born question without one leaves a visible note in its conversation. The app's
+// own context is dead by now (the workers were cancelled), so it runs on a fresh one.
+func (a *App) parkAsks() {
+	if a.Engine == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	n, err := a.Engine.ReconcileOnStop(ctx)
+	if err != nil {
+		a.Logf("warn", "asks", "could not park the pending asks before stopping: %v", err)
+		return
+	}
+	if n > 0 {
+		a.Logf("info", "asks", "parked %d unanswered ask(s) before stopping", n)
+	}
 }
 
 func trimText(s string, n int) string {

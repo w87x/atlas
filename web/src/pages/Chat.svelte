@@ -38,6 +38,15 @@
   // exactly these; see chatAsks.js)
   const pinnedAsks = $derived(taskAsksForChat(S.asks));
 
+  // the planner pre-step's card: the turn this chat is running was classified as work, and here is its
+  // short outline (run.plan in the store; see agent/plan.go). It is a live progress affordance — it is
+  // shown only while the run that carries it is not done, and it goes away with the run, not into the log.
+  const thePlan = $derived.by(() => {
+    let p = null;
+    for (const r of Object.values(S.runs)) if (!r.done && r.chat === topic && r.plan?.kind === 'task') p = r.plan;
+    return p;
+  });
+
   // A question this chat owns opens as a modal, once per ask — the slim strip under it stays
   // as the handle to reopen. The modal closes itself the moment the ask is answered or expires.
   let askModal = $state(null);
@@ -274,6 +283,17 @@
     {#if unread > 0}<button class="pill" onclick={toBottom}>↓ {unread} new</button>{/if}
   </div>
 
+  {#if thePlan}
+    <div class="wplan">
+      <div class="wplan-hd">working plan{#if thePlan.title}<span class="wplan-t">— {thePlan.title}</span>{/if}</div>
+      {#if thePlan.steps.length}
+        <ol class="wplan-steps">
+          {#each thePlan.steps as step}<li>{step}</li>{/each}
+        </ol>
+      {/if}
+    </div>
+  {/if}
+
   {#if !S.narrow}<ThinkingPanel />{/if}
 
   {#if pinnedAsks.length}
@@ -444,6 +464,13 @@
   .ai .hp { margin-left: auto; font-size: 9.5px; }
   .send { display: flex; gap: 4px; flex: none; }
   .send :global(.btn) { height: 26px; }
+  /* the planner's outline while the turn it described is running (agent/plan.go) — gone with the run */
+  .wplan { flex: none; border: 1px solid var(--line-3); background: var(--panel-bg); padding: 5px 10px 6px; }
+  .wplan-hd { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wplan-t { letter-spacing: 0; text-transform: none; color: var(--fg-dim); }
+  .wplan-steps { margin: 3px 0 0; padding: 0; list-style: none; counter-reset: wstep; }
+  .wplan-steps li { counter-increment: wstep; display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-sm); color: var(--fg-dim); line-height: 1.45; }
+  .wplan-steps li::before { content: counter(wstep); flex: none; width: 12px; text-align: right; color: var(--fg-faint); font-variant-numeric: tabular-nums; }
   /* task-born questions, pinned above the composer — same look as App's askbar */
   .pinasks { flex: none; border: 1px solid var(--attn); background: var(--attn-bg); box-shadow: var(--glow-attn); padding: 5px 8px; display: flex; flex-direction: column; gap: 6px; }
   .pinrow { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 2px 4px; color: var(--fg-hi); font: inherit; font-size: var(--fs-sm); cursor: pointer; text-align: left; }

@@ -109,6 +109,11 @@ export function listen(event, fn) { return on(event, fn); }
 
 // ── runs / thinking ─────────────────────────────────────────────────────────
 const BUF = 4000;
+// a run's planner result, kept by run id between its run.plan event and the moments the run row is
+// (re)built. The classify pre-step runs in front of the turn, so run.plan always arrives ahead of
+// run.start; the stash also reapplies the plan whenever a working run's row is rebuilt (run.start
+// fires again for a second turn of the same run, replacing the row), so the card survives the whole run.
+const plans = new Map();
 function short(s, n = 70) { s = String(s || '').replace(/\s+/g, ' '); return s.length > n ? s.slice(0, n) + '…' : s; }
 
 // the lines a tool event adds to a run's thinking text — shared by live events and by the replay of a joined run's tail
@@ -135,7 +140,7 @@ export function activeRuns() {
 }
 
 function newRun(e) {
-  return { id: e.run, agent: e.agent, depth: e.depth || 0, task: e.task || 0, parent_run: e.parent_run || 0, kind: e.kind || '', title: e.title || '', task_text: '',
+  return { id: e.run, agent: e.agent, depth: e.depth || 0, task: e.task || 0, parent_run: e.parent_run || 0, kind: e.kind || '', title: e.title || '', task_text: '', plan: null,
     tokens_in: 0, tokens_out: 0, context: 0, window: 0, buf: '', started: Date.now(), phase: 'thinking', done: false, calls: 0, live: false, liveMs: LIVE_MS_DEFAULT, kb: e.kb || 0, compactions: 0,
     chat: e.is_chat ? (e.chat_topic || '') : S.runs[e.parent_run]?.chat, // which chat a run belongs to (sub-agents inherit it)
     _baseCtx: 0, _estChars: 0 }; // context/window as of the last real run.usage, plus a live char count streamed since — see estimateLiveContext
@@ -195,6 +200,8 @@ function wire() {
   });
   on('run.start', (e) => {
     S.runs[e.run] = newRun(e);
+    const p = plans.get(e.run);
+    if (p) S.runs[e.run].plan = p; // its run.plan ran ahead of the turn and arrived first (see plans)
     // a "quick" run (see QuickAsk) is a separate one-off request, not this conversation continuing — it
     // must never make the chat page look busy or steerable.
     if (e.is_chat && (e.depth || 0) === 0 && e.kind !== 'quick') S.chatBusy[e.chat_topic || ''] = true;
@@ -228,13 +235,22 @@ function wire() {
     const r = S.runs[e.run];
     if (r) Object.assign(r, { tokens_in: e.tokens_in, tokens_out: e.tokens_out, context: e.context, window: e.window, breakdown: e.breakdown || r.breakdown, _baseCtx: e.context, _estChars: 0 });
   });
+  // the planner pre-step's verdict for a turn: {kind: 'convo'|'task', title, steps}. Attached to the
+  // run row whenever the row exists and held in the stash until it does; the chat shows a card for
+  // kind 'task' only.
+  on('run.plan', (e) => {
+    const p = { kind: e.kind === 'task' ? 'task' : 'convo', title: String(e.title || ''), steps: Array.isArray(e.steps) ? e.steps.filter((s) => typeof s === 'string' && s.trim()) : [] };
+    plans.set(e.run, p);
+    const r = S.runs[e.run];
+    if (r) r.plan = p;
+  });
   on('run.compacted', (e) => { const r = S.runs[e.run]; if (r) { r.buf += '\n⟲ context compacted\n'; r.compactions = (r.compactions || 0) + 1; } });
   on('run.end', (e) => {
     const r = S.runs[e.run];
     if (r) { r.done = true; r.phase = e.status; }
     pushActivity({ kind: 'end', agent: e.agent, run: e.run, runKind: r?.kind || '', chat: r?.chat, status: e.status, text: e.error || '' });
     if (e.is_chat && (e.depth || 0) === 0 && r?.kind !== 'quick') S.chatBusy[e.chat_topic || ''] = false;
-    setTimeout(() => { delete S.runs[e.run]; }, 700);
+    setTimeout(() => { delete S.runs[e.run]; plans.delete(e.run); }, 700);
     if (e.status === 'failed' && e.error) toast(`${e.agent}: ${e.error}`, 'err', 8000);
   });
   // _recvAt marks an ask that arrived by live event rather than a snapshot, so refreshAll can union
@@ -330,6 +346,8 @@ export async function refreshAll() {
       if (!S.runs[id] && l.start) S.runs[id] = { ...newRun(l.start), tokens_in: l.usage?.tokens_in || 0, tokens_out: l.usage?.tokens_out || 0, context: l.usage?.context || 0, window: l.usage?.window || 0, _baseCtx: l.usage?.context || 0 };
       if (S.runs[id]) replayTail(S.runs[id], l.events);
     }
+    // a plan that outlived the snapshot read still belongs to its (still running) run
+    for (const [id, p] of plans) { if (S.runs[id]) S.runs[id].plan = p; else plans.delete(id); }
     // merge, don't overwrite: a plain assignment here wiped any ask whose live event landed between the
     // snapshot's server read and this line, orphaning it until the next (rare) refreshAll ran
     const asks = snap.asks || [];

@@ -30,6 +30,7 @@ const (
 	KeyPersonality   = "personality"
 	KeyOpds          = "opds"
 	KeyLastfm        = "lastfm"
+	KeySubtasks      = "subtasks"
 )
 
 type General struct {
@@ -507,3 +508,15 @@ func DefaultOpds() Opds {
 type LastFM struct {
 	APIKey string `json:"api_key"` // free key from last.fm/api
 }
+
+// Subtasks bounds the subtask tool: the one agent forking short-lived sub-runs of
+// itself. No new agent is involved — a child is the same agent on the same queue,
+// marked Depth>0 under its parent, invisible to the user-facing belts and failure
+// notices (a failed sub-task is its parent's business).
+type Subtasks struct {
+	Enabled   bool `json:"enabled"`
+	MaxPerRun int  `json:"max_per_run"` // subtask calls one run may fork (0 → the default)
+	MaxDepth  int  `json:"max_depth"`   // how deep sub-runs may fork sub-runs (0 → the default; 1 → children cannot fork)
+}
+
+func DefaultSubtasks() Subtasks { return Subtasks{Enabled: true, MaxPerRun: 3, MaxDepth: 1} }

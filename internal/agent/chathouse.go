@@ -522,3 +522,25 @@ func outlierGroup(vs [][]float32) []int {
 	sort.Ints(best)
 	return best
 }
+
+// ── parking a chat-born ask at shutdown ─────────────────────────────────────
+
+// parkChatAsk leaves a visible farewell for a chat-born ask that died because the service stopped
+// (see ReconcileOnStop): the web chat gets a system-style message in the conversation the user
+// reads, a Telegram conversation gets the word out through its sinks, and the chat's agent context
+// gets the background either way, so the next turn there can pick the matter back up instead of the
+// question having gone silent.
+func (e *Engine) parkChatAsk(ctx context.Context, pa *pendingAsk, name string) {
+	note := name + " restarted before your answer arrived — ask me again and we'll pick it up"
+	if q := strings.TrimSpace(pa.Q.Text); q != "" {
+		note += ". (The unanswered question was: " + textutil.Brief(q, 200) + ")"
+	}
+	if pa.Run.ChatChannel == "web" {
+		e.PostSystem(ctx, "web", pa.Run.ChatTopic, note)
+	} else {
+		e.NotifySinks(ctx, Notice{Agent: name, Level: "attention", Text: note})
+	}
+	if sess, err := e.Sessions.Chat(ctx, AtlasName, ChatKey(pa.Run.ChatChannel, pa.Run.ChatTopic)); err == nil {
+		_, _ = e.Sessions.Append(ctx, sess.ID, Msg{Message: llmMsg("user", "[system] "+note), Provenance: "system"})
+	}
+}

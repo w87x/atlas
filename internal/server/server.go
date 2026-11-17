@@ -115,14 +115,16 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 // token (the browser arrives from another site); the one-time, unguessable `state` from atlas's own sign-in
 // is what authorizes it.
 func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
+	// the pages say the assistant's display name when settings can be read, the fixed name otherwise
+	name := html.EscapeString(s.App.DisplayName(r.Context()))
 	page := func(status int, title, msg string) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
 		w.WriteHeader(status)
-		fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Atlas</title><body style="font:15px ui-monospace,Menlo,monospace;background:#030806;color:#3ee8a6;padding:12vh 10vw"><h2>%s</h2><p style="color:#2bb887;line-height:1.6">%s</p>`, html.EscapeString(title), html.EscapeString(msg))
+		fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>%s</title><body style="font:15px ui-monospace,Menlo,monospace;background:#030806;color:#3ee8a6;padding:12vh 10vw"><h2>%s</h2><p style="color:#2bb887;line-height:1.6">%s</p>`, name, html.EscapeString(title), html.EscapeString(msg))
 	}
 	if !s.App.Ready() || s.App.Ext.MCP == nil {
-		page(http.StatusServiceUnavailable, "Atlas is not ready", "Finish the setup first.")
+		page(http.StatusServiceUnavailable, name+" is not ready", "Finish the setup first.")
 		return
 	}
 	q := r.URL.Query()
@@ -130,13 +132,13 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		page(http.StatusBadRequest, "Sign-in was not completed", e+" "+q.Get("error_description"))
 		return
 	}
-	name, err := s.App.Ext.MCP.OAuthCallback(r.Context(), q.Get("state"), q.Get("code"))
+	mcp, err := s.App.Ext.MCP.OAuthCallback(r.Context(), q.Get("state"), q.Get("code"))
 	if err != nil {
 		page(http.StatusBadRequest, "Sign-in failed", err.Error())
 		return
 	}
 	s.App.Emit("mcp.update", nil)
-	page(http.StatusOK, "Signed in", "Atlas is now connected to "+name+". You can close this tab and go back to it.")
+	page(http.StatusOK, "Signed in", name+" is now connected to "+mcp+". You can close this tab and go back to it.")
 }
 
 func (s *Server) serveArtifact(w http.ResponseWriter, r *http.Request) {

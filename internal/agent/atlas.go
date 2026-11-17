@@ -40,6 +40,20 @@ func (e *Engine) soul(ctx context.Context) string {
 	return soul
 }
 
+// DisplayName is the assistant's user-facing name: the personality display name (settings key
+// "personality") when one is set, else AtlasName. Presentation only — the internal agent id stays
+// Atlas everywhere (see soul), and this is the name asks, notices and surfaces render.
+func (e *Engine) DisplayName(ctx context.Context) string {
+	if e.Settings == nil {
+		return AtlasName
+	}
+	pers := settings.Load(ctx, e.Settings, settings.KeyPersonality, settings.Personality{})
+	if name := strings.TrimSpace(pers.Name); name != "" {
+		return name
+	}
+	return AtlasName
+}
+
 // profile returns the one agent, with its toolset set to the enabled registry tools.
 func (e *Engine) profile(ctx context.Context) *Profile {
 	p := atlas

@@ -390,8 +390,8 @@ func (s *Store) RequeueRunning(ctx context.Context) (int, error) {
 // re-running it would only burn model calls — and, for colleagues asking each other, restart their ping-pong.
 func (s *Store) CancelOrphanedRunning(ctx context.Context) (int, error) {
 	tag, err := s.db.Exec(ctx, `UPDATE tasks c SET status='cancelled', error='interrupted by a restart; its requester is no longer waiting', finished_at=now()
-		WHERE c.status IN ('running','queued') AND c.parent_id IS NOT NULL AND c.from_kind='agent'
-		AND NOT EXISTS (SELECT 1 FROM tasks p WHERE p.id=c.parent_id AND p.status IN ('running','queued'))`)
+		WHERE c.status IN ('running','queued') AND c.parent_id IS NOT NULL
+		AND NOT EXISTS (SELECT 1 FROM tasks p WHERE p.id=c.parent_id AND p.status IN ('running','queued','waiting_input'))`)
 	return int(tag.RowsAffected()), err
 }
 
