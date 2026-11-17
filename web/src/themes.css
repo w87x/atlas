@@ -1,0 +1,413 @@
+/* Themes, named after gems. The default (Emerald: mint on black) lives in app.css; a theme overrides its tokens through
+   <html data-theme="…">. Anything that glows or tints is built from the --rgb-* triplets, so changing those and
+   the solid colours below re-colours the whole app. Semantic colours (attention orange, warning yellow, error red)
+   stay readable in every theme. */
+
+/* ── Texture ─ each theme wears a mineral: a procedural noise pattern (textures.js — SVG feTurbulence, nothing pre-drawn) used as a
+   mask over a wash whose colour drifts between the theme's text, accent and attention colours — so the pattern is
+   neither one colour nor one flat grid. Settings → Theme can switch it to the plain grid or off. */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 62% 56% at 10% 16%, rgb(var(--rgb-fg) / var(--tex-a, 0.2)), transparent 72%),
+    radial-gradient(ellipse 56% 56% at 90% 86%, rgb(var(--rgb-accent) / calc(var(--tex-a, 0.2) * 0.9)), transparent 72%),
+    radial-gradient(ellipse 46% 42% at 72% 10%, rgb(var(--rgb-attn) / calc(var(--tex-a, 0.2) * 0.55)), transparent 72%),
+    radial-gradient(ellipse 40% 40% at 28% 88%, rgb(var(--rgb-accent) / calc(var(--tex-a, 0.2) * 0.5)), transparent 72%),
+    rgb(var(--rgb-fg) / calc(var(--tex-a, 0.2) * 0.3));
+  -webkit-mask-image: var(--tex);
+  mask-image: var(--tex);
+  -webkit-mask-size: var(--tex-size);
+  mask-size: var(--tex-size);
+  -webkit-mask-repeat: var(--tex-repeat, repeat);
+  mask-repeat: var(--tex-repeat, repeat);
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+/* the pattern itself (--tex, --tex-size) is set by textures.js; the plain grid is drawn lighter */
+:root[data-texture='grid'] { --tex-a: 0.1; }
+:root[data-texture='none'] body::after { display: none; }
+
+/* ── Tanzanite ─ a blue-violet gemstone with flashes of sapphire, magenta and burgundy: "a galaxy in a pocket" ── */
+:root[data-theme='tanzanite'] {
+  --rgb-fg: 169 155 255;
+  --rgb-accent: 79 180 255;
+
+  --bg: #04021a;
+  --bg-1: #08052b;
+  --bg-2: #0d0942;
+  --bg-3: #150e60;
+  --bg-4: #20158a;
+  --line: #1e1670;
+  --line-2: #3a2bab;
+  --line-3: #5a46dc;
+
+  --fg: #a99bff;
+  --fg-hi: #e8e2ff;
+  --fg-dim: #8979f2;
+  --fg-mute: #7667dc;
+  --fg-faint: #4d3fae;
+
+  --ico: #7fb0ff;
+  --ico-hi: #bcd6ff;
+
+  --accent: #4fb4ff;
+  --accent-hi: #9bd8ff;
+  --accent-dim: #2f78b8;
+  --accent-bg: #071832;
+}
+:root[data-theme='tanzanite'] body {
+  background:
+    /* stars */
+    radial-gradient(1px 1px at 6% 14%, rgb(255 255 255 / 0.8), transparent 70%),
+    radial-gradient(1px 1px at 13% 71%, rgb(200 210 255 / 0.6), transparent 70%),
+    radial-gradient(1.5px 1.5px at 19% 36%, rgb(255 255 255 / 0.85), transparent 70%),
+    radial-gradient(1px 1px at 27% 88%, rgb(220 200 255 / 0.55), transparent 70%),
+    radial-gradient(1px 1px at 34% 8%, rgb(255 255 255 / 0.65), transparent 70%),
+    radial-gradient(1.5px 1.5px at 41% 57%, rgb(190 220 255 / 0.7), transparent 70%),
+    radial-gradient(1px 1px at 48% 93%, rgb(255 255 255 / 0.5), transparent 70%),
+    radial-gradient(1px 1px at 55% 26%, rgb(255 230 255 / 0.7), transparent 70%),
+    radial-gradient(2px 2px at 63% 47%, rgb(255 255 255 / 0.9), transparent 70%),
+    radial-gradient(1px 1px at 69% 81%, rgb(200 210 255 / 0.6), transparent 70%),
+    radial-gradient(1px 1px at 76% 12%, rgb(255 255 255 / 0.7), transparent 70%),
+    radial-gradient(1.5px 1.5px at 83% 62%, rgb(220 190 255 / 0.75), transparent 70%),
+    radial-gradient(1px 1px at 91% 33%, rgb(255 255 255 / 0.6), transparent 70%),
+    radial-gradient(1px 1px at 96% 90%, rgb(200 220 255 / 0.55), transparent 70%),
+    /* nebula: violet, magenta and sapphire */
+    radial-gradient(ellipse 70% 55% at 16% 10%, rgb(125 72 255 / 0.22), transparent 62%),
+    radial-gradient(ellipse 55% 50% at 90% 82%, rgb(255 72 200 / 0.13), transparent 64%),
+    radial-gradient(ellipse 60% 45% at 62% 38%, rgb(40 110 255 / 0.11), transparent 66%),
+    var(--bg);
+  background-attachment: fixed;
+}
+/* the light inside the stone: two faint colour flashes behind the content (static: moving full-screen gradients were too slow to repaint) */
+:root[data-theme='tanzanite'] body::before {
+  content: '';
+  position: fixed;
+  inset: -35%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    conic-gradient(from 210deg at 30% 40%, transparent 0 18%, rgb(120 80 255 / 0.10) 26%, transparent 36% 62%, rgb(255 70 190 / 0.07) 72%, transparent 82%),
+    conic-gradient(from 20deg at 72% 62%, transparent 0 22%, rgb(60 150 255 / 0.09) 31%, transparent 42% 70%, rgb(160 60 255 / 0.08) 80%, transparent 90%);
+}
+
+/* ── Cobaltite ─ blue, silver and cobalt, with an orange accent ── */
+:root[data-theme='cobaltite'] {
+  --rgb-fg: 196 210 230;
+  --rgb-accent: 255 138 31;
+  --rgb-attn: 255 197 51;
+  --rgb-warn: 255 240 77;
+
+  --bg: #030914;
+  --bg-1: #07111f;
+  --bg-2: #0b1a31;
+  --bg-3: #122949;
+  --bg-4: #193b68;
+  --line: #17335e;
+  --line-2: #26518f;
+  --line-3: #3b75c6;
+
+  --fg: #c4d2e6;
+  --fg-hi: #f2f6fc;
+  --fg-dim: #9aabc4;
+  --fg-mute: #7486a3;
+  --fg-faint: #4d5f7c;
+
+  --ico: #6c9be0;
+  --ico-hi: #a9c6f2;
+
+  /* orange is the accent here, so "attention" moves to amber to stay distinguishable */
+  --accent: #ff8a1f;
+  --accent-hi: #ffb765;
+  --accent-dim: #b4600f;
+  --accent-bg: #261600;
+
+  --attn: #ffc533;
+  --attn-hi: #ffdc80;
+  --attn-dim: #a8821a;
+  --attn-bg: #241c00;
+
+  --warn: #fff04d;
+  --warn-dim: #a39c2f;
+  --warn-bg: #1d1b00;
+}
+:root[data-theme='cobaltite'] body {
+  background:
+    radial-gradient(ellipse 85% 55% at 28% -12%, rgb(45 100 215 / 0.26), transparent 62%),
+    radial-gradient(ellipse 60% 45% at 78% -8%, rgb(var(--rgb-fg) / 0.09), transparent 60%),
+    radial-gradient(ellipse 60% 55% at 105% 108%, rgb(var(--rgb-accent) / 0.12), transparent 62%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* ── Amber ─ honey-brown resin with a warm glow; a cool blue accent opposite the amber text ── */
+:root[data-theme='amber'] {
+  --rgb-fg: 255 179 71;
+  --rgb-accent: 94 184 255;
+  --rgb-attn: 255 111 74;
+
+  --bg: #0d0702;
+  --bg-1: #150d04;
+  --bg-2: #1f1407;
+  --bg-3: #301d0a;
+  --bg-4: #47290e;
+  --line: #3a2410;
+  --line-2: #6b4318;
+  --line-3: #a8661f;
+
+  --fg: #ffb347;
+  --fg-hi: #ffe7bd;
+  --fg-dim: #d08a2a;
+  --fg-mute: #a56b22;
+  --fg-faint: #6d4719;
+
+  --ico: #c9a15f;
+  --ico-hi: #e8cd96;
+
+  --accent: #5eb8ff;
+  --accent-hi: #a5d9ff;
+  --accent-dim: #3578ad;
+  --accent-bg: #071524;
+
+  /* amber text is orange already, so "attention" moves to a red-orange */
+  --attn: #ff6f4a;
+  --attn-hi: #ff9d82;
+  --attn-dim: #a84428;
+  --attn-bg: #2a0e07;
+}
+:root[data-theme='amber'] body {
+  background:
+    radial-gradient(1.5px 1.5px at 22% 31%, rgb(255 220 150 / 0.35), transparent 70%),
+    radial-gradient(1px 1px at 61% 18%, rgb(255 220 150 / 0.3), transparent 70%),
+    radial-gradient(1.5px 1.5px at 78% 72%, rgb(255 220 150 / 0.3), transparent 70%),
+    radial-gradient(1px 1px at 38% 84%, rgb(255 220 150 / 0.28), transparent 70%),
+    radial-gradient(ellipse 90% 60% at 50% -14%, rgb(255 160 40 / 0.20), transparent 62%),
+    radial-gradient(ellipse 65% 55% at 104% 106%, rgb(200 90 20 / 0.16), transparent 64%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* ── Amethyst ─ lilac crystal with magenta depth; an aqua flash as accent ── */
+:root[data-theme='amethyst'] {
+  --rgb-fg: 211 166 255;
+  --rgb-accent: 94 224 200;
+
+  --bg: #0b0414;
+  --bg-1: #12071f;
+  --bg-2: #1a0b2e;
+  --bg-3: #29114a;
+  --bg-4: #3b1969;
+  --line: #2f1458;
+  --line-2: #53259a;
+  --line-3: #7c3dd6;
+
+  --fg: #d3a6ff;
+  --fg-hi: #f4e6ff;
+  --fg-dim: #b27de6;
+  --fg-mute: #9560cc;
+  --fg-faint: #623d92;
+
+  --ico: #b9a0e6;
+  --ico-hi: #dccaf5;
+
+  --accent: #5ee0c8;
+  --accent-hi: #a6f3e4;
+  --accent-dim: #2f9c88;
+  --accent-bg: #06201c;
+}
+:root[data-theme='amethyst'] body {
+  background:
+    /* crystal facets: broad, soft wedges of light */
+    conic-gradient(from 35deg at 15% 0%, transparent 0 14%, rgb(190 110 255 / 0.10) 20%, transparent 28% 100%),
+    conic-gradient(from 200deg at 100% 100%, transparent 0 18%, rgb(255 90 220 / 0.09) 25%, transparent 34% 100%),
+    radial-gradient(ellipse 75% 55% at 20% 8%, rgb(150 80 255 / 0.22), transparent 62%),
+    radial-gradient(ellipse 55% 50% at 95% 90%, rgb(220 70 200 / 0.13), transparent 64%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* ── Opal ─ play of colour: a pale aqua-white stone whose pink, teal and gold flashes slowly move ── */
+:root[data-theme='opal'] {
+  --rgb-fg: 191 233 238;
+  --rgb-accent: 255 158 224;
+
+  --bg: #060a11;
+  --bg-1: #0a111b;
+  --bg-2: #101a28;
+  --bg-3: #182739;
+  --bg-4: #213650;
+  --line: #1b2d42;
+  --line-2: #2f5169;
+  --line-3: #4a7d97;
+
+  --fg: #bfe9ee;
+  --fg-hi: #f5ffff;
+  --fg-dim: #8fc3cc;
+  --fg-mute: #6a9aa6;
+  --fg-faint: #46707a;
+
+  --ico: #8fb6d8;
+  --ico-hi: #c4dcf0;
+
+  --accent: #ff9ee0;
+  --accent-hi: #ffc9f0;
+  --accent-dim: #b5629f;
+  --accent-bg: #2a0f24;
+}
+:root[data-theme='opal'] body {
+  background:
+    radial-gradient(ellipse 70% 50% at 22% 8%, rgb(80 220 210 / 0.14), transparent 62%),
+    radial-gradient(ellipse 55% 45% at 92% 40%, rgb(255 140 220 / 0.09), transparent 64%),
+    radial-gradient(ellipse 60% 50% at 40% 108%, rgb(255 210 120 / 0.08), transparent 64%),
+    var(--bg);
+  background-attachment: fixed;
+}
+:root[data-theme='opal'] body::before {
+  content: '';
+  position: fixed;
+  inset: -40%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    conic-gradient(from 0deg at 35% 45%, rgb(80 230 210 / 0.10), rgb(255 150 225 / 0.09) 25%, rgb(255 215 120 / 0.08) 50%, rgb(130 150 255 / 0.10) 75%, rgb(80 230 210 / 0.10));
+}
+
+/* ── Obsidian ─ volcanic glass: near-black, neutral greys, a cool cyan accent and a faint sheen ── */
+:root[data-theme='obsidian'] {
+  --rgb-fg: 212 212 216;
+  --rgb-accent: 68 217 230;
+
+  --bg: #060606;
+  --bg-1: #0c0c0d;
+  --bg-2: #131415;
+  --bg-3: #1c1d1f;
+  --bg-4: #28292c;
+  --line: #232427;
+  --line-2: #3c3e43;
+  --line-3: #5b5e66;
+
+  --fg: #d4d4d8;
+  --fg-hi: #fafafa;
+  --fg-dim: #a1a1a8;
+  --fg-mute: #7a7a82;
+  --fg-faint: #52525a;
+
+  --ico: #9a9aa3;
+  --ico-hi: #c8c8cf;
+
+  --accent: #44d9e6;
+  --accent-hi: #96eff6;
+  --accent-dim: #2a8c96;
+  --accent-bg: #061a1c;
+
+  /* neutral greys carry no meaning of their own, so the indicators use the classic traffic-light set:
+     green ok, blue standby/info, yellow warn, orange attention, red error */
+  --ok: #4ade80;
+  --info: #4d9fff;
+}
+:root[data-theme='obsidian'] body {
+  background:
+    linear-gradient(115deg, transparent 0 38%, rgb(255 255 255 / 0.028) 46%, transparent 54% 100%),
+    radial-gradient(ellipse 80% 50% at 50% -14%, rgb(var(--rgb-fg) / 0.07), transparent 62%),
+    radial-gradient(ellipse 55% 50% at 104% 106%, rgb(var(--rgb-accent) / 0.07), transparent 62%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* ── Aquamarine ─ clear sea-water: cool cyan text on deep teal, periwinkle accent, slow caustic light ── */
+:root[data-theme='aquamarine'] {
+  --rgb-fg: 127 232 242;
+  --rgb-accent: 122 168 255;
+
+  --bg: #021416;
+  --bg-1: #041d20;
+  --bg-2: #072a2e;
+  --bg-3: #0b3e43;
+  --bg-4: #105359;
+  --line: #0f3a3d;
+  --line-2: #1c6b70;
+  --line-3: #2a9ba0;
+
+  --fg: #7fe8f2;
+  --fg-hi: #dffcff;
+  --fg-dim: #58c3cf;
+  --fg-mute: #3f98a3;
+  --fg-faint: #276b75;
+
+  --ico: #7fb6d6;
+  --ico-hi: #b8dcee;
+
+  --accent: #7aa8ff;
+  --accent-hi: #b3ceff;
+  --accent-dim: #4a73c2;
+  --accent-bg: #091a38;
+}
+:root[data-theme='aquamarine'] body {
+  background:
+    radial-gradient(ellipse 80% 55% at 25% -10%, rgb(60 220 235 / 0.20), transparent 62%),
+    radial-gradient(ellipse 60% 50% at 100% 100%, rgb(40 120 220 / 0.14), transparent 64%),
+    var(--bg);
+  background-attachment: fixed;
+}
+/* light through water: wide soft patches across the page */
+:root[data-theme='aquamarine'] body::before {
+  content: '';
+  position: fixed;
+  inset: -20%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 22% 14% at 20% 30%, rgb(120 255 245 / 0.08), transparent 70%),
+    radial-gradient(ellipse 26% 16% at 68% 22%, rgb(120 235 255 / 0.07), transparent 70%),
+    radial-gradient(ellipse 20% 13% at 45% 70%, rgb(150 255 235 / 0.07), transparent 70%),
+    radial-gradient(ellipse 24% 15% at 85% 78%, rgb(110 200 255 / 0.07), transparent 70%);
+}
+
+/* ── Moonstone ─ milky blue-white on blue-slate ── */
+:root[data-theme='moonstone'] {
+  --rgb-fg: 214 222 245;
+  --rgb-accent: 143 168 255;
+
+  --bg: #090c14;
+  --bg-1: #0e121c;
+  --bg-2: #151a27;
+  --bg-3: #1e2536;
+  --bg-4: #29324a;
+  --line: #232b40;
+  --line-2: #3b4766;
+  --line-3: #5a6b96;
+
+  --fg: #d6def5;
+  --fg-hi: #f7f9ff;
+  --fg-dim: #a6b3d6;
+  --fg-mute: #7e8bb0;
+  --fg-faint: #55608a;
+
+  --ico: #9fb2e0;
+  --ico-hi: #cbd7f2;
+
+  --accent: #8fa8ff;
+  --accent-hi: #c0cfff;
+  --accent-dim: #5a72c8;
+  --accent-bg: #0c1330;
+}
+:root[data-theme='moonstone'] body {
+  background:
+    radial-gradient(ellipse 85% 55% at 50% -14%, rgb(200 215 255 / 0.13), transparent 62%),
+    radial-gradient(ellipse 60% 50% at 104% 106%, rgb(140 160 255 / 0.10), transparent 64%),
+    var(--bg);
+  background-attachment: fixed;
+}
+:root[data-theme='moonstone'] body::before {
+  content: '';
+  position: fixed;
+  top: 0; bottom: 0; left: -60%;
+  width: 220%;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 38%, rgb(185 205 255 / 0.055) 47%, rgb(225 235 255 / 0.08) 50%, rgb(185 205 255 / 0.055) 53%, transparent 62%);
+}

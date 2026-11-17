@@ -1,0 +1,131 @@
+package agent
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"time"
+
+	"assistant/internal/textutil"
+)
+
+// ── chat ───────────────────────────────────────────────────────────────────
+
+type ChatMsg struct {
+	ID     int64   `json:"id"`
+	Role   string  `json:"role"`
+	Agent  string  `json:"agent"`
+	Text   string  `json:"text"`
+	Images []int64 `json:"images"` // artifact ids of attached pictures
+	// Steered marks a user message sent while an agent was already working: it steers the running turn.
+	Steered bool `json:"steered,omitempty"`
+	// MovedFrom is the chat a message came from when chats were merged (MovedTitle its title).
+	MovedFrom  string    `json:"moved_from,omitempty"`
+	MovedTitle string    `json:"moved_title,omitempty"`
+	Channel    string    `json:"channel"`
+	Topic      string    `json:"topic"`
+	TaskID     *int64    `json:"task_id,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+func (e *Engine) logChat(ctx context.Context, role, agent, text, channel, topic string, taskID int64) ChatMsg {
+	return e.logChatImages(ctx, role, agent, text, channel, topic, taskID, nil)
+}
+
+func (e *Engine) logChatImages(ctx context.Context, role, agent, text, channel, topic string, taskID int64, images []int64) ChatMsg {
+	return e.logChatFull(ctx, role, agent, text, channel, topic, taskID, images, false)
+}
+
+func (e *Engine) logChatFull(ctx context.Context, role, agent, text, channel, topic string, taskID int64, images []int64, steered bool) ChatMsg {
+	m := ChatMsg{Role: role, Agent: agent, Text: text, Channel: channel, Topic: topic, Images: imgs(images), Steered: steered}
+	var tid *int64
+	if taskID != 0 {
+		tid = &taskID
+		m.TaskID = tid
+	}
+	_ = e.DB.QueryRow(ctx, `INSERT INTO chat_messages(role,agent,text,channel,topic,task_id,images,steered) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,created_at`,
+		role, agent, textutil.Clean(text), channel, topic, tid, m.Images, steered).Scan(&m.ID, &m.CreatedAt)
+	e.Emit("chat.message", m)
+	return m
+}
+
+// ChatHistory returns the latest messages of a channel/topic in chronological order.
+func (e *Engine) ChatHistory(ctx context.Context, channel, topic string, limit int) ([]ChatMsg, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := e.DB.Query(ctx, `SELECT x.id,x.role,x.agent,x.text,x.channel,x.topic,x.task_id,x.created_at,x.images,x.steered,x.moved_from,CASE WHEN x.moved_from='' THEN '' ELSE COALESCE(NULLIF(c.title,''),'a merged chat') END FROM
+		(SELECT * FROM chat_messages WHERE channel=$1 AND topic=$2 ORDER BY id DESC LIMIT $3) x LEFT JOIN chats c ON c.topic=x.moved_from AND x.moved_from<>'' ORDER BY x.id`, channel, topic, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ChatMsg
+	for rows.Next() {
+		var m ChatMsg
+		if err := rows.Scan(&m.ID, &m.Role, &m.Agent, &m.Text, &m.Channel, &m.Topic, &m.TaskID, &m.CreatedAt, &m.Images, &m.Steered, &m.MovedFrom, &m.MovedTitle); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func ChatKey(channel, topic string) string {
+	switch {
+	case channel == "telegram" && topic != "":
+		return "tg:topic:" + topic
+	case channel == "telegram":
+		return "tg:dm"
+	case topic != "":
+		return "web:" + topic // one of the user's several web chats (see chats.go)
+	}
+	return "web"
+}
+
+// Upload is a picture that came with a user message.
+type Upload struct {
+	Name string `json:"name"`
+	MIME string `json:"mime"`
+	Data []byte `json:"data"` // base64 on the wire
+}
+
+// Limits for pictures attached to one message.
+const (
+	MaxUploads     = 4
+	MaxUploadBytes = 6 << 20 // 4 × 6 MB as base64 stays under the socket limit
+)
+
+// checkUploads validates pictures by content (not by the claimed type) and returns their real MIME types.
+func checkUploads(us []Upload) ([]string, error) {
+	if len(us) > MaxUploads {
+		return nil, fmt.Errorf("at most %d images per message", MaxUploads)
+	}
+	mimes := make([]string, len(us))
+	for i, u := range us {
+		if len(u.Data) == 0 || len(u.Data) > MaxUploadBytes {
+			return nil, fmt.Errorf("image %d: empty or larger than %d MB", i+1, MaxUploadBytes>>20)
+		}
+		switch m := http.DetectContentType(u.Data); m {
+		case "image/jpeg", "image/png", "image/gif", "image/webp":
+			mimes[i] = m
+		default:
+			return nil, fmt.Errorf("image %d: %s is not a supported picture (JPEG, PNG, GIF or WebP)", i+1, m)
+		}
+	}
+	return mimes, nil
+}
+
+type UserMsg struct {
+	Text    string
+	Images  []Upload
+	Channel string // web | telegram
+	Topic   string
+	// Reply receives the assistant's final answer (used by Telegram); may be nil.
+	Reply func(agent, text string)
+}
+
+// PostSystem writes a system message (command output) into the visible conversation.
+func (e *Engine) PostSystem(ctx context.Context, channel, topic, text string) {
+	e.logChat(ctx, "system", "", text, channel, topic, 0)
+}

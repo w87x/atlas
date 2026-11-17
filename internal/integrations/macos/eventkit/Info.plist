@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>local.prism.eventkit</string>
+  <key>CFBundleName</key><string>assistant Calendar helper</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>assistant reads and edits your calendar when you ask it to.</string>
+  <key>NSCalendarsUsageDescription</key><string>assistant reads and edits your calendar when you ask it to.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>assistant reads and edits your reminders when you ask it to.</string>
+  <key>NSRemindersUsageDescription</key><string>assistant reads and edits your reminders when you ask it to.</string>
+</dict>
+</plist>

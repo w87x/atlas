@@ -1,0 +1,245 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"assistant/internal/llm"
+	"assistant/internal/memory"
+	"assistant/internal/tasks"
+	"assistant/internal/textutil"
+)
+
+// UserMessage is the entry point for everything the user types. If Atlas is
+// already working on this conversation the message steers the running turn
+// instead of being queued or failing.
+func (e *Engine) UserMessage(ctx context.Context, m UserMsg) error {
+	m.Text = strings.TrimSpace(m.Text)
+	if m.Text == "" && len(m.Images) == 0 {
+		return nil
+	}
+	if m.Channel == "" {
+		m.Channel = "web"
+	}
+	var mimes []string
+	if len(m.Images) > 0 {
+		if e.SaveImage == nil {
+			return errors.New("image input is not available")
+		}
+		var err error
+		mimes, err = checkUploads(m.Images)
+		if err != nil {
+			return err
+		}
+	}
+	key := ChatKey(m.Channel, m.Topic)
+	d := e.dedupe()
+	fp := chatFingerprint(m.Channel, m.Topic, m.Text, m.Images)
+	if d.seenFingerprint(fp) {
+		// a reconnect replay or an accidental re-send inside the window: ingested once already. A run
+		// that has not heard these exact words still hears them — as a steer, once; anything else stays
+		// silent: no second row, raw note or run.
+		e.mu.Lock()
+		ar := e.chatRun[key]
+		if ar != nil && !d.foldedInto(key, fp) {
+			steerText := m.Text
+			if steerText == "" {
+				steerText = "(the user sent an image)"
+			}
+			select {
+			case ar.steer <- steerText:
+				d.noteFolded(key, fp)
+				e.mu.Unlock()
+				e.Emit("chat.steered", map[string]any{"key": key})
+				return nil
+			default:
+				e.mu.Unlock()
+				return errors.New("too many pending messages; wait for Atlas")
+			}
+		}
+		e.mu.Unlock()
+		return nil
+	}
+	var imageIDs []int64
+	for i, u := range m.Images {
+		name := strings.TrimSpace(u.Name)
+		if name == "" {
+			name = fmt.Sprintf("image-%d", i+1)
+		}
+		id, err := e.SaveImage(ctx, name, mimes[i], u.Data)
+		if err != nil {
+			return err
+		}
+		imageIDs = append(imageIDs, id)
+	}
+	e.mu.Lock()
+	working := e.chatRun[key] != nil
+	e.mu.Unlock()
+	userMsg := e.logChatFull(ctx, "user", "", m.Text, m.Channel, m.Topic, 0, imageIDs, working)
+	e.touchChat(ctx, m.Channel, m.Topic)
+	if m.Channel == "web" && m.Topic != "" && m.Text != "" { // a provisional title straight from the first message; a model refines it later
+		if r, err := e.DB.Exec(ctx, `UPDATE chats SET title=$2 WHERE topic=$1 AND auto_title AND title=''`, m.Topic, briefText(m.Text, 40)); err == nil && r.RowsAffected() > 0 {
+			e.Emit("chats.update", map[string]any{"topic": m.Topic})
+		}
+	}
+	if e.Memory != nil && e.ChatRemembers(ctx, m.Channel, m.Topic) {
+		note := m.Text
+		if len(imageIDs) > 0 {
+			note = strings.TrimSpace(note + fmt.Sprintf(" [%d image(s) attached]", len(imageIDs)))
+		}
+		_ = e.Memory.AddRaw(ctx, memory.RawMsg{From: "user", To: "Atlas", Channel: m.Channel, Topic: m.Topic, Text: note, Agent: "Atlas"})
+	}
+	e.mu.Lock()
+	if ar := e.chatRun[key]; ar != nil {
+		steerText := m.Text
+		if steerText == "" {
+			steerText = "(the user sent an image)"
+		}
+		ar.addImages(imageIDs)
+		select {
+		case ar.steer <- steerText:
+			d.noteFolded(key, fp)
+			e.mu.Unlock()
+			e.Emit("chat.steered", map[string]any{"key": key})
+			return nil
+		default:
+			e.mu.Unlock()
+			return errors.New("too many pending messages; wait for Atlas")
+		}
+	}
+	atlas := e.profile(ctx)
+	sess, err := e.Sessions.Chat(ctx, atlas.Name, key)
+	if err != nil {
+		e.mu.Unlock()
+		return err
+	}
+	steer := make(chan string, 32)
+	chatCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	ar := &activeRun{steer: steer, started: time.Now(), cancel: cancel}
+	ar.Info = RunInfo{ID: e.runSeq.Add(1), Agent: atlas.Name, SessionID: sess.ID, IsChat: true, ChatTopic: m.Topic, ChatChannel: m.Channel}
+	e.chatRun[key] = ar
+	d.beginFolded(key, fp)
+	e.mu.Unlock()
+	if m.Channel == "web" {
+		e.Emit("chat.preparing", map[string]any{"topic": m.Topic, "busy": true})
+	}
+	go func() { defer cancel(); e.chatLoop(chatCtx, m, imageIDs, key, atlas, sess, ar, userMsg.ID) }()
+	return nil
+}
+
+func (e *Engine) chatLoop(ctx context.Context, m UserMsg, images []int64, key string, atlas *Profile, sess *Session, ar *activeRun, msgID int64) {
+	if e.LLM != nil {
+		var finish func()
+		ctx, finish = e.LLM.BeginInteractive(ctx, atlas.Model, "role:fast")
+		defer finish()
+	}
+	input := m.Text
+	if m.Channel == "web" {
+		e.Emit("chat.preparing", map[string]any{"topic": m.Topic, "busy": false})
+	}
+	for {
+		task, terr := e.Tasks.Create(ctx, tasks.Task{FromKind: "user", FromName: "user", ToAgent: atlas.Name, Input: input, SessionID: &sess.ID}, true)
+		ar.Info.TaskID = task.ID
+		ar.Info.Title = task.Title
+		ar.task.Store(textutil.Brief(input, 90))
+		spec := RunSpec{Profile: atlas, Session: sess, Input: input, InputImages: images, Provenance: "user", Channel: m.Channel, Topic: m.Topic,
+			Interactive: true, Steer: ar.steer, Run: ar}
+		if terr == nil {
+			spec.Task = &task
+		}
+		res, err := e.Run(ctx, spec)
+		switch {
+		case err != nil && errors.Is(err, context.Canceled):
+			e.logChat(ctx, "system", "", "Stopped.", m.Channel, m.Topic, task.ID)
+			_ = e.Tasks.Finish(ctx, task.ID, tasks.Cancelled, "", "stopped by user", "")
+		case err != nil:
+			e.logChat(ctx, "system", "", "Error: "+err.Error(), m.Channel, m.Topic, task.ID)
+			_ = e.Tasks.Finish(ctx, task.ID, tasks.Failed, "", err.Error(), "")
+		default:
+			text := res.Text
+			if res.NeedsInput != "" {
+				text = res.NeedsInput
+			}
+			if text == "" {
+				text = "(no answer)"
+			}
+			text = e.embedWebImages(ctx, text, res.Sources, atlas.Name)
+			e.logChat(ctx, "agent", atlas.Name, text, m.Channel, m.Topic, task.ID)
+			e.touchChat(ctx, m.Channel, m.Topic)
+			if m.Channel == "web" && m.Topic != "" {
+				go e.nameChat(llm.WithBackground(context.WithoutCancel(ctx)), m.Topic) // a title and a project suggestion after the first exchange
+			}
+			if e.Memory != nil && e.ChatRemembers(ctx, m.Channel, m.Topic) {
+				_ = e.Memory.AddRaw(ctx, memory.RawMsg{From: atlas.Name, To: "user", Channel: m.Channel, Topic: m.Topic, Text: text, TaskID: task.ID, Agent: atlas.Name, Tainted: res.Tainted})
+			}
+			status, reason, question := tasks.Done, "", ""
+			if res.NeedsInput != "" {
+				status, question = tasks.WaitingInput, res.NeedsInput
+			}
+			if res.Aborted != "" {
+				status, reason = tasks.Partial, res.Aborted
+			}
+			_ = e.Tasks.Finish(ctx, task.ID, status, text, reason, question)
+			if m.Reply != nil {
+				m.Reply(atlas.Name, text)
+			}
+		}
+		// messages that raced in after the last drain start another turn
+		e.mu.Lock()
+		left := drain(ar.steer)
+		if len(left) == 0 {
+			delete(e.chatRun, key)
+			e.dedupe().clearFolded(key)
+			e.mu.Unlock()
+			return
+		}
+		e.mu.Unlock()
+		input = strings.Join(left, "\n\n")
+		images = ar.takeImages()
+		// the run entry stays registered; a new activeRun id is not needed for steering
+	}
+}
+
+// QuickAsk runs one minimal-context turn: a fresh, never-reused session and no automatic memory recall —
+// for a small, self-contained request that doesn't need the conversational/recall overhead of a normal
+// chat turn. Unlike UserMessage this is synchronous (blocks until the run finishes) and never steers an
+// already-running turn, and it is not interactive: a clarifying question the run can't answer on its own
+// surfaces as an error inside that tool call, same as any other non-interactive/background run
+// (crons, intents), not a hang. A confirm-required action still raises a normal ask notification (the bell).
+func (e *Engine) QuickAsk(ctx context.Context, text string) (string, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "", errors.New("empty request")
+	}
+	atlas := e.profile(ctx)
+	sess, err := e.Sessions.Create(ctx, atlas.Name, "quick", "", 0)
+	if err != nil {
+		return "", err
+	}
+	task, terr := e.Tasks.Create(ctx, tasks.Task{FromKind: "user", FromName: "user", ToAgent: atlas.Name, Input: text, SessionID: &sess.ID}, true)
+	spec := RunSpec{Profile: atlas, Session: sess, Input: text, Provenance: "user", NoRecall: true, Kind: "quick"}
+	if terr == nil {
+		spec.Task = &task
+	}
+	res, err := e.Run(ctx, spec)
+	if err != nil {
+		if terr == nil {
+			_ = e.Tasks.Finish(ctx, task.ID, tasks.Failed, "", err.Error(), "")
+		}
+		return "", err
+	}
+	out := res.Text
+	if res.NeedsInput != "" {
+		out = res.NeedsInput
+	}
+	if out == "" {
+		out = "(no answer)"
+	}
+	if terr == nil {
+		_ = e.Tasks.Finish(ctx, task.ID, tasks.Done, out, "", "")
+	}
+	return out, nil
+}

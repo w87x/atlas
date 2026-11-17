@@ -1,0 +1,199 @@
+/* Assistant design tokens — dark only. Lime-green text on near-black, blue = standby/accent,
+   orange = attention, yellow = warning, red = error. */
+:root {
+  color-scheme: dark;
+  /* the colours that glows, grids and tints are made of, as space-separated r g b — a theme only changes these
+     and the solid tokens below (see themes.css) */
+  --rgb-fg: 62 232 166;
+  --rgb-accent: 68 153 238;
+  --rgb-attn: 255 153 0;
+  --rgb-warn: 255 255 0;
+  --rgb-err: 255 111 102;
+  /* status colours: OK and info follow the theme's text and accent unless a theme gives them their own (Obsidian: green / blue) */
+  --ok: var(--fg);
+  --info: var(--accent);
+  --bg: #030806;
+  --bg-1: #070e0b;
+  --bg-2: #0b1713;
+  --bg-3: #10231b;
+  --bg-4: #173428;
+  --line: #173a2e;
+  --line-2: #22604b;
+  --line-3: #2e8768;
+
+  --fg: #3ee8a6;
+  --fg-hi: #b8fce2;
+  --fg-dim: #2bb887;
+  --fg-mute: #1f8a68;
+  --fg-faint: #155c46;
+
+  --ico: #6aa9bd; /* toolbar and menu icons: a cool steel tone, apart from the mint text */
+  --ico-hi: #a9d6e6;
+
+  --accent: #4499ee;
+  --accent-hi: #86c1ff;
+  --accent-dim: #2d6ba8;
+  --accent-bg: #08182a;
+
+  --attn: #ff9900;
+  --attn-hi: #ffc266;
+  --attn-dim: #a86400;
+  --attn-bg: #221500;
+
+  --warn: #ffff00;
+  --warn-dim: #a3a300;
+  --warn-bg: #1d1d00;
+
+  --err: #ff6f66;
+  --err-hi: #ffa29b;
+  --err-dim: #a3524d;
+  --err-bg: #261211;
+
+  --glow: 0 0 5px rgb(var(--rgb-fg) / 0.55), 0 0 14px rgb(var(--rgb-fg) / 0.22);
+  --glow-sm: 0 0 4px rgb(var(--rgb-fg) / 0.5);
+  --glow-accent: 0 0 5px rgb(var(--rgb-accent) / 0.6), 0 0 14px rgb(var(--rgb-accent) / 0.25);
+  --glow-attn: 0 0 5px rgb(var(--rgb-attn) / 0.65), 0 0 14px rgb(var(--rgb-attn) / 0.3);
+  --glow-warn: 0 0 5px rgb(var(--rgb-warn) / 0.6), 0 0 12px rgb(var(--rgb-warn) / 0.25);
+  --glow-err: 0 0 5px rgb(var(--rgb-err) / 0.55), 0 0 14px rgb(var(--rgb-err) / 0.22);
+
+  --font: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --fs: 12.5px;
+  --fs-sm: 11px;
+  --fs-lg: 14.5px;
+  --lh: 1.45;
+  /* panels are translucent glass: the grid and glows of the page show through, slightly stronger at the top-left */
+  --panel-bg: linear-gradient(155deg, color-mix(in srgb, var(--bg-2) 82%, transparent), color-mix(in srgb, var(--bg-1) 70%, transparent) 55%, color-mix(in srgb, var(--bg-1) 78%, transparent));
+  --r: 2px;
+}
+
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+/* touch screens: no double-tap zoom delay, no rubber-band scroll of the whole page behind the app */
+html { touch-action: manipulation; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+@font-face {
+  font-family: 'FA';
+  font-style: normal;
+  font-weight: 900;
+  font-display: block;
+  src: url('@fortawesome/fontawesome-free/webfonts/fa-solid-900.woff2') format('woff2');
+}
+.fa { font-family: 'FA'; font-weight: 900; font-style: normal; line-height: 1; display: inline-block; text-align: center; }
+
+body {
+  /* soft gradients plus a fine ½ cm grid (19 px) */
+  background:
+    radial-gradient(ellipse 90% 60% at 50% -12%, rgb(var(--rgb-fg) / 0.11), transparent 60%),
+    radial-gradient(ellipse 60% 60% at 105% 105%, rgb(var(--rgb-accent) / 0.09), transparent 62%),
+    var(--bg);
+  background-attachment: fixed;
+  color: var(--fg);
+  font: 400 var(--fs) / var(--lh) var(--font);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+::selection { background: var(--fg); color: var(--bg); }
+a { color: var(--accent-hi); text-decoration: none; }
+a:hover { text-decoration: underline; }
+h1, h2, h3, h4 { margin: 0; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fg-hi); }
+h1 { font-size: 16px; } h2 { font-size: 14px; } h3 { font-size: 12.5px; } h4 { font-size: 11.5px; color: var(--fg-dim); }
+p { margin: 0 0 6px; }
+code, pre, kbd { font-family: var(--font); }
+code { background: var(--bg-3); padding: 0 4px; border-radius: var(--r); color: var(--fg-hi); }
+pre { background: var(--bg-2); border: 1px solid var(--line); padding: 6px 8px; overflow: auto; margin: 4px 0; white-space: pre-wrap; word-break: break-word; }
+pre code { background: none; padding: 0; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+
+/* ── shared elements: one look for each reusable piece, so pages do not restyle their own ──
+   .lnk      a link-styled button ("open task queue ›"); .lnk.dim for a quieter one
+   .rowlink  a text button that is the content of a row (a fact, a source); underlines on hover
+   .xbtn     the small × that dismisses or removes something inside a chip or badge
+   .chip     a small tag, attachment or choice; .chip.on is the chosen one, .chip.warn flags
+   .ibtn     a square icon button: 32px for a map's controls, .ibtn.sm for the little actions that appear on a row
+   .pill     a floating "N new" prompt that jumps somewhere */
+.lnk { display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; padding: 0; color: var(--accent); font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.lnk:hover { color: var(--accent-hi); }
+.lnk.up { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
+.lnk.dim { color: var(--fg-dim); } .lnk.dim:hover { color: var(--accent); }
+.rowlink { background: none; border: 0; padding: 0; font: inherit; color: var(--fg); text-align: left; cursor: pointer; min-width: 0; }
+.rowlink:hover { color: var(--fg-hi); text-decoration: underline; }
+.xbtn { background: none; border: 0; padding: 0 2px; font: inherit; line-height: 1; color: inherit; opacity: 0.6; cursor: pointer; }
+.xbtn:hover { opacity: 1; color: var(--err); }
+.chip { display: inline-flex; align-items: center; gap: 5px; max-width: 260px; padding: 1px 6px; font-size: var(--fs-sm); background: var(--bg-2); border: 1px solid var(--line-2); color: var(--fg-dim); border-radius: var(--r); }
+.chip.path { border-color: var(--accent-dim); color: var(--accent-hi); }
+.chip.warn { border-color: var(--attn-dim, var(--attn)); color: var(--attn); }
+button.chip { cursor: pointer; text-transform: uppercase; letter-spacing: 0.06em; padding: 2px 9px; border-color: var(--line); }
+button.chip:hover { color: var(--fg); border-color: var(--line-3); }
+button.chip.on { border-color: var(--accent); color: var(--fg-hi); box-shadow: var(--glow-accent); }
+.ibtn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; min-height: 0; padding: 0; border: 1px solid var(--line-2); background: var(--bg-1); color: var(--fg-hi); border-radius: var(--r); font-size: 16px; line-height: 1; cursor: pointer; }
+.ibtn:hover { background: var(--bg-4); }
+.ibtn.on { border-color: var(--accent); color: var(--accent-hi); }
+.ibtn.sm { width: auto; min-width: 20px; height: auto; padding: 1px 5px; font-size: 11px; background: none; color: var(--fg-mute); }
+.ibtn.sm:hover { background: none; color: var(--fg); border-color: var(--line-3); }
+.ibtn.sm.danger:hover { color: var(--err); border-color: var(--err); }
+.pill { background: var(--bg-2); border: 1px solid var(--accent); color: var(--accent-hi); font-size: var(--fs-sm); padding: 2px 12px; box-shadow: var(--glow-accent); cursor: pointer; }
+
+/* scrollbars */
+* { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 0; }
+::-webkit-scrollbar-thumb:hover { background: var(--line-3); }
+
+/* utilities */
+.row { display: flex; align-items: center; gap: 8px; }
+.col { display: flex; flex-direction: column; gap: 8px; }
+.wrap { flex-wrap: wrap; }
+.grow { flex: 1 1 auto; min-width: 0; }
+.gap-4 { gap: 4px; } .gap-12 { gap: 12px; }
+.between { justify-content: space-between; }
+.end { justify-content: flex-end; }
+.center { justify-content: center; }
+.dim { color: var(--fg-dim); }
+.mute { color: var(--fg-mute); }
+.hi { color: var(--fg-hi); }
+.accent { color: var(--accent); }
+.attn { color: var(--attn); }
+.warn { color: var(--warn); }
+.err { color: var(--err); }
+.sm { font-size: var(--fs-sm); }
+.upper { text-transform: uppercase; letter-spacing: 0.06em; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pre { white-space: pre-wrap; word-break: break-word; }
+.nowrap { white-space: nowrap; }
+.scroll { overflow: auto; min-height: 0; }
+.glow { text-shadow: var(--glow-sm); }
+.blink { animation: blink 1s steps(2, start) infinite; }
+@keyframes blink { to { visibility: hidden; } }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+table.t { width: 100%; border-collapse: collapse; font-size: var(--fs); }
+table.t th { text-align: left; font-weight: 500; color: var(--fg-mute); text-transform: uppercase; letter-spacing: 0.06em; font-size: var(--fs-sm);
+  padding: 3px 8px; border-bottom: 1px solid var(--line-2); position: sticky; top: 0; background: var(--bg-1); z-index: 1; white-space: nowrap; }
+table.t td { padding: 3px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.t tr.click { cursor: pointer; }
+table.t thead th { cursor: pointer; user-select: none; white-space: nowrap; }
+table.t thead th:hover { color: var(--fg); }
+table.t thead th[aria-sort]::after { content: ' ▲'; font-size: 0.8em; color: var(--accent); }
+table.t thead th[aria-sort=descending]::after { content: ' ▼'; }
+table.t tr.click:hover td { background: var(--bg-3); }
+table.t tr.sel td { background: var(--bg-3); box-shadow: inset 2px 0 0 var(--fg); }
+
+
+/* ── phones ── */
+@media (max-width: 820px) {
+  input, textarea, select { font-size: 16px; } /* iOS zooms the page on focus below 16px */
+  button, .btn { min-height: 30px; }
+  .bar, .row.wrap { flex-wrap: wrap; }
+  table.t th, table.t td { padding-left: 6px; padding-right: 6px; }
+  .scroll { -webkit-overflow-scrolling: touch; }
+}
+
+/* masonry container (use:masonry): each child lands in the shortest column; --mw = minimum column width */
+.masonry { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--mw, 340px), 100%), 1fr)); grid-auto-rows: 1px; grid-auto-flow: row dense; column-gap: 8px; row-gap: 0; align-items: start; }
+.masonry > * { align-self: start; min-width: 0; }
+
+/* full screen (see FullscreenToggle): the overlay fallback, and a backdrop for elements that have none of their own */
+.fsx { position: fixed !important; inset: 0 !important; z-index: 3000 !important; width: auto !important; height: auto !important; max-height: none !important; background: var(--bg); overflow: auto; }
+:where(.is-fs) { background: var(--bg); }
