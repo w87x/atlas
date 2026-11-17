@@ -38,6 +38,17 @@
   // exactly these; see chatAsks.js)
   const pinnedAsks = $derived(taskAsksForChat(S.asks));
 
+  // A question this chat owns opens as a modal, once per ask — the slim strip under it stays
+  // as the handle to reopen. The modal closes itself the moment the ask is answered or expires.
+  let askModal = $state(null);
+  const seenAsks = new Set();
+  $effect(() => {
+    if (askModal) return;
+    const next = pinnedAsks.find((a) => !seenAsks.has(a.id));
+    if (next) { seenAsks.add(next.id); askModal = next; }
+  });
+  $effect(() => { if (askModal && !pinnedAsks.some((a) => a.id === askModal.id)) askModal = null; });
+
   // ── pictures: paste, drop or pick; shown as removable thumbnails until sent ──
   let atts = $state([]); // {name, mime, data, preview}
   let dragging = $state(false);
@@ -264,9 +275,24 @@
 
   {#if pinnedAsks.length}
     <div class="pinasks">
-      {#each pinnedAsks as a (a.id)}<AskCard ask={a} compact />{/each}
+      {#each pinnedAsks as a (a.id)}
+        <button type="button" class="pinrow" onclick={() => (askModal = a)} title="open the question form">
+          <span class="pglyph"><Glyph name={a.agent} size={12} /></span>
+          <span class="ptxt ellipsis grow">{a.agent} needs you — {a.items?.length || 1} question{(a.items?.length || 1) === 1 ? '' : 's'}</span>
+          <span class="pbtn">Answer</span>
+        </button>
+      {/each}
     </div>
   {/if}
+
+  <Modal open={!!askModal} title={askModal ? `${askModal.agent} needs you` : ''} width={640} tone="attn" expandable onclose={() => (askModal = null)}>
+    {#if askModal}
+      {#if askModal.is_chat && !askModal.chat_topic}
+        <div class="sm mute mb8">a question from something you started — your answer continues that work</div>
+      {/if}
+      <AskCard ask={askModal} />
+    {/if}
+  </Modal>
 
   <div class="input">
     {#if showMenu}
@@ -417,6 +443,12 @@
   .send :global(.btn) { height: 26px; }
   /* task-born questions, pinned above the composer — same look as App's askbar */
   .pinasks { flex: none; border: 1px solid var(--attn); background: var(--attn-bg); box-shadow: var(--glow-attn); padding: 5px 8px; display: flex; flex-direction: column; gap: 6px; }
+  .pinrow { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 2px 4px; color: var(--fg-hi); font: inherit; font-size: var(--fs-sm); cursor: pointer; text-align: left; }
+  .pinrow:hover .pbtn { border-color: var(--attn); color: var(--fg-hi); }
+  .pglyph { display: inline-flex; color: var(--attn); }
+  .ptxt { color: var(--fg-dim); }
+  .pbtn { flex: none; border: 1px solid var(--attn-dim); border-radius: var(--r); padding: 1px 9px; color: var(--fg-dim); font-size: var(--fs-sm); }
+  .mb8 { margin-bottom: 8px; }
   .vsep { width: 1px; height: 14px; background: var(--line-2); margin: 0 2px; }
   .input { position: relative; display: flex; flex-direction: column; gap: 5px; flex: none; }
   .btns { display: flex; flex-wrap: wrap; row-gap: 4px; gap: 6px; align-items: center; }
