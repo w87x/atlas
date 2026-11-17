@@ -21,6 +21,7 @@
   import ChatWidget from './pages/ChatWidget.svelte';
   import ToolWidget from './pages/ToolWidget.svelte';
   import Tasks from './pages/Tasks.svelte';
+  import Trackers from './pages/Trackers.svelte';
   import Memory from './pages/Memory.svelte';
   import Knowledge from './pages/Knowledge.svelte';
   import Tools from './pages/Tools.svelte';
@@ -81,6 +82,7 @@
     { id: 'today', label: 'Today', icon: 'today' },
     { id: 'chat', label: 'Chat', icon: 'chat' },
     { id: 'tasks', label: 'Tasks', icon: 'tasks' },
+    { id: 'trackers', label: 'Trackers', icon: 'table' },
     { id: 'memory', label: 'Memory', icon: 'memory' },
     { id: 'knowledge', label: 'Knowledge', icon: 'kb' },
     { id: 'tools', label: 'Tools & MCP', icon: 'tools' },
@@ -151,6 +153,7 @@
       {:else if S.page === 'today'}{#if narrow}<MToday />{:else}<Today />{/if}
       {:else if S.page === 'chat'}<Chat />
       {:else if S.page === 'tasks'}<Tasks />
+      {:else if S.page === 'trackers'}<Trackers />
       {:else if S.page === 'memory'}{#if narrow}<MMemory />{:else}<Memory />{/if}
       {:else if S.page === 'knowledge'}<Knowledge />
       {:else if S.page === 'tools'}<Tools />

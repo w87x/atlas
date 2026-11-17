@@ -219,7 +219,7 @@
   }
   function exportChat() {
     if (!S.chat.length) { toast('Nothing to export yet', 'warn'); return; }
-    const md = S.chat.map((m) => `### ${m.role === 'user' ? (S.userName || 'You') : m.agent || (m.role === 'system' ? 'System' : 'Agent')} · ${stamp(m.created_at)}\n\n${m.text}\n`).join('\n');
+    const md = S.chat.map((m) => `### ${m.role === 'user' ? (S.userName || 'You') : m.role === 'system' ? 'System' : me} · ${stamp(m.created_at)}\n\n${m.text}\n`).join('\n');
     const url = URL.createObjectURL(new Blob([`# Atlas conversation\n\n${md}`], { type: 'text/markdown' }));
     const a = Object.assign(document.createElement('a'), { href: url, download: `atlas-chat-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.md` });
     a.click();
@@ -260,7 +260,7 @@
           <div class="day"><span>{it.label}</span></div>
         {:else if it.k === 'act'}
           {@const a = it.a}
-          <div class="act" style="margin-left:22px"><Glyph name={a.agent} /> {a.agent} ▸ <b>{a.tool}</b> <span class="args">{a.text}</span></div>
+          <div class="act" style="margin-left:22px"><Glyph name={a.agent} /> {a.agent_display || me} ▸ <b>{a.tool}</b> <span class="args">{a.text}</span></div>
         {:else}
           {@const m = it.m}
           {#if m.moved_from && it.first}<div class="mv">↳ from “{m.moved_title}”</div>{/if}
@@ -270,7 +270,7 @@
           {:else if m.role === 'system'}
             <div class="m sys" class:bad={m.text.startsWith('Error')}><span class="who">system:</span><span class="tx pre">{m.text}</span></div>
           {:else}
-            <div class="m agent"><span class="who"><span class="gl"><Glyph name={m.agent} /></span>{m.agent || 'agent'}:</span><span class="tx"><RichMessage text={m.text} /></span><span class="ts" title={stamp(m.created_at)}>{clock(m.created_at)}</span></div>
+            <div class="m agent"><span class="who"><span class="gl"><Glyph name={m.agent} /></span>{me}:</span><span class="tx"><RichMessage text={m.text} /></span><span class="ts" title={stamp(m.created_at)}>{clock(m.created_at)}</span></div>
           {/if}
         {/if}
       {:else}

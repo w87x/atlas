@@ -29,6 +29,7 @@ import (
 	"atlas/internal/settings"
 	"atlas/internal/skills"
 	"atlas/internal/tools/builtin"
+	"atlas/internal/tracker"
 	"atlas/internal/web"
 )
 
@@ -54,6 +55,9 @@ type Extensions struct {
 	LastFM   *lastfm.Service
 	// WatchPage polls watched URLs for changes and alerts through notifications and briefings.
 	WatchPage *watchpage.Service
+	// Tracker keeps the user's trackable tables: typed-column rows refreshed by tracker_snapshot,
+	// row events between refreshes, and deterministic alerts fired on real transitions.
+	Tracker *tracker.Service
 	// KB keeps the distillate pages written from memory banks, refreshed for staleness.
 	KB *kb.Service
 	// DownloadWatch polls the NAS for finished downloads and applies the user's move rules.
@@ -200,6 +204,14 @@ func (a *App) buildExtensions(ctx context.Context) error {
 		_, _ = a.AddBriefing(context.Background(), "Atlas", title, body, 2)
 	}
 	watchpage.RegisterTools(a.Tools, x.WatchPage)
+
+	// trackers: typed tables the assistant refreshes with snapshots; alerts fire on real transitions
+	x.Tracker = tracker.New(a.DB.Pool)
+	x.Tracker.Notify = func(title, body string) { a.Notify("tracker", "info", title, body) }
+	x.Tracker.Brief = func(title, body string) {
+		_, _ = a.AddBriefing(context.Background(), a.DisplayName(context.Background()), title, body, 2)
+	}
+	tracker.RegisterTools(a.Tools, x.Tracker)
 
 	// knowledge base: pages distilled from memory banks
 	x.KB = &kb.Service{DB: a.DB.Pool, Memory: a.Memory, LLM: a.LLM, Settings: a.Settings, Emit: a.Emit, Logf: a.Logf}

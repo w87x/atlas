@@ -1,0 +1,958 @@
+package tracker
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"atlas/internal/db"
+	"atlas/internal/testutil"
+)
+
+// ── fixture ─────────────────────────────────────────────────────────────────
+
+// fixture wires a service against a fresh, fully migrated database, the way
+// every tracker test runs: against the real schema and the real diff loop.
+type fixture struct {
+	t   *testing.T
+	d   *db.DB
+	svc *Service
+
+	notify []string // "title | body" per Notify call
+	brief  []string // "title | body" per Brief call
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	d := testutil.DB(t)
+	f := &fixture{t: t, d: d, svc: New(d.Pool)}
+	f.svc.Notify = func(title, body string) { f.notify = append(f.notify, title+" | "+body) }
+	f.svc.Brief = func(title, body string) { f.brief = append(f.brief, title+" | "+body) }
+	return f
+}
+
+func (f *fixture) mustCreate(name, keyCol string, cols ...Column) *Tracker {
+	f.t.Helper()
+	tr, err := f.svc.Create(context.Background(), name, "", keyCol, cols)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return tr
+}
+
+func (f *fixture) snap(tr *Tracker, complete bool, rows ...RowInput) SnapResult {
+	f.t.Helper()
+	res, err := f.svc.Snapshot(context.Background(), tr, rows, complete)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return res
+}
+
+func (f *fixture) rows(tr *Tracker) []Row {
+	f.t.Helper()
+	rs, err := f.svc.Rows(context.Background(), tr, 0)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return rs
+}
+
+func (f *fixture) rowOf(tr *Tracker, key string) Row {
+	f.t.Helper()
+	for _, r := range f.rows(tr) {
+		if r.Key == key {
+			return r
+		}
+	}
+	f.t.Fatalf("tracker %q has no row %q", tr.Name, key)
+	return Row{}
+}
+
+func (f *fixture) events(tr *Tracker) []Event {
+	f.t.Helper()
+	es, err := f.svc.Events(context.Background(), tr, 0)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return es
+}
+
+func (f *fixture) lastEvent(tr *Tracker) Event {
+	f.t.Helper()
+	es := f.events(tr)
+	if len(es) == 0 {
+		f.t.Fatalf("tracker %q has no events", tr.Name)
+	}
+	return es[0]
+}
+
+func (f *fixture) alertAdd(tr *Tracker, name, key, column, op, value string) *Alert {
+	f.t.Helper()
+	a, err := f.svc.AlertAdd(context.Background(), tr, name, key, column, op, value)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return a
+}
+
+func (f *fixture) alerts(tr *Tracker) []Alert {
+	f.t.Helper()
+	as, err := f.svc.Alerts(context.Background(), tr)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return as
+}
+
+// gauge counts with direct SQL, for what the API does not expose (cascade
+// checks, and proving the after-commit ordering of notifications).
+func (f *fixture) gauge(query string, args ...any) int {
+	f.t.Helper()
+	var n int
+	if err := f.d.QueryRow(context.Background(), query, args...).Scan(&n); err != nil {
+		f.t.Fatal(err)
+	}
+	return n
+}
+
+func wantErr(t *testing.T, err error, part string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("want an error containing %q, got nil", part)
+	}
+	if !strings.Contains(err.Error(), part) {
+		t.Fatalf("error = %q, want it to contain %q", err.Error(), part)
+	}
+}
+
+// ── create validation ───────────────────────────────────────────────────────
+
+func TestCreateValidation(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	parts := []Column{{"sku", typeText}, {"price", typeNumber}}
+
+	wantErr(t, fail(func() error { _, err := f.svc.Create(ctx, "   ", "", "sku", parts); return err }), "name")
+	wantErr(t, fail(func() error { _, err := f.svc.Create(ctx, "T", "", "sku", nil); return err }), "at least one column")
+	wantErr(t, fail(func() error {
+		_, err := f.svc.Create(ctx, "T", "", "sku", []Column{{"sku", typeText}, {"price", typeNumber}, {"price", typeBool}})
+		return err
+	}), `duplicate column "price"`)
+	wantErr(t, fail(func() error {
+		_, err := f.svc.Create(ctx, "T", "", "sku", []Column{{"sku", typeText}, {"price", "num"}})
+		return err
+	}), `unknown type "num"`)
+	wantErr(t, fail(func() error {
+		_, err := f.svc.Create(ctx, "T", "", "code", parts)
+		return err
+	}), `key column "code" is not among the columns`)
+
+	// Success: names are trimmed, column order is kept, and the key is one of
+	// the columns.
+	tr, err := f.svc.Create(ctx, "  Parts  ", " spare bits ", " sku ", []Column{{" sku ", typeText}, {" price ", typeNumber}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.Name != "Parts" || tr.Description != "spare bits" || tr.KeyCol != "sku" {
+		t.Fatalf("tracker = %+v, want trimmed name/description and key column sku", tr)
+	}
+	if len(tr.Columns) != 2 || tr.Columns[0] != (Column{"sku", typeText}) || tr.Columns[1] != (Column{"price", typeNumber}) {
+		t.Fatalf("columns = %+v, want sku then price, trimmed", tr.Columns)
+	}
+
+	// ByName and ByID return the same definition.
+	byName, err := f.svc.ByName(ctx, "Parts")
+	if err != nil || byName.ID != tr.ID || byName.KeyCol != "sku" {
+		t.Errorf("ByName(Parts) = %+v, %v", byName, err)
+	}
+	byID, err := f.svc.ByID(ctx, tr.ID)
+	if err != nil || byID.ID != tr.ID || byID.Name != "Parts" {
+		t.Errorf("ByID(%d) = %+v, %v", tr.ID, byID, err)
+	}
+	wantErr(t, fail(func() error { _, err := f.svc.ByName(ctx, "nope"); return err }), `tracker "nope" not found`)
+	wantErr(t, fail(func() error { _, err := f.svc.ByID(ctx, 1<<40); return err }), "tracker id")
+
+	// Duplicate names are refused verbatim.
+	_, err = f.svc.Create(ctx, "Parts", "", "sku", parts)
+	if err == nil || err.Error() != `tracker "Parts" already exists` {
+		t.Fatalf("duplicate create error = %v, want tracker %q already exists", err, "Parts")
+	}
+}
+
+// fail adapts a closure to wantErr's shape.
+func fail(fn func() error) error { return fn() }
+
+// ── snapshot flows ─────────────────────────────────────────────────────────
+
+// TestSnapshotLifecycle walks one tracker through added → changed → missing
+// → back, and pins the complete-vs-partial symmetry: a complete snapshot is
+// the whole world (absent rows go missing, empty input vanishes everything),
+// a partial one is only what it mentions (absent rows untouched, empty input
+// is a no-op).
+func TestSnapshotLifecycle(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("Parts", "sku",
+		Column{"sku", typeText}, Column{"price", typeNumber}, Column{"in_stock", typeBool}, Column{"note", typeText})
+
+	// Added, with coercion on the way in ("599" is a number, 1 is true).
+	res := f.snap(tr, true, RowInput{"gpu", map[string]any{"price": "599", "in_stock": 1}})
+	if res.Added != 1 || res.Changed != 0 || res.Missing != 0 || res.Back != 0 || len(res.Errors) != 0 || len(res.Fired) != 0 {
+		t.Fatalf("add result = %+v", res)
+	}
+	r := f.rowOf(tr, "gpu")
+	if r.Values["price"] != float64(599) || r.Values["in_stock"] != true {
+		t.Errorf("stored values = %#v, want price 599 and in_stock true", r.Values)
+	}
+	if len(r.Values) != 2 { // note was never observed
+		t.Errorf("values = %#v, want exactly the two observed columns", r.Values)
+	}
+	if r.Missing || r.MissingSince != nil || r.FirstSeen.IsZero() || r.LastSeen == nil {
+		t.Errorf("fresh row = %+v", r)
+	}
+	e := f.lastEvent(tr)
+	if e.Kind != "added" || e.Key != "gpu" || e.Detail != "added" || e.Data["price"] != float64(599) || e.Data["in_stock"] != true {
+		t.Errorf("added event = %+v", e)
+	}
+
+	// Identical re-submission: idempotent, zero events.
+	res = f.snap(tr, true, RowInput{"gpu", map[string]any{"price": 599, "in_stock": true}})
+	if res.Added+res.Changed+res.Missing+res.Back != 0 || len(f.events(tr)) != 1 {
+		t.Fatalf("re-snapshot = %+v with %d events, want a no-op", res, len(f.events(tr)))
+	}
+
+	// Unobserved column preserved: price stays, note is picked up as new.
+	res = f.snap(tr, true, RowInput{"gpu", map[string]any{"note": "fast"}})
+	if res.Changed != 1 {
+		t.Fatalf("note observation = %+v, want 1 changed", res)
+	}
+	r = f.rowOf(tr, "gpu")
+	if r.Values["price"] != float64(599) || r.Values["note"] != "fast" {
+		t.Errorf("values after partial observation = %#v, want price kept and note set", r.Values)
+	}
+	e = f.lastEvent(tr)
+	if e.Kind != "changed" || e.Detail != `note: none → "fast"` {
+		t.Errorf("note diff = %+v", e)
+	}
+	if d := e.Data["note"].(map[string]any); d["to"] != "fast" || d["from"] != nil {
+		t.Errorf("note diff data = %#v", e.Data)
+	}
+
+	// Changed: the one-line human diff and the from/to data.
+	res = f.snap(tr, true, RowInput{"gpu", map[string]any{"price": 649, "in_stock": true, "note": "fast"}})
+	if res.Changed != 1 {
+		t.Fatalf("price change = %+v", res)
+	}
+	e = f.lastEvent(tr)
+	if e.Kind != "changed" || e.Detail != "price: 599 → 649" {
+		t.Errorf("change event = %+v", e)
+	}
+	d := e.Data["price"].(map[string]any)
+	if d["from"] != float64(599) || d["to"] != float64(649) {
+		t.Errorf("change data = %#v", e.Data)
+	}
+
+	// A partial snapshot mentioning only some rows leaves the others alone.
+	events := len(f.events(tr))
+	res = f.snap(tr, false, RowInput{"gpu", map[string]any{"price": 649, "in_stock": true, "note": "faster"}})
+	if res.Changed != 1 || res.Missing != 0 {
+		t.Fatalf("partial mention = %+v, want one change and no missing", res)
+	}
+	if r := f.rowOf(tr, "gpu"); r.Missing {
+		t.Error("partial snapshot must not mark the mentioned row missing")
+	}
+
+	// Complete with the row absent: missing, never deleted.
+	events = len(f.events(tr))
+	res = f.snap(tr, true, RowInput{"gpu", map[string]any{"price": 649, "in_stock": true, "note": "faster"}})
+	if res.Missing != 0 { // gpu was present
+		t.Fatalf("present-row complete run = %+v", res)
+	}
+	res = f.snap(tr, true)
+	if res.Missing != 1 {
+		t.Fatalf("empty complete run = %+v, want the one row missing", res)
+	}
+	r = f.rowOf(tr, "gpu")
+	if !r.Missing || r.MissingSince == nil || r.Values["price"] != float64(649) {
+		t.Errorf("missing row = %+v, want flag, since, and values kept (never deleted)", r)
+	}
+	if n := f.gauge(`SELECT count(*) FROM tracker_rows WHERE tracker_id = $1`, tr.ID); n != 1 {
+		t.Fatalf("tracker_rows holds %d rows, want 1: missing rows are kept", n)
+	}
+	e = f.lastEvent(tr)
+	if e.Kind != "missing" || e.Key != "gpu" || e.Detail != "missing" {
+		t.Errorf("missing event = %+v", e)
+	}
+
+	// Complete with zero rows again: an already-missing row is not re-marked.
+	res = f.snap(tr, true)
+	if res.Missing != 0 || len(f.events(tr)) != events+1 {
+		t.Fatalf("second empty run = %+v with %d events, want no new missing", res, len(f.events(tr)))
+	}
+
+	// Back with unchanged values: one event, missing cleared.
+	res = f.snap(tr, false, RowInput{"gpu", map[string]any{"price": 649, "in_stock": true, "note": "faster"}})
+	if res.Back != 1 {
+		t.Fatalf("back = %+v, want 1 back", res)
+	}
+	e = f.lastEvent(tr)
+	if e.Kind != "back" || e.Detail != "back" || len(e.Data) != 0 {
+		t.Errorf("back event = %+v", e)
+	}
+	if r := f.rowOf(tr, "gpu"); r.Missing || r.MissingSince != nil {
+		t.Errorf("revived row = %+v, want missing cleared", r)
+	}
+
+	// Back with changed values at the same time: the diff rides along.
+	f.snap(tr, true) // vanish it again
+	res = f.snap(tr, true, RowInput{"gpu", map[string]any{"price": 599, "in_stock": true, "note": "faster"}})
+	if res.Back != 1 {
+		t.Fatalf("return = %+v, want 1 back", res)
+	}
+	e = f.lastEvent(tr)
+	if e.Kind != "back" || e.Detail != "back; price: 649 → 599" {
+		t.Errorf("back-with-diff event = %+v", e)
+	}
+
+	// Symmetry of the empty cases: partial-with-nothing is always a no-op.
+	before := len(f.events(tr))
+	res = f.snap(tr, false)
+	if res.Added+res.Changed+res.Missing+res.Back != 0 || len(f.events(tr)) != before {
+		t.Fatalf("empty partial run = %+v, want a full no-op", res)
+	}
+	if r := f.rowOf(tr, "gpu"); r.Missing {
+		t.Error("empty partial run marked a row missing")
+	}
+}
+
+// TestCoercion pins what each column type accepts and rejects: numbers take
+// JSON numbers and numeric strings, bools take bool/1/0/"true"/"false", text
+// takes text — and anything else is a row error that leaves the row out while
+// the rest of the snapshot proceeds.
+func TestCoercion(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("Sensors", "id",
+		Column{"id", typeText}, Column{"temp", typeNumber}, Column{"ok", typeBool}, Column{"label", typeText})
+
+	res := f.snap(tr, true,
+		RowInput{"a", map[string]any{"temp": 12}},
+		RowInput{"b", map[string]any{"temp": "34"}},
+		RowInput{"c", map[string]any{"ok": "true"}},
+		RowInput{"d", map[string]any{"ok": 0}},
+		RowInput{"e", map[string]any{"label": "x"}},
+		RowInput{"f", map[string]any{"temp": "abc"}},
+		RowInput{"g", map[string]any{"ok": "yes"}},
+		RowInput{"h", map[string]any{"label": 7}},
+		RowInput{"i", map[string]any{}},
+	)
+	if res.Added != 6 {
+		t.Fatalf("added %d rows, want 6 (a–e and i): %v", res.Added, res.Errors)
+	}
+	if len(res.Errors) != 3 {
+		t.Fatalf("errors = %v, want the three bad rows", res.Errors)
+	}
+	for _, part := range []string{
+		`row "f":`,
+		`row "g":`,
+		`row "h":`,
+		"not a number",
+		"not a bool",
+		"not text",
+	} {
+		if !strings.Contains(strings.Join(res.Errors, "\n"), part) {
+			t.Errorf("errors %q missing %q", res.Errors, part)
+		}
+	}
+	want := map[string]map[string]any{
+		"a": {"temp": float64(12)},
+		"b": {"temp": float64(34)},
+		"c": {"ok": true},
+		"d": {"ok": false},
+		"e": {"label": "x"},
+		"i": {},
+	}
+	rows := f.rows(tr)
+	if len(rows) != len(want) {
+		t.Fatalf("%d rows stored, want %d (bad rows are not half-applied)", len(rows), len(want))
+	}
+	for _, r := range rows {
+		w := want[r.Key]
+		if len(r.Values) != len(w) {
+			t.Errorf("row %q values = %#v, want %#v", r.Key, r.Values, w)
+			continue
+		}
+		for k, v := range w {
+			if r.Values[k] != v {
+				t.Errorf("row %q %q = %#v, want %#v", r.Key, k, r.Values[k], v)
+			}
+		}
+	}
+
+	// A null value is unobserved, like an absent one: nothing changes.
+	before := len(f.events(tr))
+	res = f.snap(tr, false, RowInput{"a", map[string]any{"temp": nil, "label": nil}})
+	if res.Changed != 0 || len(f.events(tr)) != before {
+		t.Fatalf("null-valued row = %+v, want unobserved", res)
+	}
+	if r := f.rowOf(tr, "a"); r.Values["temp"] != float64(12) {
+		t.Errorf("temp after null = %#v, want 12 kept", r.Values["temp"])
+	}
+}
+
+// TestInputEdgeCases: an unknown column rejects just that row (and a complete
+// snapshot does not vanish the row it refused — the error is the agent's to
+// fix), the key column inside Values is ignored, an empty key is an error,
+// and a key submitted twice keeps its last occurrence.
+func TestInputEdgeCases(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("Parts", "sku", Column{"sku", typeText}, Column{"price", typeNumber})
+
+	f.snap(tr, true, RowInput{"gpu", map[string]any{"price": 100}})
+
+	res := f.snap(tr, false,
+		RowInput{"gpu", map[string]any{"price": 150, "warranty": "1y"}},
+		RowInput{"cpu", map[string]any{"price": 3}},
+	)
+	if res.Added != 1 || len(res.Errors) != 1 {
+		t.Fatalf("result = %+v (errors %v), want cpu added and one error", res, res.Errors)
+	}
+	if e := res.Errors[0]; !strings.Contains(e, `row "gpu"`) || !strings.Contains(e, `unknown column "warranty"`) {
+		t.Errorf("error = %q, want the row key and the column", e)
+	}
+	if r := f.rowOf(tr, "gpu"); r.Values["price"] != float64(100) || r.Missing {
+		t.Errorf("refused row = %+v, want its previous values, not half-applied", r)
+	}
+
+	// A complete run whose only gpu occurrence is invalid: cpu (absent) goes
+	// missing, gpu (refused) does not — the error is not the row's to suffer.
+	res = f.snap(tr, true, RowInput{"gpu", map[string]any{"warranty": "1y"}})
+	if len(res.Errors) != 1 || res.Missing != 1 {
+		t.Fatalf("invalid complete run = %+v (errors %v), want cpu missing and gpu protected", res, res.Errors)
+	}
+	if r := f.rowOf(tr, "gpu"); r.Missing {
+		t.Errorf("refused row was vanished by a complete snapshot: %+v", r)
+	}
+
+	// The key column inside Values is ignored, not an error, not an update.
+	res = f.snap(tr, false, RowInput{"gpu", map[string]any{"sku": "WRONG", "price": 100}})
+	if len(res.Errors) != 0 || res.Added+res.Changed+res.Missing+res.Back != 0 {
+		t.Fatalf("key-in-values run = %+v (errors %v), want a clean no-op", res, res.Errors)
+	}
+	if len(f.rows(tr)) != 2 { // keys are the identity: no "WRONG" row appeared
+		t.Fatalf("%d rows after the key-in-values run, want 2", len(f.rows(tr)))
+	}
+
+	// Empty key: rejected by name of position.
+	res = f.snap(tr, false, RowInput{"", map[string]any{"price": 1}})
+	if len(res.Errors) != 1 || !strings.Contains(res.Errors[0], "empty key") {
+		t.Fatalf("empty key = %v, want one empty-key error", res.Errors)
+	}
+
+	// Same key twice in one snapshot: last occurrence wins, one event.
+	res = f.snap(tr, false,
+		RowInput{"gpu", map[string]any{"price": 200}},
+		RowInput{"gpu", map[string]any{"price": 300}},
+	)
+	if res.Changed != 1 {
+		t.Fatalf("double-key run = %+v, want exactly one change", res)
+	}
+	if r := f.rowOf(tr, "gpu"); r.Values["price"] != float64(300) {
+		t.Errorf("price = %#v, want the last occurrence's 300", r.Values["price"])
+	}
+}
+
+// ── alerts ─────────────────────────────────────────────────────────────────
+
+// TestAlertSeededTrueStaysSilent: a condition that already holds when the
+// alert is created starts "true" without firing — no spam for the world as it
+// already is — and a true→true re-evaluation never re-fires.
+func TestAlertSeededTrueStaysSilent(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("NVRs", "name", Column{"name", typeText}, Column{"ms", typeNumber})
+
+	events := len(f.events(tr))
+	f.snap(tr, true, RowInput{"nvr1", map[string]any{"ms": 40}})
+	a := f.alertAdd(tr, "slow", "", "ms", "gt", "25")
+	if a.State != "true" || a.FiredCount != 0 || a.LastFiredAt != nil {
+		t.Fatalf("seeded alert = %+v, want state true and nothing fired", a)
+	}
+	if n := len(f.events(tr)); n != events+1 { // just the "added" row event of the snap
+		t.Fatalf("AlertAdd wrote %d extra events, want none of its own", n-events-1)
+	}
+	if len(f.notify) != 0 || len(f.brief) != 0 {
+		t.Fatalf("seeding notified: %v / %v", f.notify, f.brief)
+	}
+
+	res := f.snap(tr, true, RowInput{"nvr1", map[string]any{"ms": 40}})
+	if len(res.Fired) != 0 {
+		t.Fatalf("true→true fired: %+v", res.Fired)
+	}
+	if a := f.alerts(tr)[0]; a.FiredCount != 0 || a.LastFiredAt != nil {
+		t.Errorf("alert after re-hold = %+v, want still unfired", a)
+	}
+	if len(f.notify) != 0 {
+		t.Fatalf("re-hold notified: %v", f.notify)
+	}
+}
+
+// TestAlertUnknownToTrueFires: an alert on a column no row observes is
+// unknown — the first observation that the condition holds fires, all-rows
+// and scoped alike, with the satisfying row named.
+func TestAlertUnknownToTrueFires(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("Notes", "name",
+		Column{"name", typeText}, Column{"label", typeText}, Column{"note", typeText})
+	f.snap(tr, true, RowInput{"cam", map[string]any{"label": "plain"}})
+
+	a1 := f.alertAdd(tr, "sale", "", "note", "contains", "sale")
+	a2 := f.alertAdd(tr, "cam-sale", "cam", "note", "contains", "sale")
+	if a1.State != "unknown" || a2.State != "unknown" {
+		t.Fatalf("seeded states = %q / %q, want unknown (note never observed)", a1.State, a2.State)
+	}
+
+	res := f.snap(tr, true, RowInput{"cam", map[string]any{"label": "plain", "note": "sale now"}})
+	if len(res.Fired) != 2 {
+		t.Fatalf("fired %+v, want both alerts (unknown→true)", res.Fired)
+	}
+	for i, want := range []struct{ alert, detail string }{
+		{"sale", `cam: note contains "sale"`},
+		{"cam-sale", `cam: note contains "sale"`},
+	} {
+		fr := res.Fired[i]
+		if fr.Alert.Name != want.alert || fr.Detail != want.detail {
+			t.Errorf("fired[%d] = %q by %q, want %q by %q", i, fr.Detail, fr.Alert.Name, want.detail, want.alert)
+		}
+		if fr.Alert.State != "true" || fr.Alert.FiredCount != 1 || fr.Alert.LastFiredAt == nil {
+			t.Errorf("fired[%d] alert = %+v", i, fr.Alert)
+		}
+	}
+	e := f.events(tr) // newest first: the two alerts, the changed, the added
+	if len(e) != 4 || e[0].Kind != "alert" || e[1].Kind != "alert" || e[2].Kind != "changed" || e[3].Kind != "added" {
+		t.Fatalf("events after the fire = %+v, want two alerts on top", e)
+	}
+	if e[0].Data["value"] != "sale now" {
+		t.Errorf("alert data = %#v, want the observed value", e[0].Data)
+	}
+	if n := len(f.notify); n != 2 || f.notify[0] != `Tracker Notes: sale | cam: note contains "sale"` {
+		t.Fatalf("notify = %q, want two titled calls", f.notify)
+	}
+	if n := len(f.brief); n != 2 || f.brief[1] != `Tracker Notes: cam-sale | cam: note contains "sale"` {
+		t.Fatalf("brief = %q, want two titled calls", f.brief)
+	}
+	byID := f.alerts(tr)
+	if byID[0].Name != "sale" || byID[0].State != "true" || byID[1].State != "true" {
+		t.Errorf("stored alerts = %+v, want both true", byID)
+	}
+}
+
+// TestAlertFalseToTrueFires: the classic transition — a false condition that
+// becomes true fires once, with the "was" context in the line, and going via
+// false in between lets it fire again.
+func TestAlertFalseToTrueFires(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("NVRs", "name", Column{"name", typeText}, Column{"ms", typeNumber})
+	f.snap(tr, true, RowInput{"nvr1", map[string]any{"ms": 8}})
+	a := f.alertAdd(tr, "slow", "", "ms", "gt", "25")
+	if a.State != "false" {
+		t.Fatalf("seeded state = %q, want false (8 does not exceed 25)", a.State)
+	}
+
+	res := f.snap(tr, true, RowInput{"nvr1", map[string]any{"ms": 30}})
+	if len(res.Fired) != 1 {
+		t.Fatalf("fired %+v, want the one false→true transition", res.Fired)
+	}
+	if res.Fired[0].Detail != "nvr1: ms 30 > 25 (was 8)" {
+		t.Errorf("detail = %q", res.Fired[0].Detail)
+	}
+	if len(f.notify) != 1 || f.notify[0] != "Tracker NVRs: slow | nvr1: ms 30 > 25 (was 8)" {
+		t.Fatalf("notify = %q", f.notify)
+	}
+	e := f.lastEvent(tr)
+	if e.Kind != "alert" || e.Key != "nvr1" || e.Data["value"] != float64(30) || e.Data["target"] != float64(25) {
+		t.Errorf("alert event = %+v", e)
+	}
+
+	// true→true: no re-fire while it keeps holding.
+	res = f.snap(tr, true, RowInput{"nvr1", map[string]any{"ms": 31}})
+	if len(res.Fired) != 0 || len(f.notify) != 1 {
+		t.Fatalf("re-fire = %+v after %q: want none", res.Fired, f.notify)
+	}
+
+	// Down through false (silently), then up again: fires a second time.
+	res = f.snap(tr, true, RowInput{"nvr1", map[string]any{"ms": 20}})
+	if len(res.Fired) != 0 {
+		t.Fatalf("falling below fired %+v, want none (state move only)", res.Fired)
+	}
+	if a := f.alerts(tr)[0]; a.State != "false" || a.FiredCount != 1 {
+		t.Errorf("alert after = %+v, want false with one fire behind it", a)
+	}
+	res = f.snap(tr, true, RowInput{"nvr1", map[string]any{"ms": 40}})
+	if len(res.Fired) != 1 || res.Fired[0].Detail != "nvr1: ms 40 > 25 (was 20)" {
+		t.Fatalf("second fire = %+v", res.Fired)
+	}
+	if a := f.alerts(tr)[0]; a.FiredCount != 2 || a.LastFiredAt == nil {
+		t.Errorf("alert after two fires = %+v", a)
+	}
+	if len(f.notify) != 2 {
+		t.Fatalf("notify = %q, want two lines total", f.notify)
+	}
+}
+
+// TestUnobservedNeverFalse is the three-valued heart: while no row observes
+// the alert's column, the state stays unknown through any number of runs —
+// only a real observation moves it, so the first observation that the
+// condition holds can still fire nothing-but-true.
+func TestUnobservedNeverFalse(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("Cams", "cam", Column{"cam", typeText}, Column{"online", typeBool}, Column{"ms", typeNumber})
+	f.snap(tr, true, RowInput{"cam1", map[string]any{"ms": 99}})
+
+	a := f.alertAdd(tr, "down", "", "online", "eq", "false")
+	if a.State != "unknown" {
+		t.Fatalf("seeded state = %q, want unknown (online never observed)", a.State)
+	}
+
+	// Runs that still do not observe "online" leave the state unknown.
+	f.snap(tr, true, RowInput{"cam1", map[string]any{"ms": 100}})
+	if a := f.alerts(tr)[0]; a.State != "unknown" {
+		t.Fatalf("state after an unobserving run = %q, want unknown", a.State)
+	}
+
+	// An observation that makes the condition false moves the state only.
+	res := f.snap(tr, true, RowInput{"cam1", map[string]any{"online": true}})
+	if len(res.Fired) != 0 {
+		t.Fatalf("online=true fired %+v", res.Fired)
+	}
+	if a := f.alerts(tr)[0]; a.State != "false" {
+		t.Fatalf("state after a false observation = %q, want false", a.State)
+	}
+
+	// false→true: fires, and eq on bool renders the uniform value op target
+	// line: "cam1: online false = false" with the was-context of the move.
+	res = f.snap(tr, true, RowInput{"cam1", map[string]any{"online": "false"}})
+	if len(res.Fired) != 1 || res.Fired[0].Detail != "cam1: online false = false (was true)" {
+		t.Fatalf("fire = %+v", res.Fired)
+	}
+	if e := f.lastEvent(tr); e.Kind != "alert" || e.Data["value"] != false || e.Data["target"] != false {
+		t.Errorf("alert event = %+v", e)
+	}
+}
+
+// TestAlertOnMissingRowStaysUnknown: a scoped alert on a missing (or absent)
+// row is unknown — state untouched, nothing fired — and a row that went
+// missing while its alert still held does not re-fire when it returns still
+// holding; a row appearing for the first time fires even from unknown.
+func TestAlertOnMissingRowStaysUnknown(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("NVRs", "name", Column{"name", typeText}, Column{"ms", typeNumber})
+	f.snap(tr, true, RowInput{"nvrA", map[string]any{"ms": 40}})
+
+	held := f.alertAdd(tr, "A", "nvrA", "ms", "gt", "25") // seeded true, silently
+	ghost := f.alertAdd(tr, "B", "nvrB", "ms", "gt", "25")
+	all := f.alertAdd(tr, "C", "", "ms", "gt", "25")
+	if held.State != "true" || ghost.State != "unknown" || all.State != "true" {
+		t.Fatalf("states = %q %q %q", held.State, ghost.State, all.State)
+	}
+
+	// The complete run that vanishes nvrA: nothing fires, and the state of a
+	// missing row is unknown, so "held" keeps its true state untouched.
+	res := f.snap(tr, true) // nothing submitted: nvrA goes missing
+	if res.Missing != 1 || len(res.Fired) != 0 {
+		t.Fatalf("vanish run = %+v, want one missing and no fires", res)
+	}
+	st := f.alerts(tr)
+	if st[0].State != "true" || st[1].State != "unknown" || st[2].State != "true" {
+		t.Fatalf("states after missing = %q %q %q, want untouched", st[0].State, st[1].State, st[2].State)
+	}
+
+	// The ghost row appears holding the condition: fires from unknown, once.
+	res = f.snap(tr, true, RowInput{"nvrB", map[string]any{"ms": 50}})
+	if len(res.Fired) != 1 || res.Fired[0].Alert.Name != "B" || res.Fired[0].Detail != "nvrB: ms 50 > 25" {
+		t.Fatalf("ghost fire = %+v", res.Fired)
+	}
+
+	// nvrA returns still holding: back, but true→true fires nothing.
+	res = f.snap(tr, true,
+		RowInput{"nvrA", map[string]any{"ms": 40}},
+		RowInput{"nvrB", map[string]any{"ms": 50}},
+	)
+	if res.Back != 1 || len(res.Fired) != 0 {
+		t.Fatalf("revival = %+v (fired %v), want a silent back", res, res.Fired)
+	}
+}
+
+// TestAllRowsAlertAnyRow: an unscoped alert holds if ANY live row satisfies,
+// and a missing row is not consulted at all.
+func TestAllRowsAlertAnyRow(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("Cams", "cam", Column{"cam", typeText}, Column{"ms", typeNumber})
+	f.snap(tr, true,
+		RowInput{"cam1", map[string]any{"ms": 5}},
+		RowInput{"cam2", map[string]any{"ms": 7}},
+	)
+	f.alertAdd(tr, "slow", "", "ms", "ge", "100") // observed by both rows, false
+
+	// Still low, again: false stays false, nothing fires.
+	res := f.snap(tr, true, RowInput{"cam1", map[string]any{"ms": 5}}, RowInput{"cam2", map[string]any{"ms": 7}})
+	if len(res.Fired) != 0 {
+		t.Fatalf("still-low run fired %+v", res.Fired)
+	}
+
+	// One row crosses the line: the alert holds because ANY row satisfies it.
+	res = f.snap(tr, true, RowInput{"cam1", map[string]any{"ms": 5}}, RowInput{"cam2", map[string]any{"ms": 120}})
+	if len(res.Fired) != 1 || res.Fired[0].Detail != "cam2: ms 120 >= 100 (was 7)" {
+		t.Fatalf("fired = %+v, want cam2 once with the was-context", res.Fired)
+	}
+
+	// cam2 vanishes with cam1 still low: all-rows consults live rows only,
+	// state moves to false without an event.
+	res = f.snap(tr, true, RowInput{"cam1", map[string]any{"ms": 5}})
+	if res.Missing != 1 || len(res.Fired) != 0 {
+		t.Fatalf("vanishing run = %+v, want cam2 missing and no fires", res)
+	}
+	if a := f.alerts(tr)[0]; a.State != "false" || a.FiredCount != 1 {
+		t.Errorf("alert after the satisfier vanished = %+v", a)
+	}
+}
+
+// TestAlertValidationAndDuplicates: column must exist, op must fit the type,
+// value must coerce; identical conditions are refused regardless of name.
+func TestAlertValidationAndDuplicates(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("Parts", "sku",
+		Column{"sku", typeText}, Column{"price", typeNumber}, Column{"in_stock", typeBool})
+	ctx := context.Background()
+
+	wantErr(t, fail(func() error { _, err := f.svc.AlertAdd(ctx, tr, "", "", "price", "gt", "10"); return err }), "alert name is required")
+	wantErr(t, fail(func() error { _, err := f.svc.AlertAdd(ctx, tr, "w", "", "watt", "gt", "10"); return err }), `has no column "watt"`)
+	wantErr(t, fail(func() error { _, err := f.svc.AlertAdd(ctx, tr, "w", "", "price", "contains", "x"); return err }), `does not fit a number column`)
+	wantErr(t, fail(func() error { _, err := f.svc.AlertAdd(ctx, tr, "w", "", "price", "lt", "abc"); return err }), `does not fit a number column`)
+	wantErr(t, fail(func() error { _, err := f.svc.AlertAdd(ctx, tr, "w", "", "in_stock", "gt", "true"); return err }), `does not fit a bool column`)
+	wantErr(t, fail(func() error { _, err := f.svc.AlertAdd(ctx, tr, "w", "", "sku", "lt", "a"); return err }), `does not fit a text column`)
+
+	f.alertAdd(tr, "cheap", "", "price", "le", "500")
+	_, err := f.svc.AlertAdd(ctx, tr, "cheap again", "", "price", "le", "500")
+	if err == nil || err.Error() != "alert already exists" {
+		t.Fatalf("duplicate error = %v, want %q", err, "alert already exists")
+	}
+	// Same shape except the key, the op or the value: not duplicates.
+	f.alertAdd(tr, "pricy", "", "price", "gt", "500")
+	f.alertAdd(tr, "gpu-cheap", "gpu", "price", "le", "500")
+	if a := f.alertAdd(tr, "trimme", "  gpu ", "price", "ge", "500"); a.Key != "gpu" {
+		t.Errorf("key = %q, want trimmed to gpu", a.Key)
+	}
+	as := f.alerts(tr)
+	if len(as) != 4 {
+		t.Fatalf("%d alerts, want 4", len(as))
+	}
+	for i := 1; i < len(as); i++ {
+		if as[i].ID <= as[i-1].ID {
+			t.Errorf("alerts not oldest-first: %+v", as)
+		}
+	}
+}
+
+// ── notification ordering and nil-safety ───────────────────────────────────
+
+// TestNotifyAfterCommit: a notification is sent only after the run is
+// durably committed — the callback reads the alert event through a different
+// connection than the transaction, so a pre-commit call would see nothing.
+func TestNotifyAfterCommit(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("Cams", "cam", Column{"cam", typeText}, Column{"online", typeBool})
+	f.snap(tr, true, RowInput{"cam1", map[string]any{}})
+	f.alertAdd(tr, "down", "", "online", "eq", "false")
+
+	visible := -1
+	f.svc.Notify = func(title, body string) {
+		visible = f.gauge(`SELECT count(*) FROM tracker_events WHERE kind = 'alert' AND tracker_id = $1`, tr.ID)
+	}
+	res := f.snap(tr, true, RowInput{"cam1", map[string]any{"online": false}})
+	if len(res.Fired) != 1 {
+		t.Fatalf("fired = %+v, want one", res.Fired)
+	}
+	if visible != 1 {
+		t.Fatalf("Notify saw %d committed alert events, want 1 (only visible after the commit)", visible)
+	}
+
+	// Nil callbacks: firing works with neither installed. online=true only
+	// moves the state (no fire), then online=false fires false→true — all
+	// through a bare Service with no Notify and no Brief.
+	silent := New(f.d.Pool)
+	ctx := context.Background()
+	res2, err := silent.Snapshot(ctx, tr, []RowInput{{Key: "cam1", Values: map[string]any{"online": true}}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res2.Changed != 1 || len(res2.Fired) != 0 {
+		t.Fatalf("state-move-only snapshot = %+v, want the change and no fire", res2)
+	}
+	res2, err = silent.Snapshot(ctx, tr, []RowInput{{Key: "cam1", Values: map[string]any{"online": "false"}}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res2.Changed != 1 || len(res2.Fired) != 1 {
+		t.Fatalf("nil-callback snapshot = %+v, want the change and fire to work regardless", res2)
+	}
+	// The probe replaced the Notify recorder (so f.notify stays empty) and the
+	// silent service has no Brief: exactly the first fire was recorded.
+	if len(f.brief) != 1 || !strings.Contains(f.brief[0], "down") {
+		t.Errorf("brief = %v, want exactly the first fire", f.brief)
+	}
+	if len(f.notify) != 0 {
+		t.Errorf("notify recorder = %v, want none (the probe replaced it)", f.notify)
+	}
+}
+
+// ── reads ──────────────────────────────────────────────────────────────────
+
+func TestListViews(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	alpha := f.mustCreate("Alpha", "k", Column{"k", typeText}, Column{"v", typeNumber})
+	f.snap(alpha, true, RowInput{"a", map[string]any{"v": 1}}, RowInput{"b", map[string]any{"v": 2}})
+	f.snap(alpha, true, RowInput{"a", map[string]any{"v": 1}}) // b goes missing
+	f.alertAdd(alpha, "watch", "", "v", "gt", "0")
+	beta := f.mustCreate("Beta", "k", Column{"k", typeText})
+
+	vs, err := f.svc.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(vs) != 2 {
+		t.Fatalf("List = %+v, want the two trackers", vs)
+	}
+	a, b := vs[0], vs[1]
+	if a.ID != alpha.ID || b.ID != beta.ID {
+		t.Fatalf("List order = %+v %+v, want Alpha first (id order)", a, b)
+	}
+	if a.Name != "Alpha" || a.KeyCol != "k" || len(a.Columns) != 2 {
+		t.Errorf("view's tracker = %+v", a.Tracker)
+	}
+	if a.Rows != 1 || a.MissingRows != 1 || a.Alerts != 1 || a.LastEventAt == nil {
+		t.Errorf("Alpha view = rows %d missing %d alerts %d last %+v", a.Rows, a.MissingRows, a.Alerts, a.LastEventAt)
+	}
+	if b.Rows != 0 || b.MissingRows != 0 || b.Alerts != 0 || b.LastEventAt != nil {
+		t.Errorf("Beta view = rows %d missing %d alerts %d last %+v, want zeroes and no event", b.Rows, b.MissingRows, b.Alerts, b.LastEventAt)
+	}
+}
+
+// TestReadLimitsAndOrdering: rows are live-first (updated_at desc, key
+// tiebreak) with missing at the bottom; events are newest first; limit 0 is
+// all.
+func TestReadLimitsAndOrdering(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("Stock", "k", Column{"k", typeText}, Column{"v", typeNumber})
+	f.snap(tr, false, RowInput{"a", map[string]any{"v": 1}})
+	f.snap(tr, false, RowInput{"b", map[string]any{"v": 2}})
+	f.snap(tr, false, RowInput{"c", map[string]any{"v": 3}})
+	f.snap(tr, false, RowInput{"b", map[string]any{"v": 5}}) // b touched last
+
+	order := func(rs []Row) string {
+		s := ""
+		for _, r := range rs {
+			if r.Missing {
+				s += "!"
+			}
+			s += r.Key
+		}
+		return s
+	}
+	ctx := context.Background()
+	if got := order(f.rows(tr)); got != "bca" {
+		t.Fatalf("live order = %q, want b (updated last), c, a", got)
+	}
+	if rs, err := f.svc.Rows(ctx, tr, 2); err != nil || order(rs) != "bc" {
+		t.Fatalf("Rows limit 2 = %q, %v", order(rs), err)
+	}
+
+	// A complete snapshot seeing only b: a and c go missing, to the bottom.
+	f.snap(tr, true, RowInput{"b", map[string]any{"v": 5}})
+	if got := order(f.rows(tr)); got != "b!a!c" {
+		t.Fatalf("order after missing = %q, want b then the missing a, c by key", got)
+	}
+	es, err := f.svc.Events(ctx, tr, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(es) != 6 || es[0].Kind != "missing" || es[0].Key != "c" || es[len(es)-1].Kind != "added" {
+		t.Fatalf("events = %+v, want 6 newest-first (missing c on top)", es)
+	}
+	if top, err := f.svc.Events(ctx, tr, 1); err != nil || len(top) != 1 || top[0].Kind != "missing" {
+		t.Fatalf("Events limit 1 = %+v, %v", top, err)
+	}
+}
+
+// TestRemoveCascades: removing a tracker takes its rows, events and alerts
+// with it; removing an alert removes only that alert.
+func TestRemoveCascades(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	tr := f.mustCreate("Alpha", "k", Column{"k", typeText}, Column{"v", typeNumber})
+	f.snap(tr, true, RowInput{"a", map[string]any{"v": 1}}, RowInput{"b", map[string]any{"v": 2}})
+	f.snap(tr, true, RowInput{"a", map[string]any{"v": 1}})
+	a1 := f.alertAdd(tr, "one", "", "v", "gt", "0")
+	a2 := f.alertAdd(tr, "two", "", "v", "lt", "9")
+	beta := f.mustCreate("Beta", "k", Column{"k", typeText})
+
+	if err := f.svc.RemoveAlert(ctx, a1.ID); err != nil {
+		t.Fatal(err)
+	}
+	if as := f.alerts(tr); len(as) != 1 || as[0].ID != a2.ID {
+		t.Fatalf("alerts = %+v, want only the second", as)
+	}
+	if err := f.svc.RemoveAlert(ctx, a1.ID); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("second removal = %v, want not found", err)
+	}
+
+	if err := f.svc.RemoveTracker(ctx, tr); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`SELECT count(*) FROM tracker_rows WHERE tracker_id = $1`,
+		`SELECT count(*) FROM tracker_events WHERE tracker_id = $1`,
+		`SELECT count(*) FROM tracker_alerts WHERE tracker_id = $1`,
+	} {
+		if n := f.gauge(q, tr.ID); n != 0 {
+			t.Errorf("%s = %d after removal, want 0 (cascade)", q, n)
+		}
+	}
+	wantErr(t, fail(func() error { return f.svc.RemoveTracker(ctx, tr) }), "not found")
+	vs, err := f.svc.List(ctx)
+	if err != nil || len(vs) != 1 || vs[0].ID != beta.ID {
+		t.Fatalf("List after removals = %+v, %v, want only Beta", vs, err)
+	}
+}
+
+// TestJSONContract pins the wire tags other agents code against.
+func TestJSONContract(t *testing.T) {
+	b, err := json.Marshal(Tracker{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"id"`, `"name"`, `"description"`, `"key"`, `"columns"`, `"updated_at"`} {
+		if !strings.Contains(string(b), key) {
+			t.Errorf("Tracker JSON = %s, missing %s", b, key)
+		}
+	}
+	for _, c := range [][2]any{
+		{View{}, []string{`"rows"`, `"missing_rows"`, `"alerts"`, `"last_event_at"`}},
+		{RowInput{}, []string{`"key"`, `"values"`}},
+		{Row{}, []string{`"missing"`, `"missing_since"`, `"first_seen"`, `"last_seen"`}},
+		{Event{}, []string{`"kind"`, `"detail"`, `"data"`, `"created_at"`}},
+		{Alert{}, []string{`"column"`, `"op"`, `"value"`, `"state"`, `"fired_count"`, `"last_fired_at"`}},
+		{FiredAlert{}, []string{`"alert"`, `"detail"`}},
+		{SnapResult{}, []string{`"added"`, `"changed"`, `"missing"`, `"back"`, `"errors"`, `"fired"`}},
+	} {
+		b, err := json.Marshal(c[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range c[1].([]string) {
+			if !strings.Contains(string(b), key) {
+				t.Errorf("%T JSON = %s, missing %s", c[0], b, key)
+			}
+		}
+	}
+}
