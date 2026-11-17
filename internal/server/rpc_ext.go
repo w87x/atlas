@@ -7,17 +7,17 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/app"
-	"assistant/internal/consult"
-	"assistant/internal/ingest"
-	"assistant/internal/integrations/elevenlabs"
-	"assistant/internal/integrations/macos"
-	"assistant/internal/integrations/obsidian"
-	"assistant/internal/mcp"
-	"assistant/internal/scheduler"
-	"assistant/internal/settings"
-	"assistant/internal/skills"
-	"assistant/internal/web"
+	"atlas/internal/app"
+	"atlas/internal/consult"
+	"atlas/internal/ingest"
+	"atlas/internal/integrations/elevenlabs"
+	"atlas/internal/integrations/macos"
+	"atlas/internal/integrations/obsidian"
+	"atlas/internal/mcp"
+	"atlas/internal/scheduler"
+	"atlas/internal/settings"
+	"atlas/internal/skills"
+	"atlas/internal/web"
 )
 
 // SkillsConfig (settings key "skills").
@@ -80,7 +80,7 @@ func (s *Server) registerSkills() {
 	}) (bool, error) {
 		return true, sk().Delete(ctx, r.ID)
 	})
-	// adapt rewrites a skill in place for assistant, keeping the original for revert
+	// adapt rewrites a skill in place for atlas, keeping the original for revert
 	rpc(s, "skills.adapt", func(ctx context.Context, r struct {
 		ID int64 `json:"id"`
 	}) (*skills.Skill, error) {
@@ -205,7 +205,7 @@ func (s *Server) registerMCP() {
 	// sign-in for servers that use OAuth: returns the address to open in the browser; the callback is /oauth/callback
 	rpc(s, "mcp.oauth_start", func(ctx context.Context, r struct {
 		ID     int64  `json:"id"`
-		Origin string `json:"origin"` // where the user reaches assistant (the callback lands there)
+		Origin string `json:"origin"` // where the user reaches atlas (the callback lands there)
 	}) (string, error) {
 		return a.Ext.MCP.OAuthStart(ctx, r.ID, r.Origin)
 	})
@@ -486,7 +486,7 @@ func (s *Server) registerIntegrations() {
 		if !macos.Available() {
 			return false, errors.New("not running on macOS")
 		}
-		return true, macos.Notify(ctx, "assistant", "Notifications are working.", "Glass")
+		return true, macos.Notify(ctx, "Atlas", "Notifications are working.", "Glass")
 	})
 
 	// teaching documents to memory (chat exports, notes, articles…)

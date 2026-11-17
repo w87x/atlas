@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"assistant/internal/llm"
-	"assistant/internal/textutil"
+	"atlas/internal/llm"
+	"atlas/internal/textutil"
 )
 
 // Tools whose results can be re-fetched at will: dropped first during compaction.

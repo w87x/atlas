@@ -17,8 +17,8 @@ import (
 	"syscall"
 	"time"
 
-	"assistant/internal/textutil"
-	"assistant/internal/tools"
+	"atlas/internal/textutil"
+	"atlas/internal/tools"
 )
 
 // Process is the durable record of a background command: shell/python block until exit and cap output at
@@ -114,7 +114,7 @@ func newProcessManager(d Deps) *ProcessManager {
 
 // Reconcile runs once at startup. Any row still 'running' from a previous process life has no live handle
 // any more — the OS process was started with its own process group (Setpgid), so it may still be running as
-// an orphan, or it may be long gone; the assistant lost track either way and must say so rather than claim either.
+// an orphan, or it may be long gone; atlas lost track either way and must say so rather than claim either.
 // Mirrors the same bug class already fixed for tasks (see pending_asks / ReconcilePendingAsks).
 func (pm *ProcessManager) Reconcile(ctx context.Context) (int, error) {
 	tag, err := pm.d.DB.Exec(ctx, `UPDATE bg_processes SET status='unknown', finished_at=now() WHERE status='running'`)
@@ -310,7 +310,7 @@ func (pm *ProcessManager) watch(p Process, r *running) {
 	case werr != nil && r.cmd.ProcessState != nil && !r.cmd.ProcessState.Exited():
 		status = "killed"
 	case code != 0:
-		status = "exited" // still "exited": a nonzero exit is a normal, reportable outcome, not an assistant-side failure
+		status = "exited" // still "exited": a nonzero exit is a normal, reportable outcome, not an atlas-side failure
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

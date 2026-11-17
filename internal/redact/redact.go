@@ -1,4 +1,4 @@
-// Package redact finds credentials in text: API keys, tokens, passwords, private keys. It is used wherever text leaves the assistant's own store —
+// Package redact finds credentials in text: API keys, tokens, passwords, private keys. It is used wherever text leaves atlas's own store —
 // a prompt sent to a cloud model, a message to Telegram, a query to a search engine — and wherever a credential must never be written down:
 // memory. It looks for what credentials look like (known key formats, "password: …", bearer tokens), not for every long string: a torrent's
 // info-hash or a commit id is not a secret and must pass untouched.

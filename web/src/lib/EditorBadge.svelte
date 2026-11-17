@@ -1,11 +1,11 @@
 <script>
-  // Which window may change things. Only one Assistant window is the master; every other one is view-only —
+  // Which window may change things. Only one Atlas window is the master; every other one is view-only —
   // it can look at everything (and be a full-screen thinking wall on a second display) but its writing
   // calls are refused (see the guard in store.svelte.js). Click a view-only badge to take over.
   import { S, takeOver, toast } from './store.svelte.js';
   const master = $derived(S.editor.editor);
   async function click() {
-    if (master) toast('This window is the master. Open Assistant in another window to watch — it starts view-only.', 'info');
+    if (master) toast('This window is the master. Open Atlas in another window to watch — it starts view-only.', 'info');
     else { await takeOver(); toast('This window is now the master'); }
   }
 </script>

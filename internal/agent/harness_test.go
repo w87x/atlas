@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/memory"
-	"assistant/internal/settings"
-	"assistant/internal/tasks"
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/memory"
+	"atlas/internal/settings"
+	"atlas/internal/tasks"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 )
 
 // harness is a throwaway engine on a fresh database with a scriptable fake model.

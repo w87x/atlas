@@ -14,9 +14,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/llm"
-	"assistant/internal/memory"
-	"assistant/internal/settings"
+	"atlas/internal/llm"
+	"atlas/internal/memory"
+	"atlas/internal/settings"
 )
 
 type Service struct {
@@ -521,7 +521,7 @@ func (s *Service) Resume(ctx context.Context, id int64) error {
 	return nil
 }
 
-// Recover marks jobs that were running when the assistant stopped as interrupted (they can be resumed).
+// Recover marks jobs that were running when atlas stopped as interrupted (they can be resumed).
 func (s *Service) Recover(ctx context.Context) {
 	_, _ = s.DB.Exec(ctx, `UPDATE memory_ingests SET status='interrupted' WHERE status='running'`)
 }

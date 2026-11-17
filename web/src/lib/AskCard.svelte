@@ -1,7 +1,7 @@
 <script>
   // A pending question (clarify) or tool confirmation (confirm) from an agent. Questions are a small form (see
   // QuestionForm); confirmations are allow / deny buttons.
-  import { answerAsk } from './store.svelte.js';
+  import { answerAsk, ago } from './store.svelte.js';
   import Button from './ui/Button.svelte';
   import QuestionForm from './QuestionForm.svelte';
   let { ask, compact = false } = $props();
@@ -21,6 +21,7 @@
     <span class="tag">{confirm ? 'CONFIRM' : 'QUESTION'}</span>
     <span class="who">{ask.agent}</span>
     {#if confirm || items.length === 1}<span class="txt">{ask.text}</span>{/if}
+    {#if ask.since}<span class="age">waiting {ago(ask.since)}</span>{/if}
   </div>
   {#if ask.args}<pre class="args">{ask.tool} {ask.args}</pre>{/if}
 
@@ -41,6 +42,7 @@
   .tag { color: var(--attn); font-weight: 700; letter-spacing: 0.1em; font-size: var(--fs-sm); text-shadow: var(--glow-attn); }
   .who { color: var(--attn); font-weight: 700; }
   .txt { color: var(--fg-hi); }
+  .age { margin-left: auto; flex: none; font-size: 10px; color: var(--fg-mute); }
   .args { margin: 0; background: var(--attn-bg); border-color: var(--attn-dim); color: var(--attn-hi); max-height: 70px; font-size: var(--fs-sm); }
   .act { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 </style>

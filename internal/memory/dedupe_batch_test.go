@@ -1,7 +1,7 @@
 package memory
 
 import (
-	"assistant/internal/testutil"
+	"atlas/internal/testutil"
 	"context"
 	"fmt"
 	"testing"

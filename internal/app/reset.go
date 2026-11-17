@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"assistant/internal/maint"
-	"assistant/internal/tasks"
+	"atlas/internal/maint"
+	"atlas/internal/tasks"
 )
 
 // ResetData starts the app over with empty data. scope "data" drops everything the app produced but

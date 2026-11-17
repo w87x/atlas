@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	"assistant/internal/llm"
-	"assistant/internal/tools"
+	"atlas/internal/llm"
+	"atlas/internal/tools"
 )
 
 func validToolArguments(raw string) bool {

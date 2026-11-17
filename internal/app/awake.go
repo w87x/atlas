@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 )
 
 // keepAwakeLoop stops macOS from idle-sleeping while agents are working. A sleeping Mac suspends the whole process:

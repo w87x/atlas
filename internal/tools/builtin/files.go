@@ -13,14 +13,14 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"assistant/internal/settings"
-	"assistant/internal/tools"
+	"atlas/internal/settings"
+	"atlas/internal/tools"
 )
 
 // Paths agents can never read, regardless of configuration (secrets), relative to the home directory.
 var alwaysDenied = []string{
 	".ssh", ".aws", ".gnupg", ".config/gcloud", ".config/gh", ".config/himalaya", ".kube", ".docker", ".netrc", ".npmrc", ".pgpass",
-	".assistant/config.json",
+	".atlas/config.json",
 	"Library/Keychains", "Library/Cookies", "Library/Mail", "Library/Messages", "Library/Safari",
 	"Library/Application Support/Google/Chrome", "Library/Application Support/BraveSoftware", "Library/Application Support/Firefox",
 	"Library/Application Support/Microsoft Edge",
@@ -130,7 +130,7 @@ func (d Deps) canRead(ctx context.Context, p string) error {
 }
 
 // canReadTurn is canRead plus a confirmation when untrusted content is in the turn and the path is
-// outside the assistant data dir (the workspace and artifacts stay frictionless).
+// outside the atlas data dir (the workspace and artifacts stay frictionless).
 func (d Deps) canReadTurn(ctx context.Context, env *tools.Env, tool, p string) error {
 	if err := d.canRead(ctx, p); err != nil {
 		return err
@@ -159,7 +159,7 @@ func (d Deps) canWrite(ctx context.Context, p string) error {
 	}
 	roots := append([]string{d.DataDir}, d.fsConfig(ctx).WriteRoots...)
 	if !underAny(p, roots) {
-		return fmt.Errorf("writing is only allowed inside the assistant data dir or configured write roots (%s); use artifact_save for deliverables", strings.Join(roots, ", "))
+		return fmt.Errorf("writing is only allowed inside the atlas data dir or configured write roots (%s); use artifact_save for deliverables", strings.Join(roots, ", "))
 	}
 	return nil
 }
@@ -168,7 +168,7 @@ func registerFiles(reg *tools.Registry, d Deps) {
 	reg.Register(
 		&tools.Tool{
 			Name: "file_read", Category: "files", Risk: tools.RiskRead,
-			Description: "Read a text file (UTF-8). Relative paths resolve inside the assistant workspace. Use offset/limit (lines) for big files.",
+			Description: "Read a text file (UTF-8). Relative paths resolve inside the atlas workspace. Use offset/limit (lines) for big files.",
 			Params: tools.Obj("path", tools.Str("path", "file path"), tools.Int("offset", "first line, 1-based (default 1)"),
 				tools.Int("limit", "max lines (default 400)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -217,7 +217,7 @@ func registerFiles(reg *tools.Registry, d Deps) {
 		},
 		&tools.Tool{
 			Name: "file_write", Category: "files", Risk: tools.RiskWrite,
-			Description: "Write a text file (creates parent directories). Only inside the assistant data dir/workspace or configured write roots. mode: overwrite (default) or append.",
+			Description: "Write a text file (creates parent directories). Only inside the atlas data dir/workspace or configured write roots. mode: overwrite (default) or append.",
 			Params: tools.Obj("path,content", tools.Str("path", "file path"), tools.Str("content", "text"),
 				tools.Enum("mode", "overwrite or append", "overwrite", "append")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

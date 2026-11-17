@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"assistant/internal/llm"
+	"atlas/internal/llm"
 )
 
 const rrfK = 60 // the usual constant of reciprocal rank fusion

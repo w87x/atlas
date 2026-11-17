@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/agent"
-	"assistant/internal/hub"
-	"assistant/internal/memory"
-	"assistant/internal/tasks"
-	"assistant/internal/testutil"
+	"atlas/internal/agent"
+	"atlas/internal/hub"
+	"atlas/internal/memory"
+	"atlas/internal/tasks"
+	"atlas/internal/testutil"
 )
 
 // setupBriefings wires the app far enough for the briefing reply flow: the engine can enqueue, the

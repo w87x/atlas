@@ -1,4 +1,4 @@
-// Package builtin holds the assistant's general-purpose tools: clock, bookmarks, shell,
+// Package builtin holds atlas's general-purpose tools: clock, bookmarks, shell,
 // python, files, rss, downloads, artifacts and lexicon.
 package builtin
 
@@ -19,10 +19,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/llm"
-	"assistant/internal/settings"
-	"assistant/internal/textmatch"
-	"assistant/internal/tools"
+	"atlas/internal/llm"
+	"atlas/internal/settings"
+	"atlas/internal/textmatch"
+	"atlas/internal/tools"
 )
 
 // Deps are the services the built-in tools need.

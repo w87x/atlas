@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"assistant/internal/testutil"
+	"atlas/internal/testutil"
 )
 
 // TestAllSearchesEveryCategoryAndExcludesNonMatches seeds one row of each kind (memory fact, knowledge

@@ -20,7 +20,7 @@ type Config struct {
 	AuthToken      string   `json:"auth_token"`      // required when listening beyond loopback
 	AllowedHosts   []string `json:"allowed_hosts"`   // extra Host names accepted (e.g. mac.local, a Tailscale name)
 	// NoAuth skips the access token even when listening beyond loopback. Only for a network that is already
-	// private and trusted (a VPN with just your own devices on it): the assistant can run commands on this machine.
+	// private and trusted (a VPN with just your own devices on it): atlas can run commands on this machine.
 	NoAuth bool `json:"no_auth"`
 
 	mu   sync.Mutex
@@ -29,20 +29,20 @@ type Config struct {
 	file struct{ Listen, DSN, DataDir string }
 }
 
-// Home returns the assistant home directory (ASSISTANT_HOME or ~/.assistant).
+// Home returns the atlas home directory (ATLAS_HOME or ~/.atlas).
 func Home() string {
-	if h := os.Getenv("ASSISTANT_HOME"); h != "" {
+	if h := os.Getenv("ATLAS_HOME"); h != "" {
 		return h
 	}
 	u, err := os.UserHomeDir()
 	if err != nil {
-		return ".assistant"
+		return ".atlas"
 	}
-	return filepath.Join(u, ".assistant")
+	return filepath.Join(u, ".atlas")
 }
 
 // Load reads the config file, creating defaults when it does not exist.
-// Environment overrides: ASSISTANT_LISTEN, ASSISTANT_DSN, ASSISTANT_DATA.
+// Environment overrides: ATLAS_LISTEN, ATLAS_DSN, ATLAS_DATA.
 func Load() (*Config, error) {
 	home := Home()
 	if err := os.MkdirAll(home, 0o700); err != nil {
@@ -66,13 +66,13 @@ func Load() (*Config, error) {
 		c.DataDir = filepath.Join(home, "data")
 	}
 	c.file.Listen, c.file.DSN, c.file.DataDir = c.Listen, c.DSN, c.DataDir
-	if v := os.Getenv("ASSISTANT_LISTEN"); v != "" {
+	if v := os.Getenv("ATLAS_LISTEN"); v != "" {
 		c.Listen = v
 	}
-	if v := os.Getenv("ASSISTANT_DSN"); v != "" {
+	if v := os.Getenv("ATLAS_DSN"); v != "" {
 		c.DSN = v
 	}
-	if v := os.Getenv("ASSISTANT_DATA"); v != "" {
+	if v := os.Getenv("ATLAS_DATA"); v != "" {
 		c.DataDir = v
 	}
 	if err := os.MkdirAll(c.DataDir, 0o755); err != nil {

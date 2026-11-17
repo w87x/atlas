@@ -11,9 +11,9 @@ import (
 	"time"
 )
 
-// ownerFlag tags every Chrome the assistant launches (--prism-owner=<pid>); Chrome ignores switches it does not
-// know, but they show up in the process list, so a later assistant can tell whose browser it is looking at.
-const ownerFlag = "prism-owner"
+// ownerFlag tags every Chrome atlas launches (--atlas-owner=<pid>); Chrome ignores switches it does not
+// know, but they show up in the process list, so a later atlas can tell whose browser it is looking at.
+const ownerFlag = "atlas-owner"
 
 var ownerRe = regexp.MustCompile(`--` + ownerFlag + `=(\d+)`)
 
@@ -60,8 +60,8 @@ func usesProfile(cmd, profile string) bool {
 }
 
 // orphanRoots picks the Chrome processes on this profile that nobody owns any more: the roots of the
-// process tree (their parent is not itself a Chrome on the profile) whose launching assistant is gone.
-// A Chrome tagged with a still-running assistant is left alone.
+// process tree (their parent is not itself a Chrome on the profile) whose launching atlas is gone.
+// A Chrome tagged with a still-running atlas is left alone.
 func orphanRoots(all []proc, profile string, self int) (roots, mine []proc) {
 	on := map[int]bool{}
 	for _, p := range all {
@@ -76,7 +76,7 @@ func orphanRoots(all []proc, profile string, self int) (roots, mine []proc) {
 		}
 		if m := ownerRe.FindStringSubmatch(p.cmd); m != nil {
 			if owner, _ := strconv.Atoi(m[1]); owner != self && alive(owner) {
-				continue // launched by an assistant that is still running
+				continue // launched by an atlas that is still running
 			}
 		}
 		roots = append(roots, p)
@@ -84,7 +84,7 @@ func orphanRoots(all []proc, profile string, self int) (roots, mine []proc) {
 	return roots, mine
 }
 
-// Reap stops Chrome processes left over on the assistant's own profile (a previous instance was killed without
+// Reap stops Chrome processes left over on atlas's own profile (a previous instance was killed without
 // closing its browser) and removes a stale profile lock. It never touches a Chrome on another profile,
 // so the user's normal browser is safe. It returns how many browsers it stopped.
 func Reap(profile string) (int, error) {

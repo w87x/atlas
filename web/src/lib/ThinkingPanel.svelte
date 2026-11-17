@@ -1,5 +1,5 @@
 <script>
-  // Old-CRT green-on-black view of what the assistant is thinking. Three lines high, newest at the
+  // Old-CRT green-on-black view of what Atlas is thinking. Three lines high, newest at the
   // bottom with the cursor: older lines scroll off the top. A pending question takes the panel
   // over in the attention colour.
   import { S, activeRuns, fmtTokens } from './store.svelte.js';
@@ -9,8 +9,8 @@
   import RunText from './RunText.svelte';
 
   const runs = $derived(activeRuns());
-  const run = $derived(runs[runs.length - 1]); // the single assistant: the latest run
-  // tool approvals stay here; an assistant clarification question is shown in the chat itself (see Chat.svelte)
+  const run = $derived(runs[runs.length - 1]); // the single agent: the latest run
+  // tool approvals stay here; a clarification question is shown in the chat itself (see Chat.svelte)
   const confirms = $derived(S.asks.filter((a) => a.kind === 'confirm'));
   const ask = $derived(confirms[0]);
 </script>

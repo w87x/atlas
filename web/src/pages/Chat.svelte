@@ -16,7 +16,7 @@
   import Segmented from '../lib/ui/Segmented.svelte';
   import Icon from '../lib/ui/Icon.svelte';
   import Modal from '../lib/ui/Modal.svelte';
-  import { asksForChat } from '../lib/chatAsks.js';
+  import { asksForChat, taskAsksForChat } from '../lib/chatAsks.js';
 
   let text = $state('');
   let list = $state();
@@ -33,6 +33,10 @@
   const busy = $derived(!!S.chatBusy[S.chatTopic]);
   const topic = $derived(S.chatTopic);
   const chatAsks = $derived(asksForChat(S.asks, topic));
+  // questions born as tasks (the interview; anything asked from a chat that grew into a task) have no
+  // topic — they render pinned here, above the composer, in the open conversation (App's bar excludes
+  // exactly these; see chatAsks.js)
+  const pinnedAsks = $derived(taskAsksForChat(S.asks));
 
   // ── pictures: paste, drop or pick; shown as removable thumbnails until sent ──
   let atts = $state([]); // {name, mime, data, preview}
@@ -78,7 +82,7 @@
     return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
   }
 
-  // quiet hides nothing on its own any more — the single assistant's messages all stay; '+ tools' adds
+  // quiet hides nothing on its own any more — the single agent's messages all stay; '+ tools' adds
   // the tool calls it makes to the feed. Left as the off switch for tool events.
   const fromOtherAgent = () => false;
 
@@ -158,7 +162,7 @@
     const sent = atts, sentDocs = docs, sentPaths = paths;
     let r;
     // an agent is waiting on one question and the answer was typed here, not in its form: that is the answer
-    const open = chatAsks;
+    const open = [...chatAsks, ...pinnedAsks];
     if (open.length === 1 && t && !t.startsWith('/') && !sent.length && !sentDocs.length && !sentPaths.length) {
       if (await answerAsk(open[0].id, t)) { sending = false; ta?.focus(); return; }
       S.asks = S.asks.filter((x) => x.id !== open[0].id); // no longer pending (answered elsewhere, or the run ended): drop the stale form and send it as a message
@@ -192,8 +196,8 @@
   function exportChat() {
     if (!S.chat.length) { toast('Nothing to export yet', 'warn'); return; }
     const md = S.chat.map((m) => `### ${m.role === 'user' ? (S.userName || 'You') : m.agent || (m.role === 'system' ? 'System' : 'Agent')} · ${stamp(m.created_at)}\n\n${m.text}\n`).join('\n');
-    const url = URL.createObjectURL(new Blob([`# Assistant conversation\n\n${md}`], { type: 'text/markdown' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: `assistant-chat-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.md` });
+    const url = URL.createObjectURL(new Blob([`# Atlas conversation\n\n${md}`], { type: 'text/markdown' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: `atlas-chat-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.md` });
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -257,6 +261,12 @@
   </div>
 
   {#if !S.narrow}<ThinkingPanel />{/if}
+
+  {#if pinnedAsks.length}
+    <div class="pinasks">
+      {#each pinnedAsks as a (a.id)}<AskCard ask={a} compact />{/each}
+    </div>
+  {/if}
 
   <div class="input">
     {#if showMenu}
@@ -405,6 +415,8 @@
   .ai .hp { margin-left: auto; font-size: 9.5px; }
   .send { display: flex; gap: 4px; flex: none; }
   .send :global(.btn) { height: 26px; }
+  /* task-born questions, pinned above the composer — same look as App's askbar */
+  .pinasks { flex: none; border: 1px solid var(--attn); background: var(--attn-bg); box-shadow: var(--glow-attn); padding: 5px 8px; display: flex; flex-direction: column; gap: 6px; }
   .vsep { width: 1px; height: 14px; background: var(--line-2); margin: 0 2px; }
   .input { position: relative; display: flex; flex-direction: column; gap: 5px; flex: none; }
   .btns { display: flex; flex-wrap: wrap; row-gap: 4px; gap: 6px; align-items: center; }

@@ -6,10 +6,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
-	"assistant/internal/memory"
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/memory"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 )
 
 // TestGenerateGatesAndFolders walks the page lifecycle: build from memory, count relevant changes, respect
@@ -235,6 +236,184 @@ func TestPageGoesStaleWhenASourceFactIsRetired(t *testing.T) {
 	_ = mem.ExpireDue(ctx)
 	if p, _ = s.GetPage(ctx, pid); !p.Stale {
 		t.Fatalf("a lapsed volatile source must make the page stale: %+v", p)
+	}
+}
+
+// A folder round-trips its smartness through the store: query, max pages and refresh cadence are written
+// and read back by the tree, and a folder is fresh from expansion until an expand pass stamps it.
+func TestSmartFolderRoundTrip(t *testing.T) {
+	d := testutil.DB(t)
+	fake := testutil.NewFakeLLM(t)
+	r, st := testutil.Setup(t, d, fake)
+	mem := memory.New(d.Pool, r, st)
+	mem.VectorOn = d.VectorOn
+	s := &Service{DB: d.Pool, Memory: mem, LLM: r, Settings: st}
+	ctx := context.Background()
+	sub, err := s.SaveFolder(ctx, Folder{Name: "Sub", Smart: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fid, err := s.SaveFolder(ctx, Folder{ParentID: &sub, Name: "Projects", Query: " what the user is building ", Smart: true, MaxPages: 0, RefreshEveryH: 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, _ := s.Tree(ctx, nil)
+	var f Folder
+	for _, x := range tree["folders"].([]Folder) {
+		if x.ID == fid {
+			f = x
+		}
+	}
+	if f.Query != "what the user is building" || !f.Smart || f.MaxPages != 6 || f.RefreshEveryH != 12 || f.ParentID == nil || *f.ParentID != sub || f.ExpandedAt != nil {
+		t.Fatalf("smart folder did not round-trip (max_pages defaults, query trimmed): %+v", f)
+	}
+	// updates keep the same columns and never touch expanded_at
+	fid2, err := s.SaveFolder(ctx, Folder{ID: fid, Name: "Projects", Query: "q", Smart: true, MaxPages: 2, RefreshEveryH: 4})
+	if err != nil || fid2 != fid {
+		t.Fatalf("update: %d %v", fid2, err)
+	}
+	if _, err := s.SaveFolder(ctx, Folder{Name: ""}); err == nil {
+		t.Fatal("a name-less folder must be refused")
+	}
+}
+
+// The expand pass: a smart folder asks memory for facts, the model proposes pages, and only the missing
+// ones up to the folder's max are created — empty and auto-building like any other proposed page.
+func TestSmartFolderExpand(t *testing.T) {
+	d := testutil.DB(t)
+	fake := testutil.NewFakeLLM(t)
+	r, st := testutil.Setup(t, d, fake)
+	mem := memory.New(d.Pool, r, st)
+	mem.VectorOn = d.VectorOn
+	s := &Service{DB: d.Pool, Memory: mem, LLM: r, Settings: st}
+	ctx := context.Background()
+	for _, f := range []string{"User cooks pasta carbonara without cream", "User loves spicy ramen with soft eggs", "User dislikes cilantro in food"} {
+		if _, err := mem.Store(ctx, memory.StoreReq{Bank: "domain:Cooking", Text: f}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake.Handler = func(req map[string]any, call int) testutil.Reply {
+		ms := req["messages"].([]any)
+		sys, _ := ms[0].(map[string]any)["content"].(string)
+		if !strings.Contains(sys, "personal knowledge-base folder") {
+			return testutil.Reply{Content: "{" + "\"pages\":" + "[]}"}
+		}
+		return testutil.Reply{Content: `{"pages":[
+			{"title":"Pasta carbonara","query":"how the user makes carbonara"},
+			{"title":"Ramen nights","query":"the user's ramen preferences"},
+			{"title":"Taco Tuesdays","query":"what the user puts on tacos"}]}`}
+	}
+	fid, err := s.SaveFolder(ctx, Folder{Name: "Kitchen", Query: "what the user likes to eat", Smart: true, MaxPages: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := s.Expand(ctx, fid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(created) != 2 { // the third proposal is past the folder's max
+		t.Fatalf("max_pages must cap the proposal, got %d: %+v", len(created), created)
+	}
+	for _, p := range created {
+		if p.FolderID == nil || *p.FolderID != fid || !p.Auto || p.Status != "empty" {
+			t.Fatalf("a proposed page lands empty and auto-building inside the folder: %+v", p)
+		}
+	}
+	if created[0].Title != "Pasta carbonara" || created[0].Query != "how the user makes carbonara" {
+		t.Fatalf("proposals must arrive as titled pages: %+v", created[0])
+	}
+	first, err := s.Expand(ctx, fid) // the same proposal again: every title exists now
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 0 {
+		t.Fatalf("existing titles must not be repeated, got %d", len(first))
+	}
+	tree, _ := s.Tree(ctx, &fid)
+	var expandedAt *time.Time
+	for _, f := range tree["folders"].([]Folder) {
+		if f.ID == fid {
+			expandedAt = f.ExpandedAt
+		}
+	}
+	// a second expand with the same proposal refreshes expanded_at even though nothing is created
+	time.Sleep(5 * time.Millisecond) // postgres timestamps tick in microseconds
+	if _, err := s.Expand(ctx, fid); err != nil {
+		t.Fatal(err)
+	}
+	tree, _ = s.Tree(ctx, &fid)
+	for _, f := range tree["folders"].([]Folder) {
+		if f.ID == fid && (f.ExpandedAt == nil || !f.ExpandedAt.After(*expandedAt)) {
+			t.Fatalf("a repeat expand must refresh expanded_at: %+v", f.ExpandedAt)
+		}
+	}
+	// no query, nothing to propose
+	sid, err := s.SaveFolder(ctx, Folder{Name: "Empty", Smart: true, MaxPages: 6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Expand(ctx, sid); err == nil || err.Error() != "this folder has no query to expand" {
+		t.Fatalf("a query-less smart folder must refuse: %v", err)
+	}
+}
+
+// The due pass re-expands only folders whose own refresh cadence lapsed, and only while the pass is
+// allowed to create pages at all.
+func TestExpandDue(t *testing.T) {
+	d := testutil.DB(t)
+	fake := testutil.NewFakeLLM(t)
+	r, st := testutil.Setup(t, d, fake)
+	mem := memory.New(d.Pool, r, st)
+	mem.VectorOn = d.VectorOn
+	s := &Service{DB: d.Pool, Memory: mem, LLM: r, Settings: st}
+	ctx := context.Background()
+	if _, err := mem.Store(ctx, memory.StoreReq{Bank: "domain:Cooking", Text: "User cooks pasta carbonara without cream"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Set(ctx, "kb", Config{Enabled: true, SmartExpand: true}); err != nil {
+		t.Fatal(err)
+	}
+	fake.Handler = func(req map[string]any, call int) testutil.Reply {
+		ms := req["messages"].([]any)
+		sys, _ := ms[0].(map[string]any)["content"].(string)
+		if strings.Contains(sys, "personal knowledge-base folder") {
+			return testutil.Reply{Content: `{"pages":[{"title":"Pasta carbonara","query":"how the user makes carbonara"}]}`}
+		}
+		return testutil.Reply{Content: "ok"}
+	}
+	fid, err := s.SaveFolder(ctx, Folder{Name: "Kitchen", Query: "what the user likes to eat", Smart: true, MaxPages: 6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// refresh_every_h = 0: expanded only when asked from the UI, never by the pass
+	if n := s.ExpandDue(ctx); n != 0 {
+		t.Fatalf("a folder with no refresh cadence is never due, got %d", n)
+	}
+	if _, err := d.Pool.Exec(ctx, `UPDATE kb_folders SET refresh_every_h=1, expanded_at=now()-interval '2 hours' WHERE id=$1`, fid); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.ExpandDue(ctx); n != 1 {
+		t.Fatalf("a folder past its refresh cadence must be expanded, got %d", n)
+	}
+	tree, _ := s.Tree(ctx, nil)
+	for _, f := range tree["folders"].([]Folder) {
+		if f.ID == fid && (f.ExpandedAt == nil || time.Since(*f.ExpandedAt) > time.Minute) {
+			t.Fatalf("the pass must stamp expanded_at: %+v", f)
+		}
+	}
+	// not yet past its cadence again
+	if n := s.ExpandDue(ctx); n != 0 {
+		t.Fatalf("a freshly expanded folder is not due again, got %d", n)
+	}
+	// the pass is a no-op without permission to create pages
+	if _, err := d.Pool.Exec(ctx, `UPDATE kb_folders SET expanded_at=now()-interval '2 hours' WHERE id=$1`, fid); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Set(ctx, "kb", Config{Enabled: true, SmartExpand: false}); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.ExpandDue(ctx); n != 0 {
+		t.Fatalf("smart_expand off: got %d", n)
 	}
 }
 

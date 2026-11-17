@@ -12,13 +12,13 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/llm"
-	"assistant/internal/memory"
-	"assistant/internal/settings"
-	"assistant/internal/tasks"
-	"assistant/internal/tasksum"
-	"assistant/internal/textutil"
-	"assistant/internal/tools"
+	"atlas/internal/llm"
+	"atlas/internal/memory"
+	"atlas/internal/settings"
+	"atlas/internal/tasks"
+	"atlas/internal/tasksum"
+	"atlas/internal/textutil"
+	"atlas/internal/tools"
 )
 
 // SkillSummary is the progressive-disclosure view of a skill (name + description only).

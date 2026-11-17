@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/llm"
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/llm"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 )
 
 func TestBackgroundInferenceDoesNotOccupyForegroundSemaphore(t *testing.T) {

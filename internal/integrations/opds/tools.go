@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"assistant/internal/settings"
-	"assistant/internal/tools"
+	"atlas/internal/settings"
+	"atlas/internal/tools"
 )
 
 // opdsSearchArgs, opdsBrowseArgs and opdsBookArgs are the tools' inputs.

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // RegisterTools installs the knowledge-base tools. The reads are RiskRead; the two writes only touch

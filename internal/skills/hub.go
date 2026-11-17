@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"assistant/internal/textmatch"
-	"assistant/internal/textutil"
+	"atlas/internal/textmatch"
+	"atlas/internal/textutil"
 )
 
 // Hub is a remote skill repository (a GitHub repo containing SKILL.md files).
@@ -99,7 +99,7 @@ var httpc = &http.Client{Timeout: 30 * time.Second}
 func ghGet(ctx context.Context, u, token string, out any) error {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "assistant-skills")
+	req.Header.Set("User-Agent", "atlas-skills")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -121,7 +121,7 @@ func ghGet(ctx context.Context, u, token string, out any) error {
 func ghRaw(ctx context.Context, repo, ref, p string) ([]byte, error) {
 	u := fmt.Sprintf("https://raw.githubusercontent.com/%s/%s/%s", repo, ref, escapePath(p))
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	req.Header.Set("User-Agent", "assistant-skills")
+	req.Header.Set("User-Agent", "atlas-skills")
 	resp, err := httpc.Do(req)
 	if err != nil {
 		return nil, err
@@ -209,7 +209,7 @@ func (s *Store) browseRemote(ctx context.Context, h Hub, token string) ([]Remote
 }
 
 // Import downloads a skill directory (SKILL.md plus bundled files) into the data dir and registers it.
-// When adapt is set the body is rewritten for the assistant through the adapter.
+// When adapt is set the body is rewritten for atlas through the adapter.
 func (s *Store) Import(ctx context.Context, h Hub, remotePath, token string, adapt func(context.Context, string) (string, error)) (*Skill, error) {
 	ref, entries, err := h.tree(ctx, token)
 	if err != nil {

@@ -16,8 +16,8 @@ import (
 
 	"golang.org/x/net/html"
 
-	"assistant/internal/settings"
-	"assistant/internal/textutil"
+	"atlas/internal/settings"
+	"atlas/internal/textutil"
 )
 
 type Result struct {

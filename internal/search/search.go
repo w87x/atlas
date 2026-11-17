@@ -1,4 +1,4 @@
-// Package search is a single fan-out query across what the assistant already stores in Postgres — memory
+// Package search is a single fan-out query across what atlas already stores in Postgres — memory
 // facts, knowledge-base pages and tasks — for a command-palette-style universal search. It reads existing
 // tables directly rather than building its own index: nothing here is a source of truth, so there is
 // nothing to keep in sync.

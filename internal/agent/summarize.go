@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"assistant/internal/tasks"
-	"assistant/internal/tasksum"
-	"assistant/internal/textutil"
+	"atlas/internal/tasks"
+	"atlas/internal/tasksum"
+	"atlas/internal/textutil"
 )
 
 // transcript renders the full step-by-step record of a finished task: every tool call, its result, and the

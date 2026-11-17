@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"assistant/internal/netguard"
+	"atlas/internal/netguard"
 )
 
 // One page fetch is bounded the way the web tools are: 30 seconds end to end
@@ -21,7 +21,7 @@ import (
 const (
 	fetchTimeout = 30 * time.Second
 	maxPageBytes = 10 << 20
-	userAgent    = "Mozilla/5.0 (assistant)"
+	userAgent    = "Mozilla/5.0 (atlas)"
 
 	// minTextRunes is the least plain text a real page has. Anything shorter
 	// is a redirect stub, an SPA shell or a near-empty error page pretending

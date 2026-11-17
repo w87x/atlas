@@ -8,23 +8,23 @@ help:          ## list the targets
 doctor:        ## check the environment: required and optional tools (aria2c, Chrome…)
 	@./scripts/doctor.sh
 
-deps:          ## install everything assistant can use via Homebrew (see Brewfile)
+deps:          ## install everything atlas can use via Homebrew (see Brewfile)
 	brew bundle --file=Brewfile
 
 ui:            ## build the Svelte UI into web/dist (embedded into the binary)
 	cd web && npm ci --no-audit --no-fund && npm run build
 
 build: ui      ## build the UI, then the backend binary (embeds web/dist)
-	go build -o bin/assistant ./cmd/assistant
+	go build -o bin/atlas ./cmd/atlas
 
-run: all       ## build everything and start assistant on http://127.0.0.1:7799
-	./bin/assistant
+run: all       ## build everything and start atlas on http://127.0.0.1:7799
+	./bin/atlas
 
 dev:           ## backend on :7799 and the Vite dev server on :5173 together (Ctrl-C stops both)
 	@echo "backend http://127.0.0.1:7799 · UI (hot reload) http://localhost:5173"
-	@trap 'kill 0' INT TERM EXIT; go run ./cmd/assistant & (cd web && npm run dev) & wait
+	@trap 'kill 0' INT TERM EXIT; go run ./cmd/atlas & (cd web && npm run dev) & wait
 
-test:          ## Go tests (need a scratch Postgres: ASSISTANT_TEST_DSN=postgres://user@host:port/postgres)
+test:          ## Go tests (need a scratch Postgres: ATLAS_TEST_DSN=postgres://user@host:port/postgres)
 	go test ./...
 
 vet:

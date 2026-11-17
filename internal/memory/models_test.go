@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/testutil"
+	"atlas/internal/testutil"
 )
 
 // A model is written from what memory holds about its question, cites only facts it was shown, stays put

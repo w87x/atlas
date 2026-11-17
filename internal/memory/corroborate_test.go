@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 func TestCorroborationCurve(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/testutil"
+	"atlas/internal/testutil"
 )
 
 // Facts that sit in different banks are compared with each other: a contradiction becomes a review link, a duplicate

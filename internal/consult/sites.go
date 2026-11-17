@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 )
 
 // Site is a chat website as the web provider sees it.
@@ -18,7 +18,7 @@ type Site struct {
 }
 
 // builtinSites are starting points; the user can override any field (Settings → Consult). Only chatgpt's
-// selectors have been confirmed against the live site — the others rely on the assistant's generic composer and
+// selectors have been confirmed against the live site — the others rely on atlas's generic composer and
 // answer detection plus a hint or two, and each Settings row has a Test button to find out if it works.
 func builtinSites() map[string]Site {
 	mk := func(name, label, url string, c settings.ConsultSite, verified bool) Site {

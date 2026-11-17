@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/llm"
+	"atlas/internal/llm"
 )
 
 func msgsOf(ms []Msg) []llm.Message {

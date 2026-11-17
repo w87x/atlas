@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/linkstore"
-	"assistant/internal/settings"
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/linkstore"
+	"atlas/internal/settings"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )

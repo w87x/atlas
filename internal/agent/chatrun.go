@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/llm"
-	"assistant/internal/memory"
-	"assistant/internal/tasks"
-	"assistant/internal/textutil"
+	"atlas/internal/llm"
+	"atlas/internal/memory"
+	"atlas/internal/tasks"
+	"atlas/internal/textutil"
 )
 
 // UserMessage is the entry point for everything the user types. If Atlas is

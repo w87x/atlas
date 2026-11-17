@@ -1,4 +1,4 @@
-// Package app wires the assistant's services together and owns their lifecycle. Before a
+// Package app wires atlas's services together and owns their lifecycle. Before a
 // database is configured the app runs in "setup mode" and exposes only the setup RPCs.
 package app
 
@@ -14,28 +14,28 @@ import (
 	"sync/atomic"
 	"time"
 
-	"assistant/internal/agent"
-	"assistant/internal/codexapp"
-	"assistant/internal/config"
-	"assistant/internal/db"
-	"assistant/internal/harvest"
-	"assistant/internal/hub"
-	"assistant/internal/llm"
-	"assistant/internal/memory"
-	"assistant/internal/metrics"
-	"assistant/internal/notify"
-	"assistant/internal/search"
-	"assistant/internal/settings"
-	"assistant/internal/tasks"
-	"assistant/internal/tasksum"
-	"assistant/internal/textutil"
-	"assistant/internal/tools"
-	"assistant/internal/tools/builtin"
+	"atlas/internal/agent"
+	"atlas/internal/codexapp"
+	"atlas/internal/config"
+	"atlas/internal/db"
+	"atlas/internal/harvest"
+	"atlas/internal/hub"
+	"atlas/internal/llm"
+	"atlas/internal/memory"
+	"atlas/internal/metrics"
+	"atlas/internal/notify"
+	"atlas/internal/search"
+	"atlas/internal/settings"
+	"atlas/internal/tasks"
+	"atlas/internal/tasksum"
+	"atlas/internal/textutil"
+	"atlas/internal/tools"
+	"atlas/internal/tools/builtin"
 )
 
-// Version is overridden at release build time via -ldflags "-X assistant/internal/app.Version=vX.Y.Z"
+// Version is overridden at release build time via -ldflags "-X atlas/internal/app.Version=vX.Y.Z"
 // (see .github/workflows/release.yml); a plain `go build` keeps this default.
-var Version = "0.4.1"
+var Version = "0.5.0"
 
 type App struct {
 	Cfg *config.Config
@@ -236,11 +236,11 @@ func (a *App) build(ctx context.Context) error {
 	// workers
 	a.startupStage("Recovering interrupted work", "background processes, downloads, queued tasks")
 	if n, err := a.Processes.Reconcile(ctx); err == nil && n > 0 {
-		a.Notify("error", "attention", "Background processes lost on restart", fmt.Sprintf("%d process(es) were still running when the assistant stopped; their status is now unknown.", n))
+		a.Notify("error", "attention", "Background processes lost on restart", fmt.Sprintf("%d process(es) were still running when atlas stopped; their status is now unknown.", n))
 	}
 	if a.Downloads != nil {
 		if n, err := a.Downloads.Reconcile(ctx); err == nil && n > 0 {
-			a.Logf("info", "downloads", "%d download(s) were still running when the assistant stopped; marked interrupted", n)
+			a.Logf("info", "downloads", "%d download(s) were still running when atlas stopped; marked interrupted", n)
 		}
 	}
 	a.Engine.SetLLMConcurrency(settings.Load(ctx, a.Settings, settings.KeyRuntime, settings.DefaultRuntime()).LLMConcurrency)
@@ -498,17 +498,24 @@ func (a *App) housekeepLoop(ctx context.Context) {
 	}
 }
 
-// kbLoop rebuilds stale knowledge-base pages: a first pass shortly after boot,
-// then the due sweep every ten minutes.
+// kbLoop keeps the knowledge base current: due smart folders first (they may file new page
+// stubs), then a rebuild pass over stale/due pages — a first pass shortly after boot, then every
+// ten minutes.
 func (a *App) kbLoop(ctx context.Context) {
+	sweep := func() {
+		if n := a.Ext.KB.ExpandDue(ctx); n > 0 {
+			a.Logf("info", "kb", "expanded %d smart folder(s)", n)
+		}
+		if n := a.Ext.KB.RefreshDue(ctx); n > 0 {
+			a.Logf("info", "kb", "rebuilt %d page(s)", n)
+		}
+	}
 	select {
 	case <-ctx.Done():
 		return
 	case <-time.After(2 * time.Minute):
 	}
-	if n := a.Ext.KB.RefreshDue(ctx); n > 0 {
-		a.Logf("info", "kb", "rebuilt %d page(s)", n)
-	}
+	sweep()
 	t := time.NewTicker(10 * time.Minute)
 	defer t.Stop()
 	for {
@@ -516,9 +523,7 @@ func (a *App) kbLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if n := a.Ext.KB.RefreshDue(ctx); n > 0 {
-				a.Logf("info", "kb", "rebuilt %d page(s)", n)
-			}
+			sweep()
 		}
 	}
 }

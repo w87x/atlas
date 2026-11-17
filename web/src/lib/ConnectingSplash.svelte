@@ -16,7 +16,7 @@
     return () => clearInterval(i);
   });
   const text = $derived(connStatusText(now));
-  // while Assistant is up but still opening its database and starting services: what it is doing, how long it has taken
+  // while Atlas is up but still opening its database and starting services: what it is doing, how long it has taken
   const su = $derived(S.startup);
   const secs = (ms) => (ms < 1000 ? '<1s' : ms < 60000 ? `${Math.round(ms / 1000)}s` : `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s`);
   const elapsed = $derived(su ? su.elapsed_ms + Math.max(0, now.getTime() - (su._at || now.getTime())) : 0);
@@ -27,7 +27,7 @@
 {#if S.conn !== 'open' || starting}
   <div class="splash" role="alert" aria-live="polite">
     <Logo size={72} />
-    <div class="wm">Assistant</div>
+    <div class="wm">Atlas</div>
     {#if starting}
       <div class="status">{stopping ? 'shutting down…' : 'starting…'} {secs(elapsed)}</div>
       <div class="barwrap"><Bar equalize height={4} tone="accent" /></div>
@@ -38,12 +38,12 @@
           {#if current.detail}<div class="det">{current.detail}</div>{/if}
         {/if}
       </div>
-      {#if stopping && S.conn !== 'open'}<div class="det">Assistant stopped — reconnecting: {text}</div>{/if}
+      {#if stopping && S.conn !== 'open'}<div class="det">Atlas stopped — reconnecting: {text}</div>{/if}
     {:else}
       <div class="status">{text}</div>
       <div class="barwrap"><Bar equalize height={4} tone="accent" /></div>
       {#if S.connMeta?.since && now.getTime() - S.connMeta.since > 8000}
-        <div class="det hint">The server is not answering at {location.host}. If Assistant is restarting this is normal — it comes back by itself; otherwise check that it is running.</div>
+        <div class="det hint">The server is not answering at {location.host}. If Atlas is restarting this is normal — it comes back by itself; otherwise check that it is running.</div>
       {/if}
     {/if}
   </div>

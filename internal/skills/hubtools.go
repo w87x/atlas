@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"strings"
 
-	"assistant/internal/textutil"
-	"assistant/internal/tools"
+	"atlas/internal/textutil"
+	"atlas/internal/tools"
 )
 
 // RegisterHubTools lets agents discover and install skills from TRUSTED hubs on their own.
-// Installing always adapts the skill for the assistant. adapt and token are supplied by the app.
+// Installing always adapts the skill for atlas. adapt and token are supplied by the app.
 func RegisterHubTools(reg *tools.Registry, s *Store, adapt func(context.Context, string) (string, error), token func(context.Context) string) {
 	reg.Register(
 		&tools.Tool{
@@ -46,7 +46,7 @@ func RegisterHubTools(reg *tools.Registry, s *Store, adapt func(context.Context,
 		},
 		&tools.Tool{
 			Name: "skill_hub_install", Category: "skills", Risk: tools.RiskWrite,
-			Description: "Install (and adapt for the assistant) a skill from a trusted hub, found with skill_hub_search. Afterwards load it with skill_load.",
+			Description: "Install (and adapt for atlas) a skill from a trusted hub, found with skill_hub_search. Afterwards load it with skill_load.",
 			Params:      tools.Obj("hub,path", tools.Str("hub", "hub name from the search result"), tools.Str("path", "skill path from the search result")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				a, err := tools.Decode[struct{ Hub, Path string }](raw)

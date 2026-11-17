@@ -1,7 +1,7 @@
 package memory
 
 import (
-	"assistant/internal/redact"
+	"atlas/internal/redact"
 	"context"
 	"errors"
 	"fmt"

@@ -18,12 +18,12 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/agent"
-	"assistant/internal/llm"
-	"assistant/internal/memory"
-	"assistant/internal/textmatch"
-	"assistant/internal/textutil"
-	"assistant/internal/tools"
+	"atlas/internal/agent"
+	"atlas/internal/llm"
+	"atlas/internal/memory"
+	"atlas/internal/textmatch"
+	"atlas/internal/textutil"
+	"atlas/internal/tools"
 )
 
 type Skill struct {

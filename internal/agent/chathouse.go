@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/settings"
-	"assistant/internal/textutil"
+	"atlas/internal/settings"
+	"atlas/internal/textutil"
 )
 
 // Chat housekeeping, once a day. Chats pile up: empty ones from a click on "new chat", two chats about one subject, a chat that turned

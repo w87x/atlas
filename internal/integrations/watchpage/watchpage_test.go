@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/db"
-	"assistant/internal/netguard"
-	"assistant/internal/testutil"
+	"atlas/internal/db"
+	"atlas/internal/netguard"
+	"atlas/internal/testutil"
 )
 
 // ── fixture ─────────────────────────────────────────────────────────────────

@@ -11,10 +11,10 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 )
 
-// webProvider drives a chat website in a dedicated tab of the assistant's persistent browser profile, so the user
+// webProvider drives a chat website in a dedicated tab of atlas's persistent browser profile, so the user
 // signs in once by hand (or not at all, for sites with a free anonymous tier). Selectors come from the Site;
 // whatever is missing falls back to generic detection. Every piece of page script lives in the js*
 // constants below.
@@ -27,15 +27,15 @@ const (
 	  let el=null;
 	  if(sel){el=[...document.querySelectorAll(sel)].find(vis)||null}
 	  else{el=[...document.querySelectorAll('textarea,[contenteditable="true"],[role="textbox"]')].filter(vis).pop()||null}
-	  document.querySelectorAll('[data-prism-in]').forEach(e=>e.removeAttribute('data-prism-in'));
-	  if(el)el.setAttribute('data-prism-in','1');
+	  document.querySelectorAll('[data-atlas-in]').forEach(e=>e.removeAttribute('data-atlas-in'));
+	  if(el)el.setAttribute('data-atlas-in','1');
 	  return {input:!!el, blocked:/just a moment|attention required|verify you are human/i.test(document.title),
 	          body:document.body?document.body.innerText:''}})`
 
 	jsLogin = `(sel=>!!sel&&!!document.querySelector(sel)||location.pathname.startsWith('/auth'))`
 
 	// Put the prompt in the marked composer. Textareas need the native setter or React ignores the value.
-	jsFill = `(t=>{const el=document.querySelector('[data-prism-in]'); if(!el) return false; el.focus();
+	jsFill = `(t=>{const el=document.querySelector('[data-atlas-in]'); if(!el) return false; el.focus();
 	  if(el.tagName==='TEXTAREA'||el.tagName==='INPUT'){
 	    const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
 	    Object.getOwnPropertyDescriptor(proto,'value').set.call(el,t);
@@ -222,7 +222,7 @@ func loginHint(site Site, st pageState, login bool) error {
 	case st.Blocked:
 		return fmt.Errorf("%s showed a bot check — turn Headless off in Settings → Browser and pass it once in the visible window", site.Label)
 	case login:
-		return fmt.Errorf("%s is not signed in — turn Headless off in Settings → Browser, open %s in the browser and sign in; the login stays in the assistant's browser profile", site.Label, site.URL)
+		return fmt.Errorf("%s is not signed in — turn Headless off in Settings → Browser, open %s in the browser and sign in; the login stays in atlas's browser profile", site.Label, site.URL)
 	}
 	return fmt.Errorf("the %s page never showed a text box (blocked, offline, needs sign-in, or set the Input selector in Settings)", site.Label)
 }

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // RegisterTools installs the rss_* subscription tools (the one-shot rss_read

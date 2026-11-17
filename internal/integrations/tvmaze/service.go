@@ -22,7 +22,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/netguard"
+	"atlas/internal/netguard"
 )
 
 const (

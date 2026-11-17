@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/llm"
+	"atlas/internal/llm"
 )
 
 // Project and domain banks come and go with the user's work, so they can be combined and divided:

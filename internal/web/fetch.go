@@ -16,8 +16,8 @@ import (
 
 	"golang.org/x/net/html/charset"
 
-	"assistant/internal/netguard"
-	"assistant/internal/settings"
+	"atlas/internal/netguard"
+	"atlas/internal/settings"
 )
 
 // Renderer renders a page in a real browser (implemented by package browser).

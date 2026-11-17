@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/cron"
-	"assistant/internal/tools"
+	"atlas/internal/cron"
+	"atlas/internal/tools"
 )
 
 // RegisterTools installs the cron tools: the agent manages its own schedules with them (intents,

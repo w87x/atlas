@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/browser"
-	"assistant/internal/settings"
-	"assistant/internal/testutil"
+	"atlas/internal/browser"
+	"atlas/internal/settings"
+	"atlas/internal/testutil"
 )
 
 // fakeCodex writes a stand-in for the CLI: it echoes stdin into the -o file, after an optional sleep.
@@ -223,7 +223,7 @@ func TestChatGPTViaFakeSite(t *testing.T) {
 	d := testutil.DB(t)
 	st := settings.New(d.Pool)
 	_ = st.Set(context.Background(), settings.KeyBrowser, settings.Browser{Headless: true})
-	dir, err := os.MkdirTemp("", "prism-consult-test-*")
+	dir, err := os.MkdirTemp("", "atlas-consult-test-*")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestGenericSiteWithoutSelectors(t *testing.T) {
 	d := testutil.DB(t)
 	st := settings.New(d.Pool)
 	_ = st.Set(context.Background(), settings.KeyBrowser, settings.Browser{Headless: true})
-	dir, err := os.MkdirTemp("", "prism-consult-test-*")
+	dir, err := os.MkdirTemp("", "atlas-consult-test-*")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +357,7 @@ func tuneEnv(t *testing.T, page string) (*Service, *settings.Store) {
 	d := testutil.DB(t)
 	st := settings.New(d.Pool)
 	_ = st.Set(context.Background(), settings.KeyBrowser, settings.Browser{Headless: true})
-	dir, err := os.MkdirTemp("", "prism-consult-test-*")
+	dir, err := os.MkdirTemp("", "atlas-consult-test-*")
 	if err != nil {
 		t.Fatal(err)
 	}

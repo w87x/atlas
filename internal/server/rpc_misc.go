@@ -5,7 +5,7 @@ import (
 	"errors"
 	"os"
 
-	"assistant/internal/tools/builtin"
+	"atlas/internal/tools/builtin"
 )
 
 func (s *Server) registerMisc() {

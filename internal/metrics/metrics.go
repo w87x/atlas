@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/llm"
+	"atlas/internal/llm"
 )
 
 // Retention is how long call records are kept.

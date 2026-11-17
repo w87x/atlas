@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"assistant/internal/llm"
+	"atlas/internal/llm"
 )
 
 const (

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"assistant/internal/testutil"
+	"atlas/internal/testutil"
 )
 
 // A download still "running" in the database after a restart has no goroutine any more: it must not look alive.

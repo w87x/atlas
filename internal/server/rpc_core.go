@@ -7,12 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/agent"
-	"assistant/internal/app"
-	"assistant/internal/db"
-	"assistant/internal/metrics"
-	"assistant/internal/settings"
-	"assistant/internal/tasks"
+	"atlas/internal/agent"
+	"atlas/internal/app"
+	"atlas/internal/db"
+	"atlas/internal/metrics"
+	"atlas/internal/settings"
+	"atlas/internal/tasks"
 )
 
 func (s *Server) registerCore() {
@@ -41,7 +41,7 @@ func (s *Server) registerCore() {
 			r.Port = 5432
 		}
 		if r.Database == "" {
-			r.Database = "assistant"
+			r.Database = "atlas"
 		}
 		return db.BuildDSN(r.Host, r.Port, r.User, r.Password, r.Database)
 	}
@@ -77,9 +77,14 @@ func (s *Server) registerCore() {
 			return nil, err
 		}
 		a.Emit("status", a.Status(ctx))
-		// the wizard is over: the fresh setup gets its one get-to-know-you interview (idempotent, see onboard.go)
-		a.MaybeQueuePostSetupInterview(ctx)
 		return map[string]any{"created": created, "pgvector": a.DB.Vector}, nil
+	})
+	// the wizard's "Enter Atlas" click — not setup.connect, which fires mid-wizard while the
+	// fullscreen overlay still hides every ask surface (the interview's question must be born
+	// where the user can see it). Idempotent, see onboard.go.
+	rpc(s, "setup.finish", func(ctx context.Context, _ none) (bool, error) {
+		a.MaybeQueuePostSetupInterview(ctx)
+		return true, nil
 	})
 
 	// ── chat ──

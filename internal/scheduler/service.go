@@ -1,4 +1,4 @@
-// Package scheduler runs the assistant's autonomy: cron jobs (each firing starts a fresh session of
+// Package scheduler runs atlas's autonomy: cron jobs (each firing starts a fresh session of
 // the single agent with a standing prompt) and the Heartbeat checklist. Everything is table-driven
 // and survives restarts.
 package scheduler
@@ -14,10 +14,10 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/cron"
-	"assistant/internal/llm"
-	"assistant/internal/settings"
-	"assistant/internal/tasks"
+	"atlas/internal/cron"
+	"atlas/internal/llm"
+	"atlas/internal/settings"
+	"atlas/internal/tasks"
 )
 
 type Cron struct {

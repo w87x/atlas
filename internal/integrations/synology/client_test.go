@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 )
 
 // newTestClient points a DSM client at h with both Task APIs discovered, so

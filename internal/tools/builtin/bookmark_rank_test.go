@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/settings"
-	"assistant/internal/testutil"
+	"atlas/internal/settings"
+	"atlas/internal/testutil"
 )
 
 func bookmarkRank(t *testing.T, deps Deps, id int64) float64 {

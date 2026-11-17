@@ -24,7 +24,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 type Plugin struct {

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 )
 
 // LED states follow the UI palette: ok (green), standby (blue), attention (orange), warn (yellow), error (red), off.
@@ -28,7 +28,7 @@ type Status struct {
 	Asks       int    `json:"asks"`
 	RawPending int    `json:"raw_pending"`
 	Vector     bool   `json:"pgvector"`
-	// Starting: the assistant is up but still opening its database and starting services; Startup says how far it is.
+	// Starting: atlas is up but still opening its database and starting services; Startup says how far it is.
 	Starting bool         `json:"starting,omitempty"`
 	Startup  *StartupInfo `json:"startup,omitempty"`
 }

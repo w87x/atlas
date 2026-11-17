@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/llm"
-	"assistant/internal/testutil"
+	"atlas/internal/llm"
+	"atlas/internal/testutil"
 )
 
 func TestDashboardAggregates(t *testing.T) {

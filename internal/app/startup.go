@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Start-up progress. The assistant now listens before it has finished starting, so a browser that opens (or reconnects after
+// Start-up progress. atlas now listens before it has finished starting, so a browser that opens (or reconnects after
 // a restart) can be told what is going on instead of staring at "connecting…": which step it is on, how long it has
 // taken, and what finished before. The tracker has its own lock — App.Connect runs for a long time and everything
 // else must stay responsive meanwhile.
@@ -112,7 +112,7 @@ func (a *App) startupFinish(err error) {
 	a.Hub.Broadcast("startup", info)
 }
 
-// BeginShutdown tells every open page that the assistant is going down (and which step it is on), so a restart reads as
+// BeginShutdown tells every open page that atlas is going down (and which step it is on), so a restart reads as
 // "shutting down…" with details instead of a dead connection.
 func (a *App) BeginShutdown() {
 	t := &a.startup

@@ -1,11 +1,11 @@
 package server
 
 import (
-	"assistant/internal/agent"
+	"atlas/internal/agent"
 	"context"
 	"encoding/json"
 
-	"assistant/internal/plugins"
+	"atlas/internal/plugins"
 )
 
 func (s *Server) registerTools() {

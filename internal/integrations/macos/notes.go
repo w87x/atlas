@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // Notes and Music are driven through AppleScript: every value travels as a positional argv item,

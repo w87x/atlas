@@ -26,7 +26,7 @@
   let tab = $state('general');
 
   // ── general ──
-  // model check: probes of what Assistant leans on (plain answers, JSON, real tool calls, staying silent), per model
+  // model check: probes of what Atlas leans on (plain answers, JSON, real tool calls, staying silent), per model
   let chk = $state({ ref: 'role:chat', busy: false, report: null, err: '', saved: {} });
   const checkOpts = $derived([{ value: 'role:chat', label: 'the main (chat) model' }, { value: 'role:fast', label: 'the aux (fast) model' }, ...modelOptions('chat')]);
   async function runCheck() {
@@ -370,20 +370,20 @@
         <Panel title="You">
           <Field label="Name"><Input bind:value={gen.user_name} placeholder="how agents address you" /></Field>
           <Field label="Reply language" hint="preferred language for replies, free text (e.g. Russian, English)"><Input bind:value={gen.language} /></Field>
-          <Field label="Timezone" hint="reminders and the assistant's clock"><Select bind:value={gen.timezone} options={zoneOpts} searchable /></Field>
+          <Field label="Timezone" hint="reminders and Atlas's clock"><Select bind:value={gen.timezone} options={zoneOpts} searchable /></Field>
           <Checkbox checked={!gen.planner_off} onchange={(v) => (gen.planner_off = !v)} label="plan messages first — a quick pass classifies each message, splits real work into steps, looks up the memory they need and asks what only you can decide, before Atlas starts" />
           <Checkbox checked={gen.deferred_mcp} onchange={(v) => (gen.deferred_mcp = v)} label="load assigned MCP tool schemas on demand (experimental; requires reliable tool search)" />
           <Checkbox checked={!gen.routing_off} onchange={(v) => (gen.routing_off = !v)} label="route project messages from Main to their project's chat — messages in other chats stay where you wrote them" />
           <Checkbox checked={!gen.chat_housekeeping_off} onchange={(v) => (gen.chat_housekeeping_off = !v)} label="tidy chats — once a day suggest merging two chats about one subject, moving off-topic messages to a chat of their own, archiving a stale chat or renaming one that drifted (nothing happens until you agree)" />
           <div class="row"><Button variant="primary" onclick={() => saveSetting('general', gen, 'Saved')}>Save</Button></div>
         </Panel>
-        <Panel title="Assistant">
-          <Field label="Name" hint="how the assistant introduces itself to you (its internal name stays Atlas)"><Input bind:value={pers.name} placeholder="Atlas" /></Field>
+        <Panel title="Atlas">
+          <Field label="Name" hint="how Atlas introduces itself to you (its internal name stays Atlas)"><Input bind:value={pers.name} placeholder="Atlas" /></Field>
           <Field label="Voice" hint="how it speaks — freeform; tone, formality, humor (empty = plain and direct)"><Textarea bind:value={pers.voice} rows={3} mono={false} placeholder="e.g. calm and direct, occasional dry humor, no filler" /></Field>
           <div class="row"><Button variant="primary" onclick={savePers}>Save</Button></div>
           <hr />
           <div class="sm mute">Teach it about yourself: a short interview — homelab, media flow, how to reach you, hard limits. The answers become memory facts and can be updated any time by running it again.</div>
-          <div class="row"><Button loading={teachBusy} onclick={teach}>Teach the assistant about yourself</Button></div>
+          <div class="row"><Button loading={teachBusy} onclick={teach}>Teach Atlas about yourself</Button></div>
         </Panel>
         <Panel title="Theme">
           <ThemePicker />
@@ -392,12 +392,12 @@
         <Panel title="System">
           <div class="kv"><span>Database</span><b>{S.status?.leds?.find((l) => l.id === 'db')?.detail || '—'}</b></div>
           <div class="kv"><span>Version</span><b>{S.status?.version}</b></div>
-          <div class="sm mute">Everything here is stored in PostgreSQL; only the connection string lives in <code>~/.assistant/config.json</code>.</div>
+          <div class="sm mute">Everything here is stored in PostgreSQL; only the connection string lives in <code>~/.atlas/config.json</code>.</div>
         </Panel>
       </div>
     {:else if tab === 'models'}
       <Panel title="Model check">
-        <div class="sm mute">Tries a model on what Assistant relies on — a plain answer, valid JSON, a real tool call (not one written out as text) and staying silent when told to — and says what it is fit for. It takes up to a minute or two on a local model.</div>
+        <div class="sm mute">Tries a model on what Atlas relies on — a plain answer, valid JSON, a real tool call (not one written out as text) and staying silent when told to — and says what it is fit for. It takes up to a minute or two on a local model.</div>
         <div class="row wrap gap-8" style="margin-top:6px">
           <div class="grow"><Select bind:value={chk.ref} options={checkOpts} searchable /></div>
           <Button variant="primary" loading={chk.busy} onclick={runCheck}>Check</Button>
@@ -438,7 +438,7 @@
               <Button size="sm" variant="primary" onclick={() => discover(p)}>Discover models</Button><Button size="sm" variant="ghost" onclick={() => { prov = { ...p }; pOpen = true; }}>Edit</Button><Button size="sm" variant="ghost" onclick={() => delProv(p)}><Icon name="trash" size={11} /></Button></div>
             {#if p.kind === 'codex'}
               <div class="row addkey">
-                <span class="sm {codexSt?.logged_in ? 'ok' : codexSt?.error ? 'err' : 'mute'} grow">{#if codexSt?.busy}checking…{:else if codexSt?.logged_in}Signed in with {codexSt.kind === 'chatgpt' ? 'ChatGPT' : 'an API key'}{codexSt.plan ? ' · ' + codexSt.plan + ' plan' : ''} — models run on your subscription; Codex keeps the login, Assistant never sees it.{:else if codexSt?.error}{codexSt.error}{:else}Runs models on your ChatGPT subscription through the Codex CLI (sign in once with <code>codex login</code>).{/if}</span>
+                <span class="sm {codexSt?.logged_in ? 'ok' : codexSt?.error ? 'err' : 'mute'} grow">{#if codexSt?.busy}checking…{:else if codexSt?.logged_in}Signed in with {codexSt.kind === 'chatgpt' ? 'ChatGPT' : 'an API key'}{codexSt.plan ? ' · ' + codexSt.plan + ' plan' : ''} — models run on your subscription; Codex keeps the login, Atlas never sees it.{:else if codexSt?.error}{codexSt.error}{:else}Runs models on your ChatGPT subscription through the Codex CLI (sign in once with <code>codex login</code>).{/if}</span>
                 <Button size="sm" onclick={checkCodex}>Check sign-in</Button>
                 {#if codexSt && !codexSt.logged_in && codexSt.installed && !codexSt.busy}
                   <Button size="sm" variant="primary" onclick={() => codexSignIn(p, false)}>Sign in with ChatGPT</Button>
@@ -493,7 +493,7 @@
         {/each}
       </Panel>
       <Panel title="Which model does what" id="model-actions" collapsible open={false}>
-        <div class="sm mute">What Assistant asks a model to do behind the scenes: “main” is the chat model, “aux” the fast one, “default” is Assistant's own choice. An agent's own answers use the model on its profile.</div>
+        <div class="sm mute">What Atlas asks a model to do behind the scenes: “main” is the chat model, “aux” the fast one, “default” is Atlas's own choice. An agent's own answers use the model on its profile.</div>
         <div class="acts">
           {#each actionGroups as grp (grp.g)}
             <div class="gk">{grp.g}</div>
@@ -551,7 +551,7 @@
           {#if tgs?.paired}<div><Button size="sm" variant="danger" onclick={unpair}>Unpair</Button></div>
           {:else}
             <div class="row"><Button size="sm" variant="accent" onclick={pair}>Generate pairing code</Button>{#if tgs?.pair_code}<code class="code">/pair {tgs.pair_code}</code>{/if}</div>
-            <div class="sm mute">Send that command to your bot in Telegram. Only the paired account can talk to Assistant.</div>
+            <div class="sm mute">Send that command to your bot in Telegram. Only the paired account can talk to Atlas.</div>
           {/if}
           <div class="kv"><span>Topics group</span><b>{tgs?.group_id ? tgs.group_id : 'not set'}</b></div>
           <div class="sm mute">Create a supergroup with Topics enabled, add the bot as admin (Manage topics), then send <code>/setgroup</code> there. Agents drop messages into topics by name; your replies in a topic carry its context.</div>
@@ -564,7 +564,7 @@
             <Field label="Vault path" hint="an iCloud vault lives under ~/Library/Mobile Documents/iCloud~md~obsidian/Documents"><Input bind:value={obs.vault_path} mono placeholder="/path/to/vault" /></Field>
             <div class="row"><Button variant="primary" onclick={() => setVault(obs.vault_path)}>Connect</Button><Button onclick={detectVaults}>Detect vaults</Button>{#if obs.vault_path}<Button variant="ghost" onclick={() => setVault('')}>Disconnect</Button>{/if}</div>
             {#each vaults as v}<div class="row"><span class="sm mute ellipsis grow">{v}</span><Button size="sm" onclick={() => setVault(v)}>Use</Button></div>{/each}
-            <div class="sm mute">A connected vault becomes a searchable source for the assistant.</div>
+            <div class="sm mute">A connected vault becomes a searchable source for Atlas.</div>
           </Panel>
           <Panel title="Synology NAS">
             <Field label="URL" hint="e.g. https://192.168.88.2:5001"><Input bind:value={syn.url} mono placeholder="https://nas.local:5001" /></Field>
@@ -638,7 +638,7 @@
             <Field label="Voice"><Select bind:value={el.voice_id} options={voiceOpts} searchable /></Field>
             <Field label="Speech model"><Select bind:value={el.model_id} options={elModels} /></Field>
             <div class="two">
-              <Field label="Monthly cap (credits)" hint="Assistant stops speaking past this, leaving the rest for you"><NumberInput bind:value={el.monthly_cap} min={0} max={10000000} step={500} /></Field>
+              <Field label="Monthly cap (credits)" hint="Atlas stops speaking past this, leaving the rest for you"><NumberInput bind:value={el.monthly_cap} min={0} max={10000000} step={500} /></Field>
               <Field label="Ask before speaking over (chars)" hint="0 = never ask"><NumberInput bind:value={el.confirm_over} min={0} max={5000} step={100} /></Field>
             </div>
             <Field label="Image model" hint="image generation needs a Pro plan on ElevenLabs' side"><Input bind:value={el.image_model} mono /></Field>
@@ -679,7 +679,7 @@
             </div>
             <Field label="Codex binary" hint="empty = find it automatically"><Input bind:value={cs.codex_bin} mono /></Field>
             <div class="row"><Button variant="primary" onclick={saveConsult}>Save</Button></div>
-            <div class="sm hi" style="margin-top:10px">Chat websites <span class="mute">(driven in Assistant's browser — turn Headless off to sign in or pass a bot check)</span></div>
+            <div class="sm hi" style="margin-top:10px">Chat websites <span class="mute">(driven in Atlas's browser — turn Headless off to sign in or pass a bot check)</span></div>
             {#each cst?.sites || [] as site (site.name)}
               <div class="row">
                 <Switch checked={!site.disabled} onchange={(v) => toggleSite(site, v)} />
@@ -700,7 +700,7 @@
             <div class="row"><Button size="sm" onclick={() => editSite(null)}><Icon name="plus" size={11} /> Add site</Button></div>
           </Panel>
           <Panel title="File access">
-            <Field label="Extra writable folders" hint="agents may write only in the Assistant data dir plus these"><Tags bind:value={fs.write_roots} placeholder="~/Documents/agents" /></Field>
+            <Field label="Extra writable folders" hint="agents may write only in the atlas data dir plus these"><Tags bind:value={fs.write_roots} placeholder="~/Documents/agents" /></Field>
             <Field label="Extra denied folders" hint="~/.ssh, ~/.aws, keychains… are always denied"><Tags bind:value={fs.read_deny} /></Field>
             <div class="row"><Button variant="primary" onclick={() => saveSetting('fs', fs, 'Saved')}>Save</Button></div>
           </Panel>
@@ -737,7 +737,7 @@
           <div class="sm mute">Autonomous runs (a schedule firing, a standing intent waking its owner) get extra iteration budget over the agent's own limit, since nobody is there to ask for more time.</div>
           <div class="two"><Field label="Extra budget" hint="% added to the agent's own limit"><NumberInput bind:value={gr.autonomous_boost_pct} min={0} max={200} step={10} unit="%" /></Field>
             <Field label="Hard cap (iterations)"><NumberInput bind:value={gr.autonomous_max_iterations} min={10} max={200} step={10} /></Field></div>
-          <div class="sm mute">When a run uses its whole budget or is stopped as a loop, Assistant analyses it (what was achieved, why it stalled), rewrites the instruction and runs it once more in a fresh session. If that fails too, a delegated task ends as failed with the analysis so the parent agent tells you; a top-level task stays "partial" for your review.</div>
+          <div class="sm mute">When a run uses its whole budget or is stopped as a loop, Atlas analyses it (what was achieved, why it stalled), rewrites the instruction and runs it once more in a fresh session. If that fails too, a delegated task ends as failed with the analysis so the parent agent tells you; a top-level task stays "partial" for your review.</div>
           <Switch checked={!gr.auto_retry_off} label="analyse and retry stalled tasks once" onchange={(v) => (gr.auto_retry_off = !v)} />
           <Switch checked={!gr.code_review_off} label="when a coding task finishes: run the project's checks and have Reviewer judge the diff (shown in Library → Code)" onchange={(v) => (gr.code_review_off = !v)} />
           <div class="row"><Button variant="primary" onclick={() => saveSetting('guardrails', gr, 'Saved')}>Save</Button></div>
@@ -771,7 +771,7 @@
           <div class="row"><Button variant="primary" onclick={() => saveSetting('memory', mem, 'Saved')}>Save</Button></div>
         </Panel>
         <Panel title="Memory · hints" id="set.memory-hints" collapsible resizable>
-          <Field label="Hints for memory" hint="Your own instructions, shown to the model whenever memory distils conversations, draws conclusions or extracts entities. Assistant already tells it your name (General) and that agent names are software, not people. Examples: “Treat the Berlin trip as a project, not a person.” · “Never store prices as facts about me.”"><Textarea bind:value={mem.hints} rows={4} mono={false} placeholder="e.g. I am Danil. Facts about my hardware belong in the user bank." /></Field>
+          <Field label="Hints for memory" hint="Your own instructions, shown to the model whenever memory distils conversations, draws conclusions or extracts entities. Atlas already tells it your name (General) and that agent names are software, not people. Examples: “Treat the Berlin trip as a project, not a person.” · “Never store prices as facts about me.”"><Textarea bind:value={mem.hints} rows={4} mono={false} placeholder="e.g. I am Danil. Facts about my hardware belong in the user bank." /></Field>
           <div class="row"><Button variant="primary" onclick={() => saveSetting('memory', mem, 'Saved')}>Save</Button></div>
         </Panel>
         <Panel title="Retention" id="set.retention" collapsible resizable>
@@ -786,7 +786,7 @@
         <Panel title="What notifies you" id="set.what-notifies-you" collapsible resizable>
           <div class="sm mute">Notifications appear under the bell in the top bar and as a toast. “Also push” sends them to macOS and Telegram (when those are configured).</div>
           <table class="t nt"><thead><tr><th>Event</th><th>Show</th><th>Also push</th></tr></thead><tbody>
-            {#each [['ask', 'The assistant needs you (question or approval)', false], ['error', 'A task fails for good', true], ['connection', 'A client connects from another machine, or a connection is denied', true]] as [k, label, ext]}
+            {#each [['ask', 'Atlas needs you (question or approval)', false], ['error', 'A task fails for good', true], ['connection', 'A client connects from another machine, or a connection is denied', true]] as [k, label, ext]}
               <tr><td>{label}</td><td><Switch bind:checked={nf[k].show} /></td><td>{#if ext}<Switch bind:checked={nf[k].external} disabled={!nf[k].show} />{:else}<span class="mute sm" title="Approvals and questions already reach Telegram and macOS on their own">built in</span>{/if}</td></tr>
             {/each}
           </tbody></table>
@@ -822,7 +822,7 @@
       <Field label="Label"><Input bind:value={siteForm.label} placeholder="Mistral" /></Field>
     </div>
     <Field label="Chat URL" hint="a page that opens a fresh chat"><Input bind:value={siteForm.url} mono placeholder="https://chat.mistral.ai/chat" /></Field>
-    <div class="sm mute">All selectors are optional CSS. Left empty, Assistant finds the text box itself, presses Enter to send, and reads the page text that appears afterwards (slower, since it waits for the page to go quiet).</div>
+    <div class="sm mute">All selectors are optional CSS. Left empty, Atlas finds the text box itself, presses Enter to send, and reads the page text that appears afterwards (slower, since it waits for the page to go quiet).</div>
     <div class="two">
       <Field label="Text box"><Input bind:value={siteForm.input} mono placeholder="textarea" /></Field>
       <Field label="Send button" hint="empty = press Enter"><Input bind:value={siteForm.send} mono /></Field>

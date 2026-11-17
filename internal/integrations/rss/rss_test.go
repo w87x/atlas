@@ -12,9 +12,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/settings"
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/settings"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 )
 
 // rssPayload renders an RSS 2.0 document. items are "guid|title|url|pubDate";
@@ -448,7 +448,7 @@ func TestETagConditionalSkip(t *testing.T) {
 	if inm != `"v1"` {
 		t.Errorf("If-None-Match = %q, want the stored etag replayed", inm)
 	}
-	if !strings.HasPrefix(ua, "Mozilla/5.0 (assistant feed reader)") {
+	if !strings.HasPrefix(ua, "Mozilla/5.0 (atlas feed reader)") {
 		t.Errorf("user-agent = %q, want the house feed reader's", ua)
 	}
 

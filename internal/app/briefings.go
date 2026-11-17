@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/tasks"
-	"assistant/internal/tools"
+	"atlas/internal/tasks"
+	"atlas/internal/tools"
 )
 
 // Briefing is a note an unattended job left for the user: the memory digest, a question memory analysis

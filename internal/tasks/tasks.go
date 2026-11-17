@@ -4,7 +4,7 @@
 package tasks
 
 import (
-	"assistant/internal/textutil"
+	"atlas/internal/textutil"
 	"context"
 	"encoding/json"
 	"errors"
@@ -50,7 +50,7 @@ type Task struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	StartedAt  *time.Time `json:"started_at,omitempty"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
-	// Restarts counts how many times this task was requeued because the assistant stopped while it was running (see
+	// Restarts counts how many times this task was requeued because atlas stopped while it was running (see
 	// RequeueRunning). A resumed run with restarts > 0 gets a reconciliation notice instead of blindly
 	// repeating whatever it was doing when the process stopped.
 	Restarts int `json:"restarts"`

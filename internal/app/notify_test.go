@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"assistant/internal/hub"
-	"assistant/internal/notify"
-	"assistant/internal/settings"
-	"assistant/internal/testutil"
+	"atlas/internal/hub"
+	"atlas/internal/notify"
+	"atlas/internal/settings"
+	"atlas/internal/testutil"
 )
 
 // NotifySeen exists so routine events (e.g. a device reconnecting) don't pile up in the notification

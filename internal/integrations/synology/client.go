@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 )
 
 // apiInfo is one entry of SYNO.API.Info's query response: where an API lives

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 var safeRef = regexp.MustCompile(`^[A-Za-z0-9._/@{}~^-]+$`)
@@ -216,7 +216,7 @@ func registerGit(reg *tools.Registry, d Deps) {
 						return "", fmt.Errorf("%v: %s", err, out)
 					}
 				}
-				return runGit(ctx, p, time.Minute, "", "-c", "user.name=Assistant", "-c", "user.email=assistant@localhost", "commit", "-m", a.Message)
+				return runGit(ctx, p, time.Minute, "", "-c", "user.name=Atlas", "-c", "user.email=atlas@localhost", "commit", "-m", a.Message)
 			},
 		},
 		&tools.Tool{

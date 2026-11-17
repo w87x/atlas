@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 )
 
 func TestFrontmatterAndStore(t *testing.T) {

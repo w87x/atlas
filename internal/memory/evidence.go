@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/textutil"
+	"atlas/internal/textutil"
 )
 
 // Evidence is one piece of support for, or testimony against, a fact. The ledger only grows: a fact's

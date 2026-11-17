@@ -6,13 +6,13 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/agent"
-	"assistant/internal/hub"
-	"assistant/internal/memory"
-	"assistant/internal/settings"
-	"assistant/internal/tasks"
-	"assistant/internal/tasksum"
-	"assistant/internal/testutil"
+	"atlas/internal/agent"
+	"atlas/internal/hub"
+	"atlas/internal/memory"
+	"atlas/internal/settings"
+	"atlas/internal/tasks"
+	"atlas/internal/tasksum"
+	"atlas/internal/testutil"
 )
 
 // setupOnboarding wires the app far enough for the interview flow: tasks can be enqueued and
@@ -196,11 +196,11 @@ func TestInterviewAnswersBecomeUserFacts(t *testing.T) {
 		facts = append(facts, f)
 	}
 	wantExact := map[string]bool{
-		"The user's homelab: DS923+ with a couple of VMs":                                  true,
-		"How the user wants media handled: Confirm, then download":                         true,
-		"How to reach the user when something needs them: In-app bell":                     true,
-		"The assistant must never, without asking first: never touch the DSM Settings app": true,
-		"From the interview — Which VM runs the indexers? — the one called media":          true,
+		"The user's homelab: DS923+ with a couple of VMs":                          true,
+		"How the user wants media handled: Confirm, then download":                 true,
+		"How to reach the user when something needs them: In-app bell":             true,
+		"Atlas must never, without asking first: never touch the DSM Settings app": true,
+		"From the interview — Which VM runs the indexers? — the one called media":  true,
 	}
 	var sawSummary bool
 	for _, f := range facts {

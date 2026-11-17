@@ -10,15 +10,15 @@ import (
 )
 
 func TestOrphanRootsPicksOnlyOurUnownedChromes(t *testing.T) {
-	prof := "/home/u/.assistant/data/browser-profile"
+	prof := "/home/u/.atlas/data/browser-profile"
 	self := os.Getpid()
 	all := []proc{
 		{100, 1, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=" + prof + " --headless"}, // legacy orphan (no tag)
 		{101, 100, "Chrome Helper --user-data-dir=" + prof + " --type=renderer"},                                         // its helper: not a root
 		{200, 1, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"},                                         // the user's own Chrome
 		{201, 1, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=" + prof + "-other"},      // similar-looking other profile
-		{300, 1, "Google Chrome --user-data-dir=" + prof + " --prism-owner=" + strconv.Itoa(self+100000)},                // tagged, owner long gone (pid not alive)
-		{400, 1, "Google Chrome --user-data-dir=" + prof + " --prism-owner=1"},                                           // tagged with a live pid (launchd) → someone's running PRISM
+		{300, 1, "Google Chrome --user-data-dir=" + prof + " --atlas-owner=" + strconv.Itoa(self+100000)},                // tagged, owner long gone (pid not alive)
+		{400, 1, "Google Chrome --user-data-dir=" + prof + " --atlas-owner=1"},                                           // tagged with a live pid (launchd) → someone's running atlas
 	}
 	roots, mine := orphanRoots(all, prof, self)
 	got := map[int]bool{}

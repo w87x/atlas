@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 )
 
 // codexProvider shells out to `codex exec`, which runs one non-interactive turn on the user's ChatGPT login.

@@ -11,7 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 )
 
 // Watcher polls Download Station for tasks that finished downloading and turns

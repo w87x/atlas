@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // ── tool-level fixture ──────────────────────────────────────────────────────

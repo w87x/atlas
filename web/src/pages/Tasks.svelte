@@ -51,7 +51,7 @@
   const led = (s) => ({ queued: 'standby', running: 'ok', waiting_input: 'attention', partial: 'attention', done: 'ok', failed: 'error', cancelled: 'off' })[s] || 'off';
   const statusOpts = ['', 'queued', 'running', 'waiting_input', 'partial', 'done', 'failed', 'cancelled'].map((s) => ({ value: s, label: s || 'all statuses' }));
 
-  // thumbs up/down on a finished result (kept as feedback the assistant learns from)
+  // thumbs up/down on a finished result (kept as feedback Atlas learns from)
   let downNote = $state('');
   let askNote = $state(false);
   async function rate(t, r, note = '') {
@@ -85,7 +85,7 @@
   async function saveRoutine(t, e) {
     e?.stopPropagation();
     const r = await call('tasks.save_as_routine', { id: t.id });
-    if (r) toast(`Asked the assistant to turn this into a skill (task #${r.id})`);
+    if (r) toast(`Asked Atlas to turn this into a skill (task #${r.id})`);
   }
   async function prune() {
     if (await confirmBox({ title: 'Prune tasks', text: 'Delete finished tasks older than 7 days?', ok: 'Prune' })) {
@@ -222,7 +222,7 @@
 
 <style>
   /* a task straight from you is always top-level; picked out so it isn't mistaken for a background
-     task the assistant started on its own */
+     task Atlas started on its own */
   tr.userReq td:nth-child(2) .hi, tr.userReq td.ellipsis, .mcard.userReq .hi, .mcard.userReq .mtitle { color: var(--accent-hi); font-weight: 700; }
   .mchips { display: flex; gap: 6px; overflow-x: auto; flex: none; scrollbar-width: none; }
   .mchips::-webkit-scrollbar { display: none; }

@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Reset scopes: "data" wipes everything the assistant produced (tasks, chats, memory, briefings, artifacts,
-// logs, usage history…) but keeps how the assistant is wired up (API keys, providers,
+// Reset scopes: "data" wipes everything atlas produced (tasks, chats, memory, briefings, artifacts,
+// logs, usage history…) but keeps how atlas is wired up (API keys, providers,
 // models, MCP servers, skill hubs, tool settings, plugins, settings, document sources and
 // Telegram topics). "all" wipes those too, leaving an empty database like a first run.
 const (
@@ -28,7 +28,7 @@ var keptTables = map[string]bool{
 	"core_blocks":       true, // its default blocks are seeded by a migration; they are emptied below
 }
 
-// stateSettings are settings that remember WHERE the work had got to — an id, a time — not how the assistant is configured. They go with the data:
+// stateSettings are settings that remember WHERE the work had got to — an id, a time — not how atlas is configured. They go with the data:
 // the ids start again from 1, so "harvest bookmarks after message 23138" stopped harvesting until a new database caught up, and a list of
 // task ids already offered to Daedalus would have hidden the new tasks that reuse them.
 var stateSettings = []string{"harvest.bookmarks", "skill_recurring", "skill_tidy", "jobs_review_at", "memory.digest", "memory.verify", "seed_tools"}

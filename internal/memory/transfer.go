@@ -68,7 +68,7 @@ type Dump struct {
 
 // Export dumps the given banks (all of them when none are named), history included.
 func (s *Service) Export(ctx context.Context, bankIDs []int64) (*Dump, error) {
-	d := &Dump{Version: DumpVersion, App: "assistant", ExportedAt: time.Now().UTC(), Banks: []DumpBank{}, Facts: []DumpFact{}, Links: []DumpLink{}}
+	d := &Dump{Version: DumpVersion, App: "atlas", ExportedAt: time.Now().UTC(), Banks: []DumpBank{}, Facts: []DumpFact{}, Links: []DumpLink{}}
 	brows, err := s.db.Query(ctx, `SELECT id,kind,name,owner,description,status FROM memory_banks WHERE $1::bigint[] IS NULL OR cardinality($1::bigint[])=0 OR id=ANY($1) ORDER BY id`, bankIDs)
 	if err != nil {
 		return nil, err
@@ -129,7 +129,7 @@ const maxImportFacts = 50000
 // text, both active) are skipped, ids are remapped, and supersede chains and links are carried over.
 func (s *Service) Import(ctx context.Context, d *Dump) (*ImportResult, error) {
 	if d == nil || d.Version != DumpVersion {
-		return nil, fmt.Errorf("not an assistant memory export (version %d expected)", DumpVersion)
+		return nil, fmt.Errorf("not an atlas memory export (version %d expected)", DumpVersion)
 	}
 	if len(d.Facts) > maxImportFacts {
 		return nil, fmt.Errorf("too many facts (limit %d)", maxImportFacts)

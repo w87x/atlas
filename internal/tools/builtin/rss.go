@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/netguard"
-	"assistant/internal/textutil"
-	"assistant/internal/tools"
+	"atlas/internal/netguard"
+	"atlas/internal/textutil"
+	"atlas/internal/tools"
 )
 
 // FeedItem is one entry of an RSS/Atom feed.
@@ -40,7 +40,7 @@ func ReadFeedAllow(ctx context.Context, url string, limit int, allowPrivate bool
 	if err != nil {
 		return "", nil, err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (assistant feed reader)")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (atlas feed reader)")
 	req.Header.Set("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, */*")
 	resp, err := netguard.Client(allowPrivate, 30*time.Second).Do(req)
 	if err != nil {

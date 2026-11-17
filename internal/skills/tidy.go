@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"assistant/internal/textutil"
+	"atlas/internal/textutil"
 )
 
 // Skills pile up: Daedalus writes one per stalled task, and a dozen differently worded tasks give a dozen skills that all say "do not loop on

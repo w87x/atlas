@@ -1,13 +1,13 @@
 // Package consult lets agents ask an outside model for a second opinion — typically "write me a detailed
 // plan for X" — using subscriptions rather than API keys: the Codex CLI (logged in with ChatGPT) or the
-// ChatGPT web UI driven through the assistant's persistent browser profile. Asking can take many minutes, so every
+// ChatGPT web UI driven through atlas's persistent browser profile. Asking can take many minutes, so every
 // question is a job: consult waits for it inline, but one that outlives the call keeps running and is
 // collected later with consult_result.
 package consult
 
 import (
-	"assistant/internal/codexapp"
-	"assistant/internal/redact"
+	"atlas/internal/codexapp"
+	"atlas/internal/redact"
 	"context"
 	"errors"
 	"fmt"
@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"assistant/internal/browser"
-	"assistant/internal/settings"
+	"atlas/internal/browser"
+	"atlas/internal/settings"
 )
 
 const (
@@ -211,7 +211,7 @@ func (s *Service) Wait(ctx context.Context, id int64, d time.Duration) (Job, err
 	j, ok := s.jobs[id]
 	s.mu.Unlock()
 	if !ok {
-		return Job{}, fmt.Errorf("no consult job %d (jobs are forgotten when the assistant restarts)", id)
+		return Job{}, fmt.Errorf("no consult job %d (jobs are forgotten when atlas restarts)", id)
 	}
 	t := time.NewTimer(d)
 	defer t.Stop()
@@ -292,7 +292,7 @@ func clip(s string, n int) string {
 	return s[:n] + "\n…[truncated]"
 }
 
-// Where a GUI-launched assistant may not have the shell's PATH, look in the usual install spots too.
+// Where a GUI-launched atlas may not have the shell's PATH, look in the usual install spots too.
 func findCodex(cfg settings.Consult) (string, error) { return codexapp.FindBinary(cfg.CodexBin) }
 
 // Status is what the Settings panel shows: whether Codex is installed, the effective chat sites, recent jobs.

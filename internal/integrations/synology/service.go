@@ -14,9 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"assistant/internal/linkstore"
-	"assistant/internal/netguard"
-	"assistant/internal/settings"
+	"atlas/internal/linkstore"
+	"atlas/internal/netguard"
+	"atlas/internal/settings"
 )
 
 // Service is the shared synology integration state: settings come from the

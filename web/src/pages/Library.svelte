@@ -195,7 +195,7 @@
           {#each procs as p (p.id)}
             <tr>
               <td><Led state={procLed(p.status)} pulse={p.status === 'running'} size={8} /></td>
-              <td class="ellipsis" style="max-width:380px"><span class="hi">{p.command}</span><div class="sm mute">{p.status}{p.exit_code !== undefined && p.exit_code !== null ? ` · exit ${p.exit_code}` : ''}{p.status === 'unknown' ? ' — Assistant restarted while this was running; its real status is unknown' : ''}</div></td>
+              <td class="ellipsis" style="max-width:380px"><span class="hi">{p.command}</span><div class="sm mute">{p.status}{p.exit_code !== undefined && p.exit_code !== null ? ` · exit ${p.exit_code}` : ''}{p.status === 'unknown' ? ' — Atlas restarted while this was running; its real status is unknown' : ''}</div></td>
               <td class="dim">{p.agent || '—'}</td><td class="mute sm">{ago(p.created_at)}</td>
               <td class="end nowrap"><Button size="sm" variant="ghost" onclick={() => viewLog(p)}>Log</Button>{#if p.status === 'running'}<Button size="sm" variant="danger" onclick={() => stopProc(p)}>Stop</Button>{/if}</td>
             </tr>
@@ -213,7 +213,7 @@
           {#each ashown as a (a.id)}
             <tr><td><input type="checkbox" aria-label="select {a.name}" checked={!!asel[a.id]} onchange={(e) => (asel[a.id] = e.currentTarget.checked)} /></td><td class="hi">{#if isImg(a)}<img class="th" src={artifactUrl(a.id)} alt="" loading="lazy" />{/if}<a href={artifactUrl(a.id)} target="_blank" rel="noopener noreferrer">{a.name}</a>{#if a.expires_at} <Badge tone="attn" title="a temporary hand-off: deleted {stamp(a.expires_at)} unless you keep it">temp · {until(a.expires_at)}</Badge>{/if}{#if a.tainted} <Badge tone="mute" title="written while untrusted content was in scope">untrusted</Badge>{/if} <span class="sm mute">#{a.id}</span></td><td class="mute">{a.mime}</td><td class="mute">{human(a.size)}</td><td class="dim">{a.created_by}</td><td class="mute sm">{stamp(a.created_at)}</td>
               <td class="end">{#if a.expires_at}<Button size="sm" variant="ghost" title="keep it permanently" onclick={() => keepA(a)}>Keep</Button>{/if}<Button size="sm" variant="ghost" onclick={() => delA(a)}><Icon name="trash" size={11} /></Button></td></tr>
-          {:else}<tr><td colspan="7"><Empty>{arts.length ? 'nothing matches this filter' : 'no artifacts yet — deliverables saved by the assistant appear here'}</Empty></td></tr>{/each}
+          {:else}<tr><td colspan="7"><Empty>{arts.length ? 'nothing matches this filter' : 'no artifacts yet — deliverables saved by Atlas appear here'}</Empty></td></tr>{/each}
         </tbody></table></div>
     </Panel>
   {/if}
@@ -239,7 +239,7 @@
 
 <Modal open={!!cmds} title="Checks for {cmds?.repo?.split('/').pop()}" width={560} onclose={() => (cmds = null)}>
   {#if cmds}
-    <div class="sm mute">These commands run inside a workspace (build, then lint, then test; the first failure stops it). Leave a field empty to use what Assistant found in the repository (shown as the hint).</div>
+    <div class="sm mute">These commands run inside a workspace (build, then lint, then test; the first failure stops it). Leave a field empty to use what Atlas found in the repository (shown as the hint).</div>
     <Field label="Build"><Input bind:value={cmds.build} mono placeholder={cmds.detected_build || 'none found'} /></Field>
     <Field label="Lint"><Input bind:value={cmds.lint} mono placeholder={cmds.detected_lint || 'none found'} /></Field>
     <Field label="Test"><Input bind:value={cmds.test} mono placeholder={cmds.detected_test || 'none found'} /></Field>

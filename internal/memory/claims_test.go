@@ -1,7 +1,7 @@
 package memory
 
 import (
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 	"context"
 	"encoding/json"
 	"fmt"

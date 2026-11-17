@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"assistant/internal/netguard"
+	"atlas/internal/netguard"
 )
 
 // One feed fetch is bounded the same way the one-shot rss_read tool bounds a
@@ -61,7 +61,7 @@ func (s *Service) fetchFeed(ctx context.Context, feedURL, etag, lastModified str
 	if err != nil {
 		return nil, fmt.Errorf("invalid feed URL: %w", err)
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (assistant feed reader)")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (atlas feed reader)")
 	req.Header.Set("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, */*")
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)

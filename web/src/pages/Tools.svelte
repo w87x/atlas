@@ -169,7 +169,7 @@
   async function adapt(k) {
     toast(`Adapting ${k.name}…`);
     const r = await call('skills.adapt', { id: k.id });
-    if (r) { toast(`${k.name} adapted for Assistant`); loadS(); if (skOpen) sk = r; }
+    if (r) { toast(`${k.name} adapted for Atlas`); loadS(); if (skOpen) sk = r; }
   }
   async function revert(k) { const r = await call('skills.revert', { id: k.id }); if (r) { toast('Original restored'); loadS(); if (skOpen) sk = r; } }
   async function delSkill(k) {
@@ -313,7 +313,7 @@
       </Panel>
       <Panel title="Skill hubs" grow>
         {#snippet right()}<Button size="sm" variant="ghost" onclick={() => { searchOpen = true; if (!shits.length) searchHubs(); }}><Icon name="link" size={11} /> Search all hubs</Button><Button size="sm" variant="ghost" onclick={() => { hub = { id: 0, name: '', repo: '', path: '', ref: '', trusted: false }; hubOpen = true; }}><Icon name="plus" size={11} /> Hub</Button>{/snippet}
-        <div class="sm mute">A hub is a GitHub repository with skills (folders containing SKILL.md). Import copies a skill locally; <b class="hi">adapt</b> rewrites it for Assistant (no mention of other agent platforms, tool names mapped).</div>
+        <div class="sm mute">A hub is a GitHub repository with skills (folders containing SKILL.md). Import copies a skill locally; <b class="hi">adapt</b> rewrites it for Atlas (no mention of other agent platforms, tool names mapped).</div>
         {#each hubs as h (h.id)}
           <div class="hub">
             <div class="grow"><div class="hi">{h.name}{#if h.trusted}<Badge tone="ok" title="agents may search and install from this hub on their own">trusted</Badge>{/if}</div><div class="sm mute">{h.repo}{h.path ? ' / ' + h.path : ''}{h.ref ? ' @ ' + h.ref : ''}</div></div>
@@ -387,7 +387,7 @@
     {#if sk.original}<div class="sm mute">An original (pre-adaptation) copy is stored; use Revert to restore it.</div>{/if}
   {/if}
   {#snippet footer()}
-    {#if sk?.id}<Button variant="accent" onclick={() => adapt(sk)}>Adapt for Assistant</Button>{/if}
+    {#if sk?.id}<Button variant="accent" onclick={() => adapt(sk)}>Adapt for Atlas</Button>{/if}
     <Button variant="ghost" onclick={() => (skOpen = false)}>Cancel</Button><Button variant="primary" onclick={saveSkill}>Save</Button>
   {/snippet}
 </Modal>
@@ -402,7 +402,7 @@
 
 <Modal bind:open={searchOpen} title="Search all skill hubs" width={900}>
   <div class="row"><div class="grow"><Input bind:value={sq} placeholder="what should the skill do? (empty = list everything)" onenter={searchHubs} /></div><Button variant="primary" loading={sbusy} onclick={searchHubs}>Search</Button></div>
-  <Checkbox bind:checked={adaptOnImport} label="adapt for Assistant while importing (removes other platforms' names, maps tools)" />
+  <Checkbox bind:checked={adaptOnImport} label="adapt for Atlas while importing (removes other platforms' names, maps tools)" />
   <div class="scroll rl">
     <table class="t"><tbody>
       {#each shits as h (h.hub_id + ':' + h.path)}
@@ -417,7 +417,7 @@
 </Modal>
 
 <Modal bind:open={browseOpen} title="Browse · {browsing?.name || ''}" width={820}>
-  <Checkbox bind:checked={adaptOnImport} label="adapt for Assistant while importing (uses the chat model, ~a minute per skill)" />
+  <Checkbox bind:checked={adaptOnImport} label="adapt for Atlas while importing (uses the chat model, ~a minute per skill)" />
   {#if remoteBusy}<Empty>reading repository…</Empty>{/if}
   <div class="scroll rl">
     <table class="t">

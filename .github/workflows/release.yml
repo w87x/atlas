@@ -62,17 +62,17 @@ jobs:
           CGO_ENABLED: 0
         run: |
           mkdir -p dist
-          go build -trimpath -ldflags "-s -w -X prism/internal/app.Version=${{ github.ref_name }}" -o dist/prism ./cmd/prism
+          go build -trimpath -ldflags "-s -w -X atlas/internal/app.Version=${{ github.ref_name }}" -o dist/atlas ./cmd/atlas
 
       - name: Package
         run: |
           cp README.md LICENSE THIRD_PARTY_NOTICES.md dist/
           cd dist
-          tar czf prism_${{ github.ref_name }}_${{ matrix.goos }}_${{ matrix.goarch }}.tar.gz prism README.md LICENSE THIRD_PARTY_NOTICES.md
+          tar czf atlas_${{ github.ref_name }}_${{ matrix.goos }}_${{ matrix.goarch }}.tar.gz atlas README.md LICENSE THIRD_PARTY_NOTICES.md
 
       - uses: actions/upload-artifact@v4
         with:
-          name: prism_${{ matrix.goos }}_${{ matrix.goarch }}
+          name: atlas_${{ matrix.goos }}_${{ matrix.goarch }}
           path: dist/*.tar.gz
 
   release:
@@ -81,7 +81,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: prism_*
+          pattern: atlas_*
           path: artifacts
           merge-multiple: true
 

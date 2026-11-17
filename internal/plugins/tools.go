@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 func preview(p Plugin) string {

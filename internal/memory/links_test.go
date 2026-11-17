@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/testutil"
+	"atlas/internal/testutil"
 )
 
 func newSvc(t *testing.T) (*Service, *testutil.FakeLLM) {

@@ -36,7 +36,7 @@
 </script>
 
 <Modal bind:open title="Merge chats" width={560}>
-  <div class="sm mute">Everything said in the other chats moves into the target, in time order, marked with where it came from. The assistant continues from a short summary of each merged chat. The merged chats are archived, and can be restored for a month.</div>
+  <div class="sm mute">Everything said in the other chats moves into the target, in time order, marked with where it came from. Atlas continues from a short summary of each merged chat. The merged chats are archived, and can be restored for a month.</div>
   <Field label="Merge into">
     <Select bind:value={target} options={picked.map((c) => ({ value: c.id, label: label(c) + (c.project ? '  ·  ' + c.project.replace(/^project:/, '') : '') }))} />
   </Field>

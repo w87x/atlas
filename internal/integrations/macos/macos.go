@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/agent"
-	"assistant/internal/settings"
-	"assistant/internal/tools"
+	"atlas/internal/agent"
+	"atlas/internal/settings"
+	"atlas/internal/tools"
 )
 
 func run(ctx context.Context, stdin string, name string, args ...string) (string, error) {
@@ -80,7 +80,7 @@ func (s *Sink) Notice(ctx context.Context, n agent.Notice) {
 	if r := []rune(text); len(r) > 240 {
 		text = string(r[:240]) + "…"
 	}
-	_ = Notify(ctx, "assistant · "+n.Agent, text, c.Sound)
+	_ = Notify(ctx, "Atlas · "+n.Agent, text, c.Sound)
 }
 
 func (s *Sink) AskUser(ctx context.Context, id int64, ag string, q tools.Question) {
@@ -88,7 +88,7 @@ func (s *Sink) AskUser(ctx context.Context, id int64, ag string, q tools.Questio
 	if !ok || s.Clients() > 0 {
 		return
 	}
-	_ = Notify(ctx, "assistant · "+ag+" needs you", q.Text, c.Sound)
+	_ = Notify(ctx, "Atlas · "+ag+" needs you", q.Text, c.Sound)
 }
 
 // RegisterTools installs the mac_* tools (no-ops off macOS).
@@ -111,7 +111,7 @@ func RegisterTools(reg *tools.Registry, st *settings.Store, h *Helper, dataDir s
 					return "", err
 				}
 				if a.Title == "" {
-					a.Title = "assistant · " + env.Agent
+					a.Title = "Atlas · " + env.Agent
 				}
 				c := settings.Load(ctx, st, settings.KeyMacOS, settings.MacOS{Sound: "Glass"})
 				return "shown", Notify(ctx, a.Title, a.Message, c.Sound)

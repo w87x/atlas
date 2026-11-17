@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // errEmptyWatchlist points the model at tv_add_show when nothing is tracked.

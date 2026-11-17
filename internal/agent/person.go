@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/settings"
-	"assistant/internal/textutil"
+	"atlas/internal/settings"
+	"atlas/internal/textutil"
 )
 
 // The person model. The user bank holds facts about the user, but facts are not a working relationship: how they like to be spoken

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"assistant/internal/llm"
+	"atlas/internal/llm"
 )
 
 // SplitFact breaks a compound fact ("downloaded X and Y, and bought a new NAS") into separate atomic ones —

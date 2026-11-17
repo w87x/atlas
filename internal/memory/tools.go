@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // Resolver supplies an agent's default readable banks (its profile bank, user

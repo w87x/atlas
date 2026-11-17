@@ -11,9 +11,9 @@ import (
 	"sync"
 	"testing"
 
-	"assistant/internal/settings"
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/settings"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 )
 
 // ── canned OPDS feeds ───────────────────────────────────────────────────────

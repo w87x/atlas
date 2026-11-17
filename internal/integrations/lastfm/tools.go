@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"strings"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // lastfmSimilarArgs, lastfmArtistArgs, lastfmArtistAlbumArgs and

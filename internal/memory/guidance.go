@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 )
 
 // guidance is the "who is who" block prepended to every model call that reads conversations or facts
@@ -20,7 +20,7 @@ func (s *Service) guidance(ctx context.Context) string {
 		if g := settings.Load(ctx, s.settings, settings.KeyGeneral, settings.General{}); strings.TrimSpace(g.UserName) != "" {
 			fmt.Fprintf(&sb, "- The user is the human %s. Lines from \"user\" are theirs.\n", strings.TrimSpace(g.UserName))
 		} else {
-			sb.WriteString("- The user is the human owner of this assistant. Lines from \"user\" are theirs.\n")
+			sb.WriteString("- The user is the human owner of Atlas. Lines from \"user\" are theirs.\n")
 		}
 	}
 	if rows, err := s.db.Query(ctx, `SELECT name FROM agent_profiles ORDER BY name`); err == nil {
@@ -33,7 +33,7 @@ func (s *Service) guidance(ctx context.Context) string {
 		}
 		rows.Close()
 		if len(names) > 0 {
-			fmt.Fprintf(&sb, "- These are software agents inside the assistant, NOT people and never aliases, nicknames or roles of the user: %s. Never write things like \"<user> (also known as <agent>)\", never treat an agent as a person, friend or contact of the user.\n", strings.Join(names, ", "))
+			fmt.Fprintf(&sb, "- These are software agents inside Atlas, NOT people and never aliases, nicknames or roles of the user: %s. Never write things like \"<user> (also known as <agent>)\", never treat an agent as a person, friend or contact of the user.\n", strings.Join(names, ", "))
 		}
 	}
 	if s.settings != nil {

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"assistant/internal/tasks"
+	"atlas/internal/tasks"
 )
 
 // AnswerTask answers a background task that stopped to ask the user something (waiting_input): the answer

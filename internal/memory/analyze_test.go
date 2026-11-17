@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/testutil"
+	"atlas/internal/testutil"
 )
 
 func analysisReply(t *testing.T, s string) func(map[string]any, int) testutil.Reply {

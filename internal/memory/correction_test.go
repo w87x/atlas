@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/llm"
-	"assistant/internal/settings"
-	"assistant/internal/testutil"
+	"atlas/internal/llm"
+	"atlas/internal/settings"
+	"atlas/internal/testutil"
 )
 
 // A near-duplicate that is actually a correction (same sentence, changed number) must not be silently

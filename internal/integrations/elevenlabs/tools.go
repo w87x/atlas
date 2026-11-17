@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 func marker(kind string, id int64) string { return fmt.Sprintf("[%s:%d]", kind, id) }

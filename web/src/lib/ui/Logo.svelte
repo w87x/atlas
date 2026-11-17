@@ -13,7 +13,7 @@
   });
 </script>
 
-<svg viewBox="0 0 100 100" width={size} height={size} aria-label="Assistant" class="logo">
+<svg viewBox="0 0 100 100" width={size} height={size} aria-label="Atlas" class="logo">
   {#each segs as s}<polygon points={s.d} style="fill:{s.c};stroke:{s.c}" fill-opacity="0.85" stroke-width="1.5" />{/each}
 </svg>
 

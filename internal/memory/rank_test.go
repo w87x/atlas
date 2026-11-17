@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"assistant/internal/testutil"
+	"atlas/internal/testutil"
 )
 
 func TestFuseRanksRewardsAgreementBetweenSignals(t *testing.T) {

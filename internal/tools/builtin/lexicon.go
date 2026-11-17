@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/settings"
-	"assistant/internal/textutil"
-	"assistant/internal/tools"
+	"atlas/internal/settings"
+	"atlas/internal/textutil"
+	"atlas/internal/tools"
 )
 
 func registerLexicon(reg *tools.Registry, d Deps) {

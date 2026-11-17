@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/linkstore"
-	"assistant/internal/settings"
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/linkstore"
+	"atlas/internal/settings"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 )
 
 // fixture is a registered tool around an httptest fake Jackett and a fresh test

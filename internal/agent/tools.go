@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"assistant/internal/settings"
-	"assistant/internal/tasks"
-	"assistant/internal/textutil"
-	"assistant/internal/tools"
+	"atlas/internal/settings"
+	"atlas/internal/tasks"
+	"atlas/internal/textutil"
+	"atlas/internal/tools"
 )
 
 // RegisterTools installs the agent toolset.

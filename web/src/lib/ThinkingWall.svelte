@@ -1,5 +1,5 @@
 <script>
-  // Full-screen "thinking wall": the assistant's live run, big enough to actually read. Same
+  // Full-screen "thinking wall": Atlas's live run, big enough to actually read. Same
   // old-CRT look as the chat's thinking panel, but full-screen.
   import { S, activeRuns, fmtTokens } from './store.svelte.js';
   import Button from './ui/Button.svelte';
@@ -32,7 +32,7 @@
     </div>
     <div class="grid">
       {#each shown as r (r.id)}
-        <div class="tile" class:done={r.done} title="the assistant's live view">
+        <div class="tile" class:done={r.done} title="Atlas's live view">
           <div class="hd">
             <span class="nm"><Led state={r.done ? 'off' : r.phase === 'thinking' ? 'standby' : 'ok'} live={r.live} liveMs={r.liveMs} size={7} /> <Glyph name={r.agent} /> {r.agent}</span>
             <span class="tk">{r.task || ''}{r.task ? ' · ' : ''}{fmtTokens(r.tokens_in)}↑ {fmtTokens(r.tokens_out)}↓</span>

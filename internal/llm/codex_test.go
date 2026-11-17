@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/codexapp"
+	"atlas/internal/codexapp"
 )
 
 // TestFakeAppServer is not a test: when PRISM_FAKE_CODEX is set, the test binary re-runs itself as a stand-in for `codex app-server`.
@@ -131,7 +131,7 @@ func fakeCodex(t *testing.T, env ...string) {
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ASSISTANT_CODEX_BIN", script)
+	t.Setenv("ATLAS_CODEX_BIN", script)
 	codexapp.Default.Close()
 	t.Cleanup(codexapp.Default.Close)
 }
@@ -254,7 +254,7 @@ func TestCodexStatusAndModels(t *testing.T) {
 	if st := codexapp.Default.Status(ctx); st.LoggedIn || !strings.Contains(st.Error, "codex login") {
 		t.Fatalf("not signed in is said plainly: %+v", st)
 	}
-	t.Setenv("ASSISTANT_CODEX_BIN", "/nonexistent/codex")
+	t.Setenv("ATLAS_CODEX_BIN", "/nonexistent/codex")
 	codexapp.Default.Close()
 	if st := codexapp.Default.Status(ctx); st.Installed {
 		t.Fatalf("missing binary: %+v", st)

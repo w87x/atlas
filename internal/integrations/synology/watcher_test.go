@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/settings"
-	"assistant/internal/testutil"
+	"atlas/internal/settings"
+	"atlas/internal/testutil"
 )
 
 // ── pure detection logic ───────────────────────────────────────────────────

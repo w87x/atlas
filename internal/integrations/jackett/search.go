@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"assistant/internal/settings"
-	"assistant/internal/tools"
+	"atlas/internal/settings"
+	"atlas/internal/tools"
 )
 
 // Limit handling: an agent rarely needs more than a handful of candidates.

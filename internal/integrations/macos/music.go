@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // Music is driven through AppleScript with positional argv only. Telling Music to do anything

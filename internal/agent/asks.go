@@ -5,9 +5,9 @@ import (
 	"errors"
 	"time"
 
-	"assistant/internal/llm"
-	"assistant/internal/tasks"
-	"assistant/internal/tools"
+	"atlas/internal/llm"
+	"atlas/internal/tasks"
+	"atlas/internal/tools"
 )
 
 // ── asks (clarifications & confirmations) ──────────────────────────────────

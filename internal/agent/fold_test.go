@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/llm"
+	"atlas/internal/llm"
 )
 
 func foldFixture(attempts int) []Msg {

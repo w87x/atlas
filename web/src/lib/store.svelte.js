@@ -33,6 +33,7 @@ export const S = $state({
   selectedTool: null, // tool name shown in the tools sidebar
   selectedTask: null, // task id to open in the Tasks page's detail modal (set before go('tasks'))
   reader: { open: false, id: null }, // the full-screen briefing reader
+  focusAsk: null, // a pending ask id to scroll to when its ref routes to Today (see openRef's "ask:" family)
   briefRev: 0, // bumped when the reader changes a briefing, so other views reload
   narrow: false, // phone layout in use (set by App)
   autonomyTab: null, // tab the Autonomy page should open on (set before go('autonomy'))
@@ -184,10 +185,10 @@ function wire() {
   on('tool.resumed', loadPaused);
   on('llm.health', (e) => { S.llm.down = !!e.down; S.llm.reason = e.reason || ''; });
   on('status', (st) => { S.status = st; });
-  // start-up progress while Assistant opens its database and starts services (see ConnectingSplash)
+  // start-up progress while atlas opens its database and starts services (see ConnectingSplash)
   on('startup', (e) => {
     S.startup = { ...e, _at: Date.now() };
-    if (e.state === 'stopping') return; // Assistant is shutting down: the splash shows the steps (and keeps them if the connection drops)
+    if (e.state === 'stopping') return; // atlas is shutting down: the splash shows the steps (and keeps them if the connection drops)
     if (e.state === 'starting') { S.status = { ...(S.status || {}), starting: true }; return; }
     if (S.status?.starting) S.status = { ...S.status, starting: false };
     refreshAll(); // ready (or failed → the setup wizard)
@@ -236,7 +237,10 @@ function wire() {
     setTimeout(() => { delete S.runs[e.run]; }, 700);
     if (e.status === 'failed' && e.error) toast(`${e.agent}: ${e.error}`, 'err', 8000);
   });
-  on('ask.request', (a) => { if (!S.asks.find((x) => x.id === a.id)) S.asks.push(a); });
+  // _recvAt marks an ask that arrived by live event rather than a snapshot, so refreshAll can union
+  // the two without ever resurrecting dead asks (an entry with no _recvAt, or one older than the
+  // snapshot's request, is superseded by the server list — see the merge in refreshAll).
+  on('ask.request', (a) => { if (!S.asks.find((x) => x.id === a.id)) { a._recvAt = Date.now(); S.asks.push(a); } });
   on('ask.done', (a) => { S.asks = S.asks.filter((x) => x.id !== a.id); });
   on('chat.message', (m) => {
     if (m.channel !== 'web' && m.channel) return;
@@ -316,6 +320,7 @@ export async function refreshAll() {
   call('llm.health', {}, { quiet: true }).then((h) => { if (h) { S.llm.down = !!h.down; S.llm.reason = h.reason || ''; } });
   if (!st || st.setup || st.starting) return; // starting: the splash shows progress; a `startup` event brings us back here when ready
   await loadChats();
+  const snapshotAt = Date.now(); // live asks pushed while the snapshot request is in flight are newer than the server list
   const [, snap] = await Promise.all([loadChatHistory(S.chatTopic), call('runs.snapshot', {}, { quiet: true })]);
   if (snap) {
     S.runs = {};
@@ -325,7 +330,11 @@ export async function refreshAll() {
       if (!S.runs[id] && l.start) S.runs[id] = { ...newRun(l.start), tokens_in: l.usage?.tokens_in || 0, tokens_out: l.usage?.tokens_out || 0, context: l.usage?.context || 0, window: l.usage?.window || 0, _baseCtx: l.usage?.context || 0 };
       if (S.runs[id]) replayTail(S.runs[id], l.events);
     }
-    S.asks = snap.asks || [];
+    // merge, don't overwrite: a plain assignment here wiped any ask whose live event landed between the
+    // snapshot's server read and this line, orphaning it until the next (rare) refreshAll ran
+    const asks = snap.asks || [];
+    for (const a of S.asks) if (a._recvAt > snapshotAt && !asks.some((x) => x.id === a.id)) asks.push(a);
+    S.asks = asks;
     S.chatBusy = {};
     for (const r of snap.runs || []) if (r.is_chat && (r.depth || 0) === 0 && r.kind !== 'quick') S.chatBusy[r.chat_topic || ''] = true;
     for (const a of snap.asks || []) if (a.is_chat && a.chat_channel === 'web') S.chatBusy[a.chat_topic || ''] = true;
@@ -482,6 +491,16 @@ export function openRef(ref) {
   else if (ref.startsWith('chatsug:')) go('chat');
   else if (ref.startsWith('ingest:')) { S.learnFile = ref.slice(7); go('memory'); }
   else if (ref.startsWith('jobprop:')) toast('Scheduled-job suggestions are gone — the scheduler was removed', 'warn');
-  else if (ref.startsWith('ask:')) go('chat');
+  // "ask:N" carries the ask id (not the task id — see notify.go's notifyRef): route to the surface that
+  // owns it, deduped per the ownership rules in chatAsks.js. A dead ref (the ask was answered, timed
+  // out or restart-reconciled) keeps the old landing on the chat page.
+  else if (ref.startsWith('ask:')) {
+    const a = S.asks.find((x) => x.id === Number(ref.slice(4)));
+    if (!a) go('chat');
+    else if (a.is_chat && (a.chat_channel === 'web' || a.chat_channel === 'task')) {
+      if (a.chat_channel === 'web') selectChat(a.chat_topic || ''); // opens the conversation it belongs to (inline form at its bottom)
+      go('chat'); // task-born questions sit pinned above the chat's composer
+    } else { S.focusAsk = a.id; go('today'); } // everything else: Today renders it as an answerable card
+  }
   else go(ref);
 }

@@ -1,5 +1,5 @@
 #!/bin/sh
-# assistant environment check: what is installed, what is optional and what it unlocks.
+# atlas environment check: what is installed, what is optional and what it unlocks.
 ok=0; warn=0
 good() { printf '  \033[32m✔\033[0m %-12s %s\n' "$1" "$2"; }
 miss() { printf '  \033[31m✘\033[0m %-12s %s\n' "$1" "$2"; ok=1; }

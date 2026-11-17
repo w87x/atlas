@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/testutil"
+	"atlas/internal/testutil"
 )
 
 // Level 2 reads level-1 conclusions across banks and cites only them; level 3 reads level 2. Each level is

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 func TestMusicToolRegistration(t *testing.T) {
@@ -147,8 +147,8 @@ func TestMusicReadOnlyOnThisMac(t *testing.T) {
 // Transport changes playback, so it runs only on request (like the shortcut-sign test). Everything
 // it does comes in restoring pairs: playpause twice, next then prev, love twice, volume restored.
 func TestMusicTransportOnThisMac(t *testing.T) {
-	if os.Getenv("ASSISTANT_TEST_TRANSPORT") == "" || runtime.GOOS != "darwin" {
-		t.Skip("set ASSISTANT_TEST_TRANSPORT=1 on a Mac with Music to run")
+	if os.Getenv("ATLAS_TEST_TRANSPORT") == "" || runtime.GOOS != "darwin" {
+		t.Skip("set ATLAS_TEST_TRANSPORT=1 on a Mac with Music to run")
 	}
 	if !macAppExists("Music") {
 		t.Skip("Music.app is not installed")

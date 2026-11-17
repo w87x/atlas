@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/notify"
-	"assistant/internal/testutil"
+	"atlas/internal/notify"
+	"atlas/internal/testutil"
 )
 
 func TestCleanupHonoursTTLs(t *testing.T) {
@@ -83,7 +83,7 @@ func TestCleanupHonoursTaskStatuses(t *testing.T) {
 	}
 }
 
-// Reset("data") wipes what PRISM produced but keeps API keys/integrations; Reset("all") wipes those too.
+// Reset("data") wipes what atlas produced but keeps API keys/integrations; Reset("all") wipes those too.
 func TestResetKeepsIntegrationsUnlessAll(t *testing.T) {
 	d := testutil.DB(t)
 	ctx := context.Background()

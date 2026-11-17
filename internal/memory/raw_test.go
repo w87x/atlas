@@ -1,13 +1,13 @@
 package memory
 
 import (
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 	"context"
 	"errors"
 	"strings"
 	"testing"
 
-	"assistant/internal/testutil"
+	"atlas/internal/testutil"
 )
 
 // Bug: an individual fact-storage failure inside a raw→fact batch was silently ignored, and the raw

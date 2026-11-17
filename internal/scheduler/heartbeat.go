@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 )
 
 // Heartbeat. One editable checklist ("is there a new episode of X?", "anything urgent in my mail?",

@@ -86,7 +86,7 @@
   async function pinFromReview(f) { if (await call('memory.fact_pin', { id: f.id, pinned: true })) loadReview(); }
   // ── research: send an agent to check and enrich something ──
   let rsOpen = $state(false);
-  let rs = $state({ label: '', fact_id: 0, entity_id: 0, bank_id: 0, topic: '', note: '', agent: 'Atlas' }); // agent is hard-wired to Atlas: the single assistant
+  let rs = $state({ label: '', fact_id: 0, entity_id: 0, bank_id: 0, topic: '', note: '', agent: 'Atlas' }); // agent is hard-wired to Atlas: the single agent
   let rsBusy = $state(false);
   function research(t = {}) { rs = { label: t.label || '', fact_id: t.fact_id || 0, entity_id: t.entity_id || 0, bank_id: t.bank_id || 0, topic: '', note: '', agent: 'Atlas' }; editOpen = false; rsOpen = true; }
   async function startResearch() {
@@ -286,7 +286,7 @@
     if (!d) return;
     const url = URL.createObjectURL(new Blob([JSON.stringify(d, null, 1)], { type: 'application/json' }));
     const name = bank ? labelOf(bank).replace(/[^\w.-]+/g, '_') : 'all';
-    Object.assign(document.createElement('a'), { href: url, download: `assistant-memory-${name}-${new Date().toISOString().slice(0, 10)}.json` }).click();
+    Object.assign(document.createElement('a'), { href: url, download: `atlas-memory-${name}-${new Date().toISOString().slice(0, 10)}.json` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast(`${d.facts.length} facts in ${d.banks.length} banks exported`);
   }
@@ -655,18 +655,18 @@
   {#if rs.label}<div class="pre">{rs.label}</div>
   {:else}<Field label="What should it look into?"><Textarea bind:value={rs.topic} rows={2} mono={false} placeholder="e.g. current state of the AMD AI 395 release and its price" /></Field>{/if}
   <Field label="Anything to focus on? (optional)"><Input bind:value={rs.note} placeholder="prices in euro, official sources only…" /></Field>
-  <!-- single assistant: research always runs as Atlas (rs.agent stays 'Atlas'); no picker -->
+  <!-- single agent: research always runs as Atlas (rs.agent stays 'Atlas'); no picker -->
   {#snippet footer()}<Button variant="ghost" onclick={() => (rsOpen = false)}>Cancel</Button><Button variant="accent" loading={rsBusy} disabled={!rs.label && !rs.topic.trim()} onclick={startResearch}>Start research</Button>{/snippet}
 </Modal>
 
 <Modal bind:open={learnOpen} title="Learn from a document" width={700}>
-  <div class="sm mute">Assistant works out what the file is — a Telegram or WhatsApp export, a chat log, notes, an article, a PDF — reads it the way that kind needs and files what is worth remembering into memory as facts (about you, and about the people and projects in it). It runs in the background; the facts are marked as coming from the document.</div>
+  <div class="sm mute">Atlas works out what the file is — a Telegram or WhatsApp export, a chat log, notes, an article, a PDF — reads it the way that kind needs and files what is worth remembering into memory as facts (about you, and about the people and projects in it). It runs in the background; the facts are marked as coming from the document.</div>
   <h4>Choose a file</h4>
   <div class="row"><input bind:this={picker} type="file" hidden onchange={uploadForLearn} /><Button size="sm" onclick={() => picker.click()}>Upload a file…</Button><span class="sm mute">or pick one already in the inbox</span></div>
   {#snippet fileRow(f)}
     <div class="frow2">
       <button type="button" class="rowlink ltx" class:on={pick === f.name} onclick={() => inspect(f.name)}>{f.name} <span class="mute sm">{(f.size / 1024).toFixed(0)} KB · {ago(f.modified)}</span></button>
-      {#if f.status === 'needs_you'}<Badge tone="attn" title="a chat: tell Assistant which participant you are">needs you</Badge>{:else if f.status === 'unreadable'}<Badge tone="err" title={f.note}>can't read</Badge>{:else if f.status === 'learning'}<Badge tone="accent">learning</Badge>{:else if f.status === 'partial'}<Badge tone="warn" title="a job stopped before the end — start it again or resume it below">partly learned</Badge>{:else if f.status === 'learned'}<Badge tone="ok">{f.facts} facts</Badge>{/if}
+      {#if f.status === 'needs_you'}<Badge tone="attn" title="a chat: tell Atlas which participant you are">needs you</Badge>{:else if f.status === 'unreadable'}<Badge tone="err" title={f.note}>can't read</Badge>{:else if f.status === 'learning'}<Badge tone="accent">learning</Badge>{:else if f.status === 'partial'}<Badge tone="warn" title="a job stopped before the end — start it again or resume it below">partly learned</Badge>{:else if f.status === 'learned'}<Badge tone="ok">{f.facts} facts</Badge>{/if}
       <Button size="sm" variant="ghost" title="Remove this file from the inbox (facts already learned stay in memory)" onclick={() => removeFile(f)}>Delete</Button>
     </div>
   {/snippet}
@@ -742,7 +742,7 @@
         <tr><td>{j.name}</td><td data-sort={j.last_at}>{j.last_at ? ago(new Date(j.last_at * 1000).toISOString()) : '—'}</td>
           <td>{#if j.error}<Badge tone="err" title={j.error}>error</Badge> <span class="sm">{j.error.slice(0, 80)}</span>{:else}{j.result}{/if}</td>
           <td data-sort={j.acted_at}>{j.acted_at ? ago(new Date(j.acted_at * 1000).toISOString()) : 'never'}</td><td>{j.runs}</td></tr>
-      {:else}<tr><td colspan="5" class="mute">no pass has finished yet since Assistant started</td></tr>{/each}
+      {:else}<tr><td colspan="5" class="mute">no pass has finished yet since Atlas started</td></tr>{/each}
     </tbody>
   </table>
   <h4>Banks</h4>

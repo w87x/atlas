@@ -7,8 +7,8 @@ import (
 	"sync"
 	"testing"
 
-	"assistant/internal/llm"
-	"assistant/internal/tools"
+	"atlas/internal/llm"
+	"atlas/internal/tools"
 )
 
 var salvageParams = tools.Obj("path", tools.Str("path", "the path"), tools.Int("limit", "max rows"))

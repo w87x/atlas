@@ -4,7 +4,7 @@ import (
 	"context"
 	"regexp"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // Earned autonomy. Trust grows with use: someone who has allowed the same tool again and again, and never refused it, is doing the assistant's

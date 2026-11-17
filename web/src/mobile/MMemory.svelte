@@ -40,7 +40,7 @@
 <div class="mm">
   <div class="search">
     <Icon name="search" size={15} />
-    <input type="search" placeholder="Search what Assistant knows…" bind:value={q} oninput={typing} enterkeyhint="search" />
+    <input type="search" placeholder="Search what Atlas knows…" bind:value={q} oninput={typing} enterkeyhint="search" />
   </div>
   <div class="chips" role="tablist">
     {#each [['', 'Everything'], ['fact', 'Facts'], ['conclusion', 'Conclusions']] as [v, l]}<button type="button" class="chip kind" class:on={kind === v} onclick={() => (kind = v)}>{l}</button>{/each}

@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 )
 
-// fakeProvider is an authorization server and a protected MCP endpoint in one, built to check what assistant
+// fakeProvider is an authorization server and a protected MCP endpoint in one, built to check what atlas
 // sends: the discovery documents, dynamic registration, PKCE, the resource parameter, and refresh handling.
 type fakeProvider struct {
 	*httptest.Server
@@ -180,7 +180,7 @@ func TestOAuthSignInFlowAndRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. not signed in: the server answers 401 and assistant reports "needs sign-in", not a generic error
+	// 1. not signed in: the server answers 401 and atlas reports "needs sign-in", not a generic error
 	if err := m.Reload(ctx, id); err == nil {
 		t.Fatal("connecting without a token must fail")
 	}
@@ -199,7 +199,7 @@ func TestOAuthSignInFlowAndRefresh(t *testing.T) {
 		q.Get("resource") != prov.URL+"/mcp" || q.Get("scope") != "tools.read" || q.Get("state") == "" || len(q.Get("code_challenge")) < 40 {
 		t.Fatalf("authorization URL: %s", authURL)
 	}
-	if len(prov.registered) != 1 || prov.registered[0]["token_endpoint_auth_method"] != "none" || prov.registered[0]["client_name"] != "assistant" {
+	if len(prov.registered) != 1 || prov.registered[0]["token_endpoint_auth_method"] != "none" || prov.registered[0]["client_name"] != "atlas" {
 		t.Fatalf("registration: %v", prov.registered)
 	}
 

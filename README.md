@@ -1,4 +1,4 @@
-# assistant
+# atlas
 
 A personal, single-user, **single-agent AI assistant**. You talk to one agent — **Atlas** — who answers
 directly, runs your tools, and keeps a long-term memory of what matters.
@@ -19,17 +19,18 @@ directly, runs your tools, and keeps a long-term memory of what matters.
 ## Run it
 
 ```bash
-go build ./cmd/assistant   # the UI is embedded in the binary
-./bin/assistant            # → http://127.0.0.1:7799
+go build ./cmd/atlas       # the UI is embedded in the binary
+./atlas                    # → http://127.0.0.1:7799
 ```
 
-Bootstrap config lives in `~/.assistant/config.json` (`ASSISTANT_HOME` overrides): `listen`
+Bootstrap config lives in `~/.atlas/config.json` (`ATLAS_HOME` overrides): `listen`
 (default `127.0.0.1:7799`), `dsn` (PostgreSQL connection string) and `data_dir`. The same values can be
-set with `ASSISTANT_LISTEN`, `ASSISTANT_DSN` and `ASSISTANT_DATA`. Migrations run on start; first start
+set with `ATLAS_LISTEN`, `ATLAS_DSN` and `ATLAS_DATA`. Migrations run on start; first start
 opens the onboarding in the browser (database, models, a few words about you). Everything afterwards is
 configured from the web UI.
 
-Listening beyond loopback requires a token (generated automatically): the assistant can run commands.
+Listening beyond loopback requires a token (generated automatically, sent as the `X-Atlas-Token`
+header): atlas can run commands.
 It serves HTTP, not HTTPS — for remote access use an encrypted private network (Tailscale) or a properly
 configured HTTPS reverse proxy, and never expose the port to an untrusted network. Only one browser tab
 edits at a time; a second tab is read-only until you click *Use this tab*.
@@ -74,7 +75,7 @@ One agent, **152+ tools**, one context:
 ## Development
 
 UI dev server: `make dev` (backend on :7799, UI on :5173, proxying `/ws`).
-Tests: `ASSISTANT_TEST_DSN="postgres://user@host:port/postgres" go test ./...` (creates and drops
+Tests: `ATLAS_TEST_DSN="postgres://user@host:port/postgres" go test ./...` (creates and drops
 throw-away databases).
 
 ## License

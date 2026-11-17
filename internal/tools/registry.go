@@ -10,8 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/llm"
-	"assistant/internal/textmatch"
+	"atlas/internal/llm"
+	"atlas/internal/textmatch"
 )
 
 // State is the user-controlled state of a tool.

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 func isAppleEventDenied(err error) bool {
@@ -169,7 +169,7 @@ func TestNotesRoundTripOnThisMac(t *testing.T) {
 	reg := tools.NewRegistry(nil)
 	registerNotes(reg)
 	pfx := fmt.Sprintf("ast-notes-test-%d", time.Now().UnixNano())
-	folder := "Assistant tests " + pfx
+	folder := "Atlas tests " + pfx
 	title := pfx + " — scratch note"
 	defer notesCleanupAll(t, pfx, folder)
 

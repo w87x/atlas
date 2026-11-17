@@ -231,7 +231,7 @@ func DatabaseName(dsn string) (string, error) {
 		return "", err
 	}
 	if cfg.Database == "" {
-		return "assistant", nil
+		return "atlas", nil
 	}
 	return cfg.Database, nil
 }
@@ -246,7 +246,7 @@ func EnsureDatabase(ctx context.Context, dsn string) (created bool, err error) {
 	}
 	name := cfg.Database
 	if name == "" {
-		name = "assistant"
+		name = "atlas"
 	}
 	admin := cfg.Copy()
 	admin.Database = "postgres"
@@ -322,7 +322,7 @@ func Probe(ctx context.Context, dsn string) (*ProbeInfo, error) {
 	}
 	name := cfg.Database
 	if name == "" {
-		name = "assistant"
+		name = "atlas"
 	}
 	admin := cfg.Copy()
 	admin.Database = "postgres"

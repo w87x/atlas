@@ -1,7 +1,7 @@
-// prism-eventkit: Calendar and Reminders for PRISM through EventKit (recurring events are expanded into
+// atlas-eventkit: Calendar and Reminders for Atlas through EventKit (recurring events are expanded into
 // their occurrences, which AppleScript cannot do). One JSON argument in, one JSON document out.
 //
-//   prism-eventkit <command> '<json>'      commands: selftest cals events add-event update-event delete-event
+//   atlas-eventkit <command> '<json>'      commands: selftest cals events add-event update-event delete-event
 //                                          get-event get-reminder reminders add-reminder update-reminder complete-reminder delete-reminder
 //
 // Errors are printed as {"error":"…"} with exit status 1.
@@ -226,7 +226,7 @@ func applyReminder(_ r: EKReminder, _ a: [String: Any]) {
 
 // ── commands ────────────────────────────────────────────────────────────────
 
-guard CommandLine.arguments.count > 1 else { fail("usage: prism-eventkit <command> '<json>'") }
+guard CommandLine.arguments.count > 1 else { fail("usage: atlas-eventkit <command> '<json>'") }
 let cmd = CommandLine.arguments[1]
 let a = args()
 

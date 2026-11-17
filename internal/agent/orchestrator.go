@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"assistant/internal/llm"
-	"assistant/internal/settings"
-	"assistant/internal/tasks"
-	"assistant/internal/textutil"
+	"atlas/internal/llm"
+	"atlas/internal/settings"
+	"atlas/internal/tasks"
+	"atlas/internal/textutil"
 )
 
 // cancelDescendants stops the queued or running tasks under a task — everything below it in the

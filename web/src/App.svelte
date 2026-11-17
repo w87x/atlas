@@ -36,6 +36,7 @@
   import Usage from './pages/Usage.svelte';
   import PageInfo from './pages/PageInfo.svelte';
   import SideRail from './pages/SideRail.svelte';
+  import { taskAsksForChat, ASKS_ON_TODAY } from './lib/chatAsks.js';
 
   init();
   // a window opened with ?view=wall is just the thinking wall (for a second display); it stays view-only
@@ -90,18 +91,29 @@
   $effect(() => { if (S.page && !pages.some((p) => p.id === S.page)) go('today'); });
   const setup = $derived(S.status?.setup);
   const showOb = $derived(!!setup);
-  // the chat page shows questions in its thinking panel, which is not drawn on a narrow screen — there they go in the bar too
-  // on the chat page questions are in the conversation and (wide) approvals in the thinking panel; a narrow chat still shows approvals here
-  const otherAsks = $derived(S.page === 'chat' ? S.asks.filter((a) =>
-    a.kind === 'confirm' ? narrow : !(a.is_chat && a.chat_channel === 'web' && (a.chat_topic || '') === S.chatTopic)
-  ) : S.asks);
+  // Ask ownership, so the same ask never renders twice on one screen: the Chat page owns web-chat
+  // questions of the open topic (inline at its transcript bottom) and task-born questions (pinned
+  // above its composer — taskAsksForChat); wide-screen approvals live in its thinking panel, a narrow
+  // chat shows them here. Today (wide) renders the first ASKS_ON_TODAY as big answerable cards itself,
+  // so this bar carries only the overflow; the phone's Today has no cards of its own. Every ask that
+  // no page owns must fall through to this bar — nothing may be orphaned.
+  const otherAsks = $derived.by(() => {
+    if (S.page === 'chat') {
+      const pinned = new Set(taskAsksForChat(S.asks).map((a) => a.id));
+      return S.asks.filter((a) =>
+        a.kind === 'confirm' ? narrow : !pinned.has(a.id) && !(a.is_chat && a.chat_channel === 'web' && (a.chat_topic || '') === S.chatTopic)
+      );
+    }
+    if (S.page === 'today' && !narrow) return S.asks.slice(ASKS_ON_TODAY);
+    return S.asks;
+  });
 </script>
 
 {#if !wallOnly}
 <div class="shell" class:mobile={narrow} class:sheet class:drawer class:nav-c={!narrow && !S.navOpen} class:w-c={!narrow && !S.widgetOpen}>
   <header class="top">
     {#if !narrow}<button class="ico" onclick={menu} title="Toggle menu"><Icon name="menu" /></button>{/if}
-    <div class="brand"><Logo size={24} /><span class="wm">Assistant</span></div>
+    <div class="brand"><Logo size={24} /><span class="wm">Atlas</span></div>
     <span class="sep"></span>
     <span class="pg">{cur.label}</span>
     {#if PAGE_HELP[cur.id]}<Hint title={cur.label} text={PAGE_HELP[cur.id]} />{/if}

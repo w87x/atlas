@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 )
 
 // the fixtures are trimmed copies of real result pages (Bing's results and image tiles, October 2026)

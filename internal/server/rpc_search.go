@@ -3,7 +3,7 @@ package server
 import (
 	"context"
 
-	"assistant/internal/search"
+	"atlas/internal/search"
 )
 
 func (s *Server) registerSearch() {

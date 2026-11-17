@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 )
 
 // Atlas is the one agent this engine runs: name and persona are fixed, and its

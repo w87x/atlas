@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 func TestApplyEditsIsPreciseAndAllOrNothing(t *testing.T) {
@@ -174,7 +174,7 @@ func TestWorkspacesIsolateCodingWork(t *testing.T) {
 		t.Fatalf("open: %q %v", out, err)
 	}
 	ws, _ := Workspaces(ctx, deps.DB)
-	if len(ws) != 1 || ws[0].Status != "open" || !strings.HasPrefix(ws[0].Branch, "assistant/fix-a-") {
+	if len(ws) != 1 || ws[0].Status != "open" || !strings.HasPrefix(ws[0].Branch, "atlas/fix-a-") {
 		t.Fatalf("workspaces = %+v", ws)
 	}
 	wt := ws[0].Path

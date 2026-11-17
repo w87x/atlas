@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 )
 
 func TestImageSearchDuckDuckGoAndTavily(t *testing.T) {

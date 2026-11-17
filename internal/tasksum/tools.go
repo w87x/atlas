@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // RegisterTools installs task_summary_find: a search over past finished tasks' goals, decisions, attempts

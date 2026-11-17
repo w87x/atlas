@@ -5,9 +5,9 @@ import (
 	"errors"
 	"time"
 
-	"assistant/internal/memory"
-	"assistant/internal/settings"
-	"assistant/internal/tasks"
+	"atlas/internal/memory"
+	"atlas/internal/settings"
+	"atlas/internal/tasks"
 )
 
 func (s *Server) registerMemory() {

@@ -39,7 +39,7 @@ func (s *Sources) Note(texts ...string) {
 }
 
 // NoteResult records the exact URLs printed in a tool's result. Unlike Note it ignores what the agent itself wrote:
-// an address the assistant composed (say, with data appended to its query) is not "seen".
+// an address atlas composed (say, with data appended to its query) is not "seen".
 func (s *Sources) NoteResult(text string) {
 	if s == nil {
 		return

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/testutil"
+	"atlas/internal/testutil"
 )
 
 func userRows(t *testing.T, h *harness, text string) (n int) {

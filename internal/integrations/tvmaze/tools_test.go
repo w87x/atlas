@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/db"
-	"assistant/internal/netguard"
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/db"
+	"atlas/internal/netguard"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 )
 
 // ── canned TVMaze payloads ──────────────────────────────────────────────────

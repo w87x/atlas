@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // GitHub through the user's own `gh` login. Reading pull requests, issues and CI runs is one tool (its output is

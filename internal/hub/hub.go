@@ -73,7 +73,7 @@ type Hub struct {
 	// AllowIPHosts accepts any IP-literal Host header. DNS rebinding needs a hostname, so an IP
 	// literal cannot be a rebinding attack; this makes a LAN-bound instance reachable by address.
 	AllowIPHosts bool
-	Token        string // if set, required as ?token= (or the X-Prism-Token header)
+	Token        string // if set, required as ?token= (or the X-Atlas-Token header)
 	OnConnect    func(c *Client)
 	// OnDenied fires when a connection is rejected before a Client ever exists (bad host or bad/missing
 	// token) — the one place a stranger probing the server is visible at all.
@@ -189,7 +189,7 @@ func (h *Hub) Authorized(r *http.Request) bool {
 	}
 	got := r.URL.Query().Get("token")
 	if got == "" {
-		got = r.Header.Get("X-Prism-Token")
+		got = r.Header.Get("X-Atlas-Token")
 	}
 	return subtle.ConstantTimeCompare([]byte(got), []byte(h.Token)) == 1
 }

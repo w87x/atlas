@@ -6,7 +6,7 @@ import (
 	"math"
 	"time"
 
-	"assistant/internal/textutil"
+	"atlas/internal/textutil"
 )
 
 // A fact is a claim with a lifecycle, adopted from the memo design (docs/architecture.md there):

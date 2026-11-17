@@ -1,9 +1,10 @@
 <script>
   // Knowledge base: pages distilled by the model from your memory banks, kept in folders. A page records
   // the facts it was built from; the moment one of them is retired, corrected or lapses, the page is stale
-  // — dimmed here, never served as current, and rebuilt promptly by the auto-regeneration pass.
+  // — dimmed here, never served as current, and rebuilt promptly by the auto-regeneration pass. A smart
+  // folder carries a query of its own: the expand pass reads memory and proposes the pages that fit.
   import { untrack } from 'svelte';
-  import { S, call, listen, toast, ago, loadSetting, saveSetting } from '../lib/store.svelte.js';
+  import { S, call, listen, toast, confirmBox, ago, loadSetting, saveSetting } from '../lib/store.svelte.js';
   import RichMessage from '../lib/rich/RichMessage.svelte';
   import Panel from '../lib/ui/Panel.svelte';
   import Button from '../lib/ui/Button.svelte';
@@ -65,8 +66,26 @@
     if (await call('kb.refresh', { id: page.id })) { toast('Rebuilding from memory…'); loadTree(); loadPage(); }
   }
 
+  // ── folder editing ──
+  let fOpen = $state(false);
+  let ef = $state(null);
+  function newFolder(pid = 0) { ef = { id: 0, parent_id: pid, name: '', query: '', smart: false, max_pages: 6, refresh_every_h: 0 }; fOpen = true; }
+  function editFolder(f) { ef = { ...f, parent_id: f.parent_id ?? 0 }; fOpen = true; }
+  async function saveFolder() {
+    const id = await call('kb.folder_save', { ...$state.snapshot(ef), parent_id: ef.parent_id || null });
+    if (!id) return;
+    fOpen = false;
+    loadTree();
+  }
+  async function delFolder(f) {
+    if (await confirmBox({ title: 'Delete folder', text: `Delete “${f.name}” with all pages and subfolders inside?`, ok: 'Delete', danger: true })) { await call('kb.folder_delete', { id: f.id }); loadTree(); }
+  }
+  async function expandFolder(f) {
+    if (await call('kb.folder_expand', { id: f.id, generate: true })) toast('Smart folder is working…');
+  }
+
   // ── auto-regeneration settings (settings key "kb") ──
-  let cfg = $state({ enabled: true, regen_every_h: 24, min_changes: 3, model: '' });
+  let cfg = $state({ enabled: true, regen_every_h: 24, min_changes: 3, smart_expand: true, model: '' });
   let cfgOpen = $state(false);
   $effect(() => { untrack(() => loadSetting('kb', cfg).then((c) => (cfg = c))); });
   async function saveCfg() { await saveSetting('kb', cfg, 'Knowledge base settings saved'); }
@@ -77,7 +96,14 @@
     <div class="fr" style="padding-left:{6 + depth * 14}px">
       <button type="button" class="fh" onclick={() => (open[f.id] = !open[f.id])}>
         <span class="car">{open[f.id] === false ? '▸' : '▾'}</span><span class="fn ellipsis">{f.name}</span>
+        {#if f.smart}<Badge tone="accent" title="smart folder: it proposes its own pages from memory">smart</Badge>{/if}
       </button>
+      <span class="acts">
+        <button type="button" class="ibtn sm" title="new subfolder" onclick={() => newFolder(f.id)}><Icon name="plus" size={11} /></button>
+        {#if f.smart}<button type="button" class="ibtn sm" title="let the folder propose pages now" onclick={() => expandFolder(f)}><Icon name="refresh" size={11} /></button>{/if}
+        <button type="button" class="ibtn sm" title="edit folder" onclick={() => editFolder(f)}><Icon name="edit" size={11} /></button>
+        <button type="button" class="ibtn sm" title="delete folder" onclick={() => delFolder(f)}><Icon name="trash" size={11} /></button>
+      </span>
     </div>
     {#if open[f.id] !== false}
       {@render branch(f.id, depth + 1)}
@@ -99,6 +125,7 @@
     <span class="sm mute">Pages are distilled from your memory banks; memory stays the source of truth — stale pages rebuild, they are never authoring surfaces.</span>
     <span class="grow"></span>
     <Button size="sm" variant="ghost" onclick={() => (cfgOpen = true)}>Auto-rebuild</Button>
+    <Button size="sm" variant="ghost" onclick={() => newFolder(0)}><Icon name="plus" size={11} /> Folder</Button>
     <Button size="sm" variant="primary" onclick={() => newPage(0)}><Icon name="plus" size={11} /> Page</Button>
   </div>
 
@@ -148,6 +175,21 @@
   {#snippet footer()}<Button variant="ghost" onclick={() => (pOpen = false)}>Cancel</Button><Button variant="primary" disabled={!ep?.title?.trim()} onclick={savePage}>{ep?.id ? 'Save' : 'Create & generate'}</Button>{/snippet}
 </Modal>
 
+<Modal bind:open={fOpen} title={ef?.id ? 'Edit folder' : 'New folder'} width={560}>
+  {#if ef}
+    <Field label="Name"><Input bind:value={ef.name} placeholder="Kitchen" /></Field>
+    <Switch bind:checked={ef.smart} label="smart folder — it proposes and creates its own pages" />
+    {#if ef.smart}
+      <Field label="Query" hint="what belongs inside — the expand pass proposes pages from memory"><Textarea bind:value={ef.query} rows={3} mono={false} autosize /></Field>
+      <div class="row wrap gap-12">
+        <Field label="Max pages"><NumberInput bind:value={ef.max_pages} min={1} max={30} /></Field>
+        <Field label="Refresh every" hint="0 = only when the refresh icon is pressed; otherwise the folder re-expands itself at most every N hours"><NumberInput bind:value={ef.refresh_every_h} min={0} max={720} unit="h" /></Field>
+      </div>
+    {/if}
+  {/if}
+  {#snippet footer()}<Button variant="ghost" onclick={() => (fOpen = false)}>Cancel</Button><Button variant="primary" disabled={!ef?.name?.trim()} onclick={saveFolder}>Save</Button>{/snippet}
+</Modal>
+
 <Modal bind:open={cfgOpen} title="Automatic rebuilding" width={520}>
   <Field label="Writing model" hint="The model that distils pages. Default: the fast (auxiliary) model from Settings → Models; pick a bigger one for better prose.">
     <Input bind:value={cfg.model} placeholder="fast model (default)" />
@@ -158,6 +200,7 @@
     <Field label="At most every"><NumberInput bind:value={cfg.regen_every_h} min={1} max={720} unit="h" /></Field>
     <Field label="…and at least this many changes"><NumberInput bind:value={cfg.min_changes} min={1} max={200} /></Field>
   </div>
+  <Switch bind:checked={cfg.smart_expand} label="smart folders may create new pages" />
   {#snippet footer()}<Button variant="ghost" onclick={() => (cfgOpen = false)}>Close</Button><Button variant="primary" onclick={() => saveCfg().then(() => (cfgOpen = false))}>Save</Button>{/snippet}
 </Modal>
 
@@ -170,6 +213,7 @@
   .fr { display: flex; align-items: center; gap: 4px; padding-right: 6px; }
   .fh { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; background: none; border: 0; padding: 2px 0; color: var(--fg-hi); text-align: left; text-transform: uppercase; letter-spacing: 0.06em; font-size: var(--fs-sm); }
   .car { color: var(--fg-mute); width: 10px; }
+  .acts { display: none; gap: 2px; } .fr:hover .acts { display: flex; }
   .pr { display: flex; align-items: center; gap: 7px; width: 100%; background: none; border: 0; border-left: 2px solid transparent; padding: 2px 8px; color: var(--fg-dim); text-align: left; }
   .pr:hover { background: var(--bg-2); color: var(--fg); }
   .pr.on { border-left-color: var(--fg); background: var(--bg-3); color: var(--fg-hi); }

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 )
 
 func TestSoulUsesPersonalityNameAndVoice(t *testing.T) {

@@ -1,4 +1,4 @@
-// Package watchpage gives the assistant config-free URL watching: rows of
+// Package watchpage gives atlas config-free URL watching: rows of
 // watched pages in the database, a deterministic poller that re-fetches each
 // one on its own interval, and one-line change reports ("$649 → $589
 // (-$60) at sweetwater.com/store/x") posted as briefing and notification.

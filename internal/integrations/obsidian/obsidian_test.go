@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/settings"
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/settings"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 )
 
 func TestVaultToolsAndConfinement(t *testing.T) {

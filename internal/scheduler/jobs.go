@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/cron"
-	"assistant/internal/settings"
-	"assistant/internal/textmatch"
+	"atlas/internal/cron"
+	"atlas/internal/settings"
+	"atlas/internal/textmatch"
 )
 
 // Job hygiene. Jobs get created one at a time, and nobody reads them together afterwards: "check Avito

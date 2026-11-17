@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/settings"
-	"assistant/internal/tasks"
-	"assistant/internal/testutil"
+	"atlas/internal/settings"
+	"atlas/internal/tasks"
+	"atlas/internal/testutil"
 )
 
 // setupJobs wires the scheduler against a fresh database with a scriptable fake model, the way the app

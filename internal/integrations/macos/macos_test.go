@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
-// fakeHelper is a shell script standing in for prism-eventkit: it logs "<command>\t<json arg>" and answers
+// fakeHelper is a shell script standing in for atlas-eventkit: it logs "<command>\t<json arg>" and answers
 // with <dir>/<command>.json (or {}).
 func fakeHelper(t *testing.T, answers map[string]string) (*Helper, func() []string) {
 	t.Helper()
@@ -157,7 +157,7 @@ func TestHelperErrorsAreReadable(t *testing.T) {
 }
 
 // The due date is rendered in the given location, not this process's own OS timezone (a real bug once:
-// midnight +03:00 read back as the previous day wherever the machine running assistant happens to be UTC).
+// midnight +03:00 read back as the previous day wherever the machine running atlas happens to be UTC).
 // +03:00 is used here as the rendering location too, so the test is deterministic regardless of the
 // machine it runs on, matching the input's own offset rather than relying on any ambient TZ.
 func TestReminderFormatting(t *testing.T) {
@@ -249,13 +249,13 @@ func TestEmbeddedHelperCompiles(t *testing.T) {
 }
 
 // Generating and signing a shortcut needs the `shortcuts` tool and a network connection to Apple, so it only
-// runs on request: ASSISTANT_TEST_SIGN=1. It never opens the Shortcuts app.
+// runs on request: ATLAS_TEST_SIGN=1. It never opens the Shortcuts app.
 func TestShortcutIsSignedByApple(t *testing.T) {
-	if os.Getenv("ASSISTANT_TEST_SIGN") == "" || runtime.GOOS != "darwin" {
-		t.Skip("set ASSISTANT_TEST_SIGN=1 on a Mac to run")
+	if os.Getenv("ATLAS_TEST_SIGN") == "" || runtime.GOOS != "darwin" {
+		t.Skip("set ATLAS_TEST_SIGN=1 on a Mac to run")
 	}
 	dir := t.TempDir()
-	p, err := createShortcut(context.Background(), dir, "assistant test", []Step{{Do: "notify", Title: "assistant", Text: "It works"}, {Do: "wait", Seconds: 1}}, false)
+	p, err := createShortcut(context.Background(), dir, "atlas test", []Step{{Do: "notify", Title: "Atlas", Text: "It works"}, {Do: "wait", Seconds: 1}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestShortcutIsSignedByApple(t *testing.T) {
 		t.Fatalf("signed file: %d bytes, %v", len(b), err)
 	}
 	t.Logf("signed shortcut: %d bytes, starts %q", len(b), b[:4])
-	if _, err := os.Stat(filepath.Join(dir, "assistant test.unsigned.shortcut")); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, "atlas test.unsigned.shortcut")); err == nil {
 		t.Error("the unsigned intermediate file must be removed")
 	}
 }

@@ -1,18 +1,18 @@
 package app
 
 import (
-	"assistant/internal/textutil"
-	"assistant/internal/tools/builtin"
+	"atlas/internal/textutil"
+	"atlas/internal/tools/builtin"
 	"context"
 	"fmt"
 	"sync"
 	"time"
 
-	"assistant/internal/agent"
-	"assistant/internal/maint"
-	"assistant/internal/notify"
-	"assistant/internal/settings"
-	"assistant/internal/tasks"
+	"atlas/internal/agent"
+	"atlas/internal/maint"
+	"atlas/internal/notify"
+	"atlas/internal/settings"
+	"atlas/internal/tasks"
 )
 
 var notifiedTasks sync.Map // task id → struct{}: unrecoverable failures are reported once
@@ -54,7 +54,7 @@ func (a *App) notifyRef(kind, level, title, text, ref string) {
 	}
 	a.Hub.Broadcast("notification", it)
 	if cfg.External && kind != "ask" { // asks are already delivered by the sinks themselves
-		a.Engine.NotifySinks(ctx, agent.Notice{Agent: "assistant", Text: title + ": " + text, Level: level})
+		a.Engine.NotifySinks(ctx, agent.Notice{Agent: "Atlas", Text: title + ": " + text, Level: level})
 	}
 }
 

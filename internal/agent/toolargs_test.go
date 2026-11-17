@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/llm"
-	"assistant/internal/tools"
+	"atlas/internal/llm"
+	"atlas/internal/tools"
 )
 
 func TestValidToolArguments(t *testing.T) {

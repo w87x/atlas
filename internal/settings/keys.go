@@ -127,7 +127,7 @@ type Consult struct {
 }
 
 // ConsultSite describes how to drive one chat website. Everything but URL is an optional CSS selector: with
-// no Input assistant looks for the page's composer itself, with no Send it presses Enter, and with no Answer it
+// no Input atlas looks for the page's composer itself, with no Send it presses Enter, and with no Answer it
 // reads the page text that appeared after sending.
 type ConsultSite struct {
 	Label    string `json:"label"`
@@ -161,7 +161,7 @@ type Autonomy struct {
 	// RunbooksOff stops the learning of runbooks (the default is on: a routine job runs on the main model until it has succeeded
 	// twice, the main model writes down how, and the small model follows that from then on, going back to the main model when it
 	// fails). AuditOneIn: how often the main model silently re-checks a small-model run: one in N (0 → 8, negative → never).
-	// EvolveMode / JobsMode are the autonomy dial for changes assistant proposes to itself: agents' souls, tools and traits (EvolveMode) and
+	// EvolveMode / JobsMode are the autonomy dial for changes atlas proposes to itself: agents' souls, tools and traits (EvolveMode) and
 	// the scheduled jobs (JobsMode: merging near-duplicates, rewriting one that keeps failing). "" or "safe": every change waits for
 	// you; "guarded": small, low-risk changes are applied and watched (and rolled back if results get worse), the rest wait;
 	// "armed": every change is applied, watched, and undoable. The older AutoEvolve switch means armed for EvolveMode.
@@ -287,10 +287,10 @@ type Onboarding struct {
 	Hints string `json:"hints"`
 }
 
-// Runtime tunes how hard assistant drives the model server.
+// Runtime tunes how hard atlas drives the model server.
 type Runtime struct {
 	LLMConcurrency int `json:"llm_concurrency"` // simultaneous model calls across all agents (local models like 1–2)
-	// KeepAwakeOff lets the Mac go to sleep while agents are working. By default (macOS) assistant holds a `caffeinate`
+	// KeepAwakeOff lets the Mac go to sleep while agents are working. By default (macOS) atlas holds a `caffeinate`
 	// assertion while any run is active: a sleeping laptop froze one task for almost two hours mid-run.
 	KeepAwakeOff bool `json:"keep_awake_off"`
 }
@@ -407,7 +407,7 @@ type ElevenLabs struct {
 	APIKey  string `json:"api_key"`
 	VoiceID string `json:"voice_id"` // default voice for tts_speak; empty → the account's first voice
 	ModelID string `json:"model_id"` // eleven_flash_v2_5 (0.5 credit/char), eleven_multilingual_v2 (1 credit/char)…
-	// MonthlyCap is the most credits assistant may spend per billing cycle (0 = the plan's own limit). The free
+	// MonthlyCap is the most credits atlas may spend per billing cycle (0 = the plan's own limit). The free
 	// plan is small; keep some for yourself.
 	MonthlyCap int `json:"monthly_cap"`
 	// ConfirmOver asks before speaking a text longer than this many characters, even when the tool is armed.
@@ -479,7 +479,7 @@ type Charter struct {
 	Text string `json:"text"`
 }
 
-// Personality is the assistant's presentation: the name it introduces itself by and how it
+// Personality is the product's presentation: the name it introduces itself by and how it
 // speaks. The engine's internal agent id stays "Atlas" regardless — this is prompt-level only.
 type Personality struct {
 	Name  string `json:"name"`  // display name, empty → Atlas

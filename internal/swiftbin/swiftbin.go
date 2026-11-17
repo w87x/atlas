@@ -1,4 +1,4 @@
-// Package swiftbin builds and runs small Swift helper programs that the assistant embeds as source: they reach macOS
+// Package swiftbin builds and runs small Swift helper programs that atlas embeds as source: they reach macOS
 // frameworks Go cannot (EventKit, PDFKit, Vision). The source is compiled on first use into the data
 // directory (a few seconds, once per source version) and talked to with one JSON argument in, JSON out.
 package swiftbin
@@ -22,7 +22,7 @@ import (
 
 // Tool is one helper program.
 type Tool struct {
-	Name   string // binary name prefix, e.g. "prism-eventkit"
+	Name   string // binary name prefix, e.g. "atlas-eventkit"
 	Source []byte // Swift source
 	Plist  []byte // optional Info.plist embedded in the binary (usage descriptions for privacy prompts)
 	Dir    string // where the compiled binary lives

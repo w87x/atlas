@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/testutil"
+	"atlas/internal/testutil"
 )
 
 func TestChatHousekeepingSuggestsAndDoes(t *testing.T) {

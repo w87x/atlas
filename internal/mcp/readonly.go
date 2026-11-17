@@ -7,7 +7,7 @@ import (
 
 // Many MCP servers never send the readOnlyHint annotation, so every one of their tools was treated as "exec": a plain search or listing asked
 // for approval, and kept asking once a result had tainted the turn. A tool whose name is only reading verbs (list, search, status…) and has no
-// verb that changes anything is read-only for assistant too. An explicit annotation still wins; a name with any mutating word stays exec.
+// verb that changes anything is read-only for atlas too. An explicit annotation still wins; a name with any mutating word stays exec.
 var readVerbs = map[string]bool{
 	"list": true, "search": true, "get": true, "read": true, "find": true, "status": true, "describe": true, "info": true, "show": true,
 	"query": true, "check": true, "lookup": true, "categories": true, "browse": true, "view": true, "count": true, "stat": true, "stats": true,

@@ -8,10 +8,10 @@ import (
 	"sync"
 	"testing"
 
-	"assistant/internal/llm"
-	"assistant/internal/settings"
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/llm"
+	"atlas/internal/settings"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 )
 
 // deferredHarness wires a harness with the agent toolset (tool_search included) and one fake MCP

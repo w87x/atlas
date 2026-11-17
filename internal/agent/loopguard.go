@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"assistant/internal/llm"
+	"atlas/internal/llm"
 )
 
 // loopGuard implements loop detection on top of the hard iteration budget. The warn/abort thresholds come

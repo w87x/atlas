@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Model check: small probes of the abilities the assistant leans on, run against one configured model, so the choice of main and auxiliary
+// Model check: small probes of the abilities atlas leans on, run against one configured model, so the choice of main and auxiliary
 // models rests on evidence instead of guesswork. A model that answers chat fine can still write tool calls as plain text (the
 // agent then ends a run with a made-up report), break JSON mode (memory and planning calls fail) or ignore "reply NO_REPLY".
 
@@ -159,7 +159,7 @@ func (r *Router) CheckModel(ctx context.Context, ref string) CheckReport {
 	case ok["tools"]:
 		rep.Role, rep.Verdict = "main", "Makes tool calls, but its JSON mode is unreliable — memory and planning actions should use another model."
 	default:
-		rep.Role, rep.Verdict = "none", "Neither tool calls nor JSON work reliably — not recommended for the assistant."
+		rep.Role, rep.Verdict = "none", "Neither tool calls nor JSON work reliably — not recommended for atlas."
 	}
 	if rep.Model == "" {
 		rep.Model = ref

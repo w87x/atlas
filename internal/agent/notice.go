@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // ReportingSink is a NoticeSink that can say what happened to a notice (used when an agent asks for a topic).
@@ -36,7 +36,7 @@ func (e *Engine) alertDelivery(ctx context.Context, err error) {
 	}
 	alertSeen[key] = time.Now()
 	alertMu.Unlock()
-	e.Emit("notice", Notice{Agent: "assistant", Level: "warning", Text: "A notice could not be delivered: " + key})
+	e.Emit("notice", Notice{Agent: "Atlas", Level: "warning", Text: "A notice could not be delivered: " + key})
 }
 
 // NoticeSink delivers notices and asks to an external channel (Telegram, macOS…).

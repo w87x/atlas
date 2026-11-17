@@ -267,7 +267,7 @@ func TestFetchFeedHeadersAndNotModified(t *testing.T) {
 	if out.Title != "Header Test" {
 		t.Errorf("title = %q", out.Title)
 	}
-	if gotUA != "Mozilla/5.0 (assistant feed reader)" || !strings.Contains(gotAccept, "application/atom+xml") {
+	if gotUA != "Mozilla/5.0 (atlas feed reader)" || !strings.Contains(gotAccept, "application/atom+xml") {
 		t.Errorf("user-agent = %q, accept = %q, want the house feed-reader headers", gotUA, gotAccept)
 	}
 	out, err = s.fetchFeed(ctx, srv.URL, `"v1"`, "", true)

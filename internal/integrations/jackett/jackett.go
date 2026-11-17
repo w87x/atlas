@@ -18,9 +18,9 @@ import (
 	"sync"
 	"time"
 
-	"assistant/internal/linkstore"
-	"assistant/internal/netguard"
-	"assistant/internal/settings"
+	"atlas/internal/linkstore"
+	"atlas/internal/netguard"
+	"atlas/internal/settings"
 )
 
 // errNotConfigured is what every tool returns until a URL and API key are set.

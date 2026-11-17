@@ -20,27 +20,27 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"assistant/internal/db"
-	"assistant/internal/llm"
-	"assistant/internal/settings"
-	"assistant/internal/textmatch"
+	"atlas/internal/db"
+	"atlas/internal/llm"
+	"atlas/internal/settings"
+	"atlas/internal/textmatch"
 )
 
-// DB creates a fresh database on the test server (ASSISTANT_TEST_DSN, default the
+// DB creates a fresh database on the test server (ATLAS_TEST_DSN, default the
 // local scratch instance), migrates it, and drops it on cleanup.
 func DB(t testing.TB) *db.DB {
 	t.Helper()
-	base := os.Getenv("ASSISTANT_TEST_DSN")
+	base := os.Getenv("ATLAS_TEST_DSN")
 	if base == "" {
 		base = "postgres://postgres@127.0.0.1:5433/postgres?sslmode=disable"
 	}
 	var rb [4]byte
 	_, _ = rand.Read(rb[:])
-	name := "prism_test_" + hex.EncodeToString(rb[:])
+	name := "atlas_test_" + hex.EncodeToString(rb[:])
 	ctx := context.Background()
 	admin, err := pgx.Connect(ctx, base)
 	if err != nil {
-		if os.Getenv("ASSISTANT_TEST_DSN") != "" {
+		if os.Getenv("ATLAS_TEST_DSN") != "" {
 			t.Fatalf("configured test postgres unavailable: %v", err)
 		}
 		t.Skipf("test postgres unavailable: %v", err)

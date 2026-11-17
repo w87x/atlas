@@ -1,7 +1,7 @@
 package web
 
 import (
-	"assistant/internal/llm"
+	"atlas/internal/llm"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/settings"
-	"assistant/internal/tools"
+	"atlas/internal/settings"
+	"atlas/internal/tools"
 )
 
 // Service bundles the web tools' dependencies.
@@ -41,7 +41,7 @@ func (s *Service) cfg(ctx context.Context) settings.Web {
 
 // RegisterTools installs web_search, web_fetch and web_extract.
 func (s *Service) RegisterTools(reg *tools.Registry) {
-	// the browser-search plugins (Bing, Google, Bing images) read results pages through the assistant's own browser
+	// the browser-search plugins (Bing, Google, Bing images) read results pages through atlas's own browser
 	if s.Fetcher != nil {
 		BrowserHTML = func(ctx context.Context, rawURL, waitSelector string) (string, error) {
 			p, err := s.Fetcher.Fetch(ctx, rawURL, "browser", waitSelector, 1200*time.Millisecond)

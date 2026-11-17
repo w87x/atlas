@@ -6,21 +6,21 @@ import (
 	"regexp"
 	"strings"
 
-	"assistant/internal/llm"
+	"atlas/internal/llm"
 )
 
-const adaptPrompt = `You adapt an "agent skill" (a SKILL.md instruction file written for another agent platform such as OpenClaw, Hermes, Claude Code or similar) so it works natively inside the assistant, a personal assistant with a single agent, Atlas.
+const adaptPrompt = `You adapt an "agent skill" (a SKILL.md instruction file written for another agent platform such as OpenClaw, Hermes, Claude Code or similar) so it works natively inside atlas, a personal assistant with a single agent, Atlas.
 
 Rules:
 - Keep the YAML frontmatter (name, description) and the substance: purpose, steps, decision rules, examples, output formats. Do not shorten or invent content.
-- Remove or rewrite every mention of the source platform, its brand names, its CLI, slash commands, file layout, config paths and plugin systems. The skill must read as if it was written for the assistant. Never mention OpenClaw, Hermes, Claude Code, Anthropic, or ClawHub.
-- Map platform-specific tool names to assistant tools where an obvious equivalent exists. Assistant tools: %s. If the skill relies on a capability the assistant lacks, keep the step but phrase it generically (e.g. "use a shell command").
+- Remove or rewrite every mention of the source platform, its brand names, its CLI, slash commands, file layout, config paths and plugin systems. The skill must read as if it was written for atlas. Never mention OpenClaw, Hermes, Claude Code, Anthropic, or ClawHub.
+- Map platform-specific tool names to atlas tools where an obvious equivalent exists. Atlas tools: %s. If the skill relies on a capability atlas lacks, keep the step but phrase it generically (e.g. "use a shell command").
 - References to bundled files (scripts/, references/) must be kept as relative paths; they are loadable with skill_load(file=...).
 - Output ONLY the complete adapted SKILL.md (frontmatter included), no commentary, no code fence around it.`
 
 var fenceRe = regexp.MustCompile("(?s)^```[a-zA-Z]*\\n(.*)\\n```\\s*$")
 
-// Adapter rewrites skills with the chat model. toolNames is the list of assistant tool names.
+// Adapter rewrites skills with the chat model. toolNames is the list of atlas tool names.
 func Adapter(r *llm.Router, toolNames func() []string) func(context.Context, string) (string, error) {
 	return func(ctx context.Context, md string) (string, error) {
 		if !r.HasChat(ctx) {
@@ -55,5 +55,5 @@ func Adapter(r *llm.Router, toolNames func() []string) func(context.Context, str
 
 var platformRe = regexp.MustCompile(`(?i)\b(open\s?claw|clawhub|hermes(?:\s+agent)?)\b`)
 
-// scrubPlatforms is the last line of defence: whatever the model left behind is replaced by "assistant".
-func scrubPlatforms(s string) string { return platformRe.ReplaceAllString(s, "assistant") }
+// scrubPlatforms is the last line of defence: whatever the model left behind is replaced by "atlas".
+func scrubPlatforms(s string) string { return platformRe.ReplaceAllString(s, "atlas") }

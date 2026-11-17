@@ -1,11 +1,14 @@
 // Package kb is the knowledge base: pages the model distils from the user's memory banks on request
-// ("a controlled query"), organised in folders. Memory stays the single source of truth — a page records
-// the facts it was built from, and the moment one of them is retired, corrected or lapses the page is
-// flagged stale and never served as current again until it is rebuilt from what is true now.
+// ("a controlled query"), organised in folders. Smart folders carry a query too and the expand pass
+// proposes the pages that belong inside them from what memory actually holds. Memory stays the single
+// source of truth — a page records the facts it was built from, and the moment one of them is retired,
+// corrected or lapses the page is flagged stale and never served as current again until it is rebuilt
+// from what is true now.
 package kb
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -16,15 +19,21 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/llm"
-	"assistant/internal/memory"
-	"assistant/internal/settings"
+	"atlas/internal/llm"
+	"atlas/internal/memory"
+	"atlas/internal/settings"
 )
 
+// Folder is a group of pages; a smart one carries a query the expand pass turns into proposed pages.
 type Folder struct {
-	ID       int64  `json:"id"`
-	ParentID *int64 `json:"parent_id"`
-	Name     string `json:"name"`
+	ID            int64      `json:"id"`
+	ParentID      *int64     `json:"parent_id"`
+	Name          string     `json:"name"`
+	Query         string     `json:"query"`
+	Smart         bool       `json:"smart"`
+	MaxPages      int        `json:"max_pages"`
+	RefreshEveryH int        `json:"refresh_every_h"` // 0 = expanded only when asked from the UI
+	ExpandedAt    *time.Time `json:"expanded_at,omitempty"`
 }
 
 type Page struct {
@@ -52,11 +61,12 @@ type Config struct {
 	Enabled     bool   `json:"enabled"`
 	RegenEveryH int    `json:"regen_every_h"` // minimum age before an automatic rebuild
 	MinChanges  int    `json:"min_changes"`   // relevant facts added/retired since the last build
+	SmartExpand bool   `json:"smart_expand"`  // smart folders may create new pages
 	Model       string `json:"model"`         // model or list that writes pages; empty = the fast (auxiliary) role
 }
 
 func DefaultConfig() Config {
-	return Config{Enabled: true, RegenEveryH: 24, MinChanges: 3}
+	return Config{Enabled: true, RegenEveryH: 24, MinChanges: 3, SmartExpand: true}
 }
 
 type Service struct {
@@ -133,17 +143,25 @@ func scanPage(r pgx.Row) (Page, error) {
 	return p, err
 }
 
+const folderCols = `id,parent_id,name,query,smart,max_pages,refresh_every_h,expanded_at`
+
+func scanFolder(r pgx.Row) (Folder, error) {
+	var f Folder
+	err := r.Scan(&f.ID, &f.ParentID, &f.Name, &f.Query, &f.Smart, &f.MaxPages, &f.RefreshEveryH, &f.ExpandedAt)
+	return f, err
+}
+
 // Tree returns every folder and page (without bodies). folder, when set, narrows the pages to that one
 // folder (the left-hand list loads everything at once; the filter serves a focused look).
 func (s *Service) Tree(ctx context.Context, folder *int64) (map[string]any, error) {
-	rows, err := s.DB.Query(ctx, `SELECT id,parent_id,name FROM kb_folders ORDER BY lower(name)`)
+	rows, err := s.DB.Query(ctx, `SELECT `+folderCols+` FROM kb_folders ORDER BY lower(name)`)
 	if err != nil {
 		return nil, err
 	}
 	folders := []Folder{}
 	for rows.Next() {
-		var f Folder
-		if err := rows.Scan(&f.ID, &f.ParentID, &f.Name); err != nil {
+		f, err := scanFolder(rows)
+		if err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -316,13 +334,22 @@ func (s *Service) SaveFolder(ctx context.Context, f Folder) (int64, error) {
 	if f.ParentID != nil && f.ID != 0 && *f.ParentID == f.ID {
 		return 0, errors.New("a folder cannot contain itself")
 	}
+	if f.ParentID != nil && *f.ParentID == 0 {
+		f.ParentID = nil
+	}
+	if f.Smart && f.MaxPages < 1 {
+		f.MaxPages = 6
+	}
+	f.Query = strings.TrimSpace(f.Query)
 	var id int64
 	var err error
 	if f.ID == 0 {
-		err = s.DB.QueryRow(ctx, `INSERT INTO kb_folders(parent_id,name) VALUES($1,$2) RETURNING id`, f.ParentID, f.Name).Scan(&id)
+		err = s.DB.QueryRow(ctx, `INSERT INTO kb_folders(parent_id,name,query,smart,max_pages,refresh_every_h) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
+			f.ParentID, f.Name, f.Query, f.Smart, f.MaxPages, f.RefreshEveryH).Scan(&id)
 	} else {
 		id = f.ID
-		_, err = s.DB.Exec(ctx, `UPDATE kb_folders SET parent_id=$2,name=$3 WHERE id=$1`, f.ID, f.ParentID, f.Name)
+		_, err = s.DB.Exec(ctx, `UPDATE kb_folders SET parent_id=$2,name=$3,query=$4,smart=$5,max_pages=$6,refresh_every_h=$7 WHERE id=$1`,
+			f.ID, f.ParentID, f.Name, f.Query, f.Smart, f.MaxPages, f.RefreshEveryH)
 	}
 	if err == nil {
 		s.emit("kb.update", nil)
@@ -379,6 +406,14 @@ func factLines(fs []memory.Fact) string {
 		fmt.Fprintf(&sb, "#%d (%s, %s) %s%s\n", f.ID, f.Bank, f.CreatedAt.Format("2006-01-02"), f.Text, memory.FactFlags(f))
 	}
 	return sb.String()
+}
+
+// orNone keeps an empty fact list from reading as an omission in a prompt.
+func orNone(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "(nothing)\n"
+	}
+	return s
 }
 
 // Generate (re)builds a page from memory. It returns once the page is stored.
@@ -464,6 +499,114 @@ func (s *Service) Generate(ctx context.Context, id int64) error {
 	}
 	s.emit("kb.update", map[string]any{"page": id, "status": "ready"})
 	return nil
+}
+
+// ── smart folders ────────────────────────────────────────────────────────────
+
+// Expand lets a smart folder propose the pages that belong inside it and creates the missing ones.
+// The proposal is one model call; the created pages land empty and are built like any other page
+// (the UI generates them right away, the due pass does on its own tick). genMu is not held here:
+// Generate claims it per page, which is enough even when several folders expand at once.
+func (s *Service) Expand(ctx context.Context, folderID int64) ([]Page, error) {
+	f, err := scanFolder(s.DB.QueryRow(ctx, `SELECT `+folderCols+` FROM kb_folders WHERE id=$1`, folderID))
+	if err != nil {
+		return nil, err
+	}
+	q := strings.TrimSpace(f.Query)
+	if q == "" {
+		return nil, errors.New("this folder has no query to expand")
+	}
+	if !s.LLM.HasChat(ctx) {
+		return nil, errors.New("no chat model configured")
+	}
+	facts, err := s.Memory.Find(ctx, memory.FindReq{Query: q, Banks: s.bankSpecs(ctx), K: 30})
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.DB.Query(ctx, `SELECT title FROM kb_pages WHERE folder_id=$1`, folderID)
+	if err != nil {
+		return nil, err
+	}
+	var have []string
+	for rows.Next() {
+		var t string
+		_ = rows.Scan(&t)
+		have = append(have, t)
+	}
+	rows.Close()
+	maxPages := f.MaxPages
+	if maxPages < 1 {
+		maxPages = 6
+	}
+	cctx, cancel := context.WithTimeout(ctx, jobTimeout)
+	out, err := s.LLM.Complete(cctx, s.model(ctx), fmt.Sprintf(`You organise a personal knowledge-base folder. The folder "%s" is described as: %s
+Propose up to %d distinct pages that belong in it, based on what memory actually knows. Each page has a short "title" and a "query" (a precise request for what the page should cover). Do not repeat existing pages: %s
+Answer JSON only: {"pages":[{"title":"","query":""}]}`, f.Name, q, maxPages, strings.Join(have, "; ")), "Relevant memory facts:\n"+orNone(factLines(facts)), true)
+	cancel()
+	if err != nil {
+		return nil, err
+	}
+	var parsed struct {
+		Pages []struct{ Title, Query string } `json:"pages"`
+	}
+	if err := json.Unmarshal([]byte(llm.ExtractJSON(out)), &parsed); err != nil {
+		return nil, fmt.Errorf("unusable proposal: %w", err)
+	}
+	exists := map[string]bool{}
+	for _, h := range have {
+		exists[strings.ToLower(h)] = true
+	}
+	var created []Page
+	for _, pg := range parsed.Pages {
+		t := strings.TrimSpace(pg.Title)
+		if t == "" || strings.TrimSpace(pg.Query) == "" || exists[strings.ToLower(t)] || len(created)+len(have) >= maxPages {
+			continue
+		}
+		exists[strings.ToLower(t)] = true
+		id, err := s.SavePage(ctx, Page{FolderID: &folderID, Title: t, Query: pg.Query, Auto: true})
+		if err != nil {
+			continue
+		}
+		pp, _ := s.GetPage(ctx, id)
+		created = append(created, pp)
+	}
+	_, _ = s.DB.Exec(ctx, `UPDATE kb_folders SET expanded_at=now() WHERE id=$1`, folderID)
+	s.emit("kb.update", nil)
+	return created, nil
+}
+
+// ExpandDue re-expands the smart folders whose own refresh cadence lapsed: one pass of the
+// scheduler (like RefreshDue, which the app runs right after it), at most two folders per tick
+// so a fleet of local-model folders cannot jam a pass. Created pages land empty and are left
+// for the RefreshDue pass to build. It returns how many folders were expanded.
+func (s *Service) ExpandDue(ctx context.Context) int {
+	if cfg := s.cfg(ctx); !cfg.Enabled || !cfg.SmartExpand || !s.LLM.HasChat(ctx) {
+		return 0
+	}
+	rows, err := s.DB.Query(ctx, `SELECT id FROM kb_folders WHERE smart AND query<>'' AND refresh_every_h>0
+		AND (expanded_at IS NULL OR expanded_at < now() - refresh_every_h * interval '1 hour')`)
+	if err != nil {
+		return 0
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		_ = rows.Scan(&id)
+		ids = append(ids, id)
+	}
+	rows.Close()
+	n := 0
+	for _, id := range ids {
+		if n >= 2 { // spread the work across scheduler ticks
+			return n
+		}
+		if _, err := s.Expand(ctx, id); err != nil {
+			s.logf("warn", "smart folder %d: %v", id, err)
+			continue
+		}
+		n++
+	}
+	return n
 }
 
 // ── automatic regeneration ──────────────────────────────────────────────────

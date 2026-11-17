@@ -1,4 +1,4 @@
-// Command assistant runs the assistant personal backend and serves the web UI.
+// Command atlas runs the atlas personal backend and serves the web UI.
 package main
 
 import (
@@ -16,11 +16,11 @@ import (
 	"syscall"
 	"time"
 
-	"assistant/internal/app"
-	"assistant/internal/config"
-	"assistant/internal/hub"
-	"assistant/internal/server"
-	"assistant/web"
+	"atlas/internal/app"
+	"atlas/internal/config"
+	"atlas/internal/hub"
+	"atlas/internal/server"
+	"atlas/web"
 )
 
 func main() {
@@ -39,7 +39,7 @@ func main() {
 	h.AllowedOrigins = cfg.AllowedOrigins
 	host, port, _ := net.SplitHostPort(cfg.Listen)
 	h.AllowedHosts = append([]string{net.JoinHostPort(host, port)}, cfg.AllowedHosts...)
-	// assistant can run commands on this machine: refuse to expose it beyond loopback without a token.
+	// atlas can run commands on this machine: refuse to expose it beyond loopback without a token.
 	if config.Exposed(host) {
 		if cfg.NoAuth {
 			log.Printf("listening beyond loopback WITHOUT an access token (no_auth): make sure only trusted devices (e.g. your VPN) can reach %s", cfg.Listen)
@@ -64,7 +64,7 @@ func main() {
 	srv := &http.Server{Addr: cfg.Listen, Handler: server.New(a, h, ui).Handler(), ReadHeaderTimeout: 10 * time.Second}
 
 	go func() {
-		log.Printf("assistant %s listening on http://%s (data: %s)", app.Version, cfg.Listen, cfg.DataDir)
+		log.Printf("atlas %s listening on http://%s (data: %s)", app.Version, cfg.Listen, cfg.DataDir)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("http: %v", err)
 		}

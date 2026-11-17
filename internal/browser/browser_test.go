@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/settings"
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/settings"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 )
 
 const jsPage = `<!doctype html><html><body><div id="root"></div><script>

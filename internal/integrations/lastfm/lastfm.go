@@ -1,4 +1,4 @@
-// Package lastfm is the music-recall corner of the assistant: tracks similar
+// Package lastfm is the music-recall corner of atlas: tracks similar
 // to ones the user names, an artist's top tracks and albums, and an album's
 // tracklist — through Last.fm's public API on a fixed host. The free API key
 // lives in settings and rides along on every request; everything here is a
@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/netguard"
-	"assistant/internal/settings"
+	"atlas/internal/netguard"
+	"atlas/internal/settings"
 )
 
 const (

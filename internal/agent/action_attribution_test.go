@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"assistant/internal/llm"
-	"assistant/internal/testutil"
+	"atlas/internal/llm"
+	"atlas/internal/testutil"
 )
 
 func TestNamedActionReachesRouterAndRetainsModelSelection(t *testing.T) {

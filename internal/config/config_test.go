@@ -7,8 +7,8 @@ import (
 )
 
 func TestEnvOverridesAreNotPersisted(t *testing.T) {
-	t.Setenv("ASSISTANT_HOME", t.TempDir())
-	t.Setenv("ASSISTANT_LISTEN", "127.0.0.1:9999")
+	t.Setenv("ATLAS_HOME", t.TempDir())
+	t.Setenv("ATLAS_LISTEN", "127.0.0.1:9999")
 	c, err := Load()
 	if err != nil || c.Listen != "127.0.0.1:9999" {
 		t.Fatalf("override not applied: %v %v", c, err)
@@ -31,7 +31,7 @@ func TestExposedAndNoAuthPersist(t *testing.T) {
 			t.Fatalf("Exposed(%q) = %v, want %v", host, !want, want)
 		}
 	}
-	t.Setenv("ASSISTANT_HOME", t.TempDir())
+	t.Setenv("ATLAS_HOME", t.TempDir())
 	c, _ := Load()
 	c.NoAuth = true
 	if err := c.Save(); err != nil {

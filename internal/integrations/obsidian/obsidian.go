@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"assistant/internal/settings"
-	"assistant/internal/textmatch"
-	"assistant/internal/tools"
+	"atlas/internal/settings"
+	"atlas/internal/textmatch"
+	"atlas/internal/tools"
 )
 
 // Detect looks for vaults (directories containing .obsidian) in the usual places,

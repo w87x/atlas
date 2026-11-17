@@ -1,4 +1,4 @@
-// Package elevenlabs connects assistant to ElevenLabs: speech (text-to-speech), sound effects and image
+// Package elevenlabs connects atlas to ElevenLabs: speech (text-to-speech), sound effects and image
 // generation as agent tools, with a credit guard so a chatty agent cannot burn a small plan.
 //
 // The generated media is stored as artifacts; tools return a marker ([audio:ID] / [image:ID]) that the chat
@@ -18,9 +18,9 @@ import (
 	"sync"
 	"time"
 
-	"assistant/internal/netguard"
-	"assistant/internal/settings"
-	"assistant/internal/textutil"
+	"atlas/internal/netguard"
+	"atlas/internal/settings"
+	"atlas/internal/textutil"
 )
 
 const defaultBase = "https://api.elevenlabs.io"
@@ -296,7 +296,7 @@ func (s *Service) guard(ctx context.Context, cost int64) (*Subscription, error) 
 		return sub, fmt.Errorf("not enough ElevenLabs credits: this needs about %d, %d left on the %s plan this cycle", cost, sub.Remaining(), sub.Tier)
 	}
 	if cap := int64(s.cfg(ctx).MonthlyCap); cap > 0 && sub.Used+cost > cap {
-		return sub, fmt.Errorf("assistant's ElevenLabs monthly cap (%d credits) would be passed: %d used, this needs about %d (raise the cap in Settings → Integrations)", cap, sub.Used, cost)
+		return sub, fmt.Errorf("atlas's ElevenLabs monthly cap (%d credits) would be passed: %d used, this needs about %d (raise the cap in Settings → Integrations)", cap, sub.Used, cost)
 	}
 	return sub, nil
 }

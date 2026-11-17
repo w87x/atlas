@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"assistant/internal/codexapp"
+	"atlas/internal/codexapp"
 )
 
 // KindCodex is a provider that runs models on the user's ChatGPT subscription through the Codex CLI's app-server (see codexapp). It has
@@ -23,13 +23,13 @@ const KindCodex = "codex"
 // CodexBaseURL marks a provider as the Codex one in lists and in discovery.
 const CodexBaseURL = "codex://app-server"
 
-// The model sees none of Codex's own machinery: its system prompt is replaced by the assistant's, and it is told it has no tools of its own.
+// The model sees none of Codex's own machinery: its system prompt is replaced by atlas's, and it is told it has no tools of its own.
 const codexHistory = " Earlier tool calls and their results appear in the conversation as text ([called tool …] and TOOL RESULT); they really happened, so never repeat a call whose result is already there."
 
 const codexNoTools = "\n\n[Runtime] You are the language model of an application. You have no tools of your own here — do not run commands, read or write files, or browse; work only from this conversation."
 
 // toolContract is how tool calls travel: the app-server has no slot for the application's tool definitions, so a turn that may call tools
-// answers in a fixed JSON shape and the assistant turns that back into tool calls. (arguments is a JSON object written as a string because a strict
+// answers in a fixed JSON shape and atlas turns that back into tool calls. (arguments is a JSON object written as a string because a strict
 // output schema cannot describe every tool's parameters.)
 const toolContract = `
 
@@ -211,8 +211,8 @@ func (c *Client) codexChat(ctx context.Context, ep Endpoint, r Request, onDelta 
 		return nil, codexError(err)
 	}
 
-	// Codex reports its own count, which includes built-in instructions and tool definitions that the assistant neither sent nor controls; the
-	// context accounting (compaction) must see what the assistant actually put in the prompt, so that is what is reported.
+	// Codex reports its own count, which includes built-in instructions and tool definitions that atlas neither sent nor controls; the
+	// context accounting (compaction) must see what atlas actually put in the prompt, so that is what is reported.
 	out := &Response{Model: ep.Model, Usage: Usage{Prompt: EstimateTokens(instr) + EstimateTokens(rq.Input) + len(files)*ImageTokens, Completion: res.Out}, FinishReason: "stop"}
 	if withTools {
 		out.Usage.Prompt += EstimateTools(r.Tools)
@@ -267,7 +267,7 @@ func codexModels(ctx context.Context) ([]Discovered, error) {
 	}
 	out := make([]Discovered, 0, len(ms))
 	for _, m := range ms {
-		// the real window is ~258k tokens; 200k leaves room for what Codex adds around the assistant's prompt
+		// the real window is ~258k tokens; 200k leaves room for what Codex adds around atlas's prompt
 		out = append(out, Discovered{ID: m.ID, Kind: "chat", Tools: true, Vision: m.Images, Loaded: true, Context: 200000, MaxContext: 200000})
 	}
 	return out, nil

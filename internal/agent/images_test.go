@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // A markdown image in an answer becomes a saved picture only when its address came from web content this run

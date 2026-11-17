@@ -17,7 +17,7 @@
   </Panel>
 {:else}
   <Panel title="Setup required">
-    <p>Assistant needs a PostgreSQL database before anything else works — connect it in the setup dialog.</p>
+    <p>Atlas needs a PostgreSQL database before anything else works — connect it in the setup dialog.</p>
   </Panel>
 {/if}
 

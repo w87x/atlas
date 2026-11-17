@@ -1,4 +1,4 @@
-// Command assistant-integrations moves encrypted integration configuration between assistant and Facet.
+// Command atlas-integrations moves encrypted integration configuration between atlas and Facet.
 package main
 
 import (
@@ -8,13 +8,13 @@ import (
 	"log"
 	"os"
 
-	"assistant/internal/integrationarchive"
+	"atlas/internal/integrationarchive"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
 	if len(os.Args) != 3 || (os.Args[1] != "export" && os.Args[1] != "import") {
-		log.Fatal("usage: assistant-integrations export|import ARCHIVE (set INTEGRATION_DATABASE_URL and INTEGRATION_ARCHIVE_PASSPHRASE)")
+		log.Fatal("usage: atlas-integrations export|import ARCHIVE (set INTEGRATION_DATABASE_URL and INTEGRATION_ARCHIVE_PASSPHRASE)")
 	}
 	dsn := os.Getenv("INTEGRATION_DATABASE_URL")
 	pass := os.Getenv("INTEGRATION_ARCHIVE_PASSPHRASE")

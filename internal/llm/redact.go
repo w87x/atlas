@@ -1,6 +1,6 @@
 package llm
 
-import "assistant/internal/redact"
+import "atlas/internal/redact"
 
 // cloudKind: providers whose servers are not the user's own. A prompt carries the whole working context — memory, tool results, files read — and
 // a key, token or password that happens to be in it must not travel to a third party (nor be stored in its logs).

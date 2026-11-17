@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // Ephemeral artifacts are how one agent hands a result to another ("see artifact #N"): they expire on their

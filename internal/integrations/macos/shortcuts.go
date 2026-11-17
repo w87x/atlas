@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // ── running the user's shortcuts ────────────────────────────────────────────
@@ -72,7 +72,7 @@ func resolveShortcut(want string, names []string) (string, error) {
 // runShortcut runs a shortcut and returns its text output. Nothing is interpolated into a shell: name and
 // input travel as arguments and files.
 func runShortcut(ctx context.Context, name, input string, timeout time.Duration) (string, error) {
-	work, err := os.MkdirTemp("", "assistant-shortcut-")
+	work, err := os.MkdirTemp("", "atlas-shortcut-")
 	if err != nil {
 		return "", err
 	}
@@ -321,7 +321,7 @@ func registerShortcuts(reg *tools.Registry, dataDir string) {
 		},
 		&tools.Tool{
 			Name: "shortcuts_create", Category: "macos", Risk: tools.RiskExec,
-			Description: "EXPERIMENTAL. Create a new Apple Shortcut from a few simple steps, sign it and open it in the Shortcuts app; the user finishes by clicking “Add Shortcut”. Use this only when the automation must live in Shortcuts itself (Siri, the share sheet, the iPhone). For anything time- or event-driven prefer the assistant's own schedules, which need no clicks. Steps run in order; actions: notify(title,text), alert(title,text), text(text), show(text), speak(text), open_url(url), wait(seconds), shell(script).",
+			Description: "EXPERIMENTAL. Create a new Apple Shortcut from a few simple steps, sign it and open it in the Shortcuts app; the user finishes by clicking “Add Shortcut”. Use this only when the automation must live in Shortcuts itself (Siri, the share sheet, the iPhone). For anything time- or event-driven prefer atlas's own schedules, which need no clicks. Steps run in order; actions: notify(title,text), alert(title,text), text(text), show(text), speak(text), open_url(url), wait(seconds), shell(script).",
 			Params: tools.Obj("name,steps", tools.Str("name", "the shortcut's name"),
 				tools.ObjList("steps", "actions in order", "do",
 					tools.Enum("do", "action", "notify", "alert", "text", "show", "speak", "open_url", "wait", "shell"),

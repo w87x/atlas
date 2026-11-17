@@ -5,13 +5,14 @@ import (
 	"errors"
 	"strings"
 
-	"assistant/internal/kb"
+	"atlas/internal/kb"
 )
 
 // registerKB exposes the knowledge base behind the Knowledge page: pages distilled from the user's memory
-// banks, kept current by the regeneration pass (kb.Service.RefreshDue) the app schedules. The Service is a
-// thin, stateless handle over the tables, built per call from the live app pointers (registerScheduler's
-// pattern: a cached one would hold a dead pool across a re-connect).
+// banks, kept current by the regeneration pass (kb.Service.RefreshDue) the app schedules, and folders —
+// smart ones carrying a query the expand pass turns into pages proposed and created from memory. The
+// Service is a thin, stateless handle over the tables, built per call from the live app pointers
+// (registerScheduler's pattern: a cached one would hold a dead pool across a re-connect).
 func (s *Server) registerKB() {
 	a := s.App
 	k := func() *kb.Service {
@@ -86,6 +87,46 @@ func (s *Server) registerKB() {
 		go func() {
 			if err := svc.Generate(context.Background(), r.ID); err != nil {
 				a.Emit("toast", map[string]any{"level": "err", "text": "Knowledge page failed: " + err.Error()})
+			}
+		}()
+		return true, nil
+	})
+	rpc(s, "kb.folder_save", func(ctx context.Context, f kb.Folder) (int64, error) {
+		return k().SaveFolder(ctx, f)
+	})
+	rpc(s, "kb.folder_delete", func(ctx context.Context, r struct {
+		ID int64 `json:"id"`
+	}) (bool, error) {
+		if r.ID == 0 {
+			return false, errors.New("folder id is required")
+		}
+		if err := k().DeleteFolder(ctx, r.ID); err != nil {
+			return false, err
+		}
+		return true, nil
+	})
+	// let a smart folder propose its pages; with generate the new pages are built right after, in the
+	// background like kb.refresh (the proposal and the builds each take minutes on local models)
+	rpc(s, "kb.folder_expand", func(ctx context.Context, r struct {
+		ID       int64 `json:"id"`
+		Generate bool  `json:"generate"`
+	}) (bool, error) {
+		if r.ID == 0 {
+			return false, errors.New("folder id is required")
+		}
+		go func() {
+			svc := k()
+			created, err := svc.Expand(context.Background(), r.ID)
+			if err != nil {
+				a.Emit("toast", map[string]any{"level": "err", "text": "Smart folder: " + err.Error()})
+				return
+			}
+			if r.Generate {
+				for _, p := range created {
+					if err := svc.Generate(context.Background(), p.ID); err != nil {
+						a.Emit("toast", map[string]any{"level": "err", "text": "Smart folder: " + err.Error()})
+					}
+				}
 			}
 		}()
 		return true, nil

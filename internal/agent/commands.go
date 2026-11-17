@@ -6,11 +6,11 @@ import (
 	"sort"
 	"strings"
 
-	"assistant/internal/llm"
-	"assistant/internal/memory"
-	"assistant/internal/settings"
-	"assistant/internal/tasks"
-	"assistant/internal/textutil"
+	"atlas/internal/llm"
+	"atlas/internal/memory"
+	"atlas/internal/settings"
+	"atlas/internal/tasks"
+	"atlas/internal/textutil"
 )
 
 // Command describes a slash command available in chat (web and Telegram).

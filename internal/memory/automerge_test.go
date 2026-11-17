@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/testutil"
+	"atlas/internal/testutil"
 )
 
 func TestAutoMergeBanksGroupsSameTopicAndLeavesOthersAlone(t *testing.T) {

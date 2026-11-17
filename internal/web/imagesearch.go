@@ -11,8 +11,8 @@ import (
 	"regexp"
 	"strings"
 
-	"assistant/internal/settings"
-	"assistant/internal/textutil"
+	"atlas/internal/settings"
+	"atlas/internal/textutil"
 )
 
 // ImageResult is one picture found by an image search: where the image file is, what it is called, and the page it sits on.

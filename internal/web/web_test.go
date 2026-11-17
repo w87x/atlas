@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/settings"
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/settings"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 )
 
 const page = `<!doctype html><html><head><title>Shop &amp; News</title><style>.x{}</style><script>alert(1)</script></head>

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/settings"
-	"assistant/internal/tools"
+	"atlas/internal/settings"
+	"atlas/internal/tools"
 )
 
 type calEvent struct {
@@ -39,7 +39,7 @@ type reminder struct {
 }
 
 // parseT parses an RFC3339 timestamp and renders it in loc (the user's configured timezone, not
-// necessarily this process's OS-level time.Local — assistant's server and the user reading its output are
+// necessarily this process's OS-level time.Local — atlas's server and the user reading its output are
 // not guaranteed to be in the same zone, e.g. a Linux server for a user elsewhere).
 func parseT(s string, loc *time.Location) (time.Time, bool) {
 	t, err := time.Parse(time.RFC3339, s)
@@ -118,7 +118,7 @@ func describeReminder(r reminder, withID bool, loc *time.Location) string {
 // registerCalendar installs the Calendar and Reminders tools on top of the EventKit helper.
 func registerCalendar(reg *tools.Registry, st *settings.Store, h *Helper) {
 	// loc is the user's configured timezone (Settings → General), not this process's own OS timezone —
-	// assistant's server and the user reading dates it prints are not guaranteed to share one. Falls back to
+	// atlas's server and the user reading dates it prints are not guaranteed to share one. Falls back to
 	// time.Local when unset/invalid, or when st is nil (tests that don't exercise formatting).
 	loc := func(ctx context.Context) *time.Location {
 		if st == nil {

@@ -11,10 +11,10 @@ import (
 	"sync"
 	"testing"
 
-	"assistant/internal/netguard"
-	"assistant/internal/settings"
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/netguard"
+	"atlas/internal/settings"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 )
 
 // ── fixture ──────────────────────────────────────────────────────────────────

@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	"assistant/internal/memory"
-	"assistant/internal/tasks"
-	"assistant/internal/textutil"
+	"atlas/internal/memory"
+	"atlas/internal/tasks"
+	"atlas/internal/textutil"
 )
 
 // Today is the everyday hub: what needs attention, what's in progress, what just got produced, what's

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"assistant/internal/settings"
-	"assistant/internal/textutil"
+	"atlas/internal/settings"
+	"atlas/internal/textutil"
 )
 
 // stallLoop tells the user when a running task has shown no sign of life for a while (a hung model server, a tool

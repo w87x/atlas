@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/app"
-	"assistant/internal/hub"
+	"atlas/internal/app"
+	"atlas/internal/hub"
 )
 
 type Server struct {
@@ -39,7 +39,7 @@ func New(a *app.App, h *hub.Hub, ui fs.FS) *Server {
 		c.Send("status", a.Status(context.Background()))
 		// A connection from this same machine (the user's own browser) is the normal case and would be
 		// noisy to announce every reload/reconnect; a connection from anywhere else is worth surfacing —
-		// "who's on my assistant" is exactly the point of listening beyond loopback with a token. Routine, so
+		// "who's on my atlas" is exactly the point of listening beyond loopback with a token. Routine, so
 		// it's not persisted — every reconnect from the user's own phone would otherwise bloat the bell;
 		// a live tab shows it as a toast and keeps the last one for a hover detail (see StatusBar.svelte).
 		if c.Remote {
@@ -99,7 +99,7 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 	// a missing asset or file must be a 404: answering with index.html makes the browser reject it with a baffling
 	// "not a valid JavaScript/CSS MIME type" (what a binary built without the UI, or with a stale one, shows)
 	if _, err := s.UI.Open("index.html"); err != nil {
-		http.Error(w, "The web UI is not built into this binary. Run `make ui` and then `make build`, and restart the assistant.", http.StatusServiceUnavailable)
+		http.Error(w, "The web UI is not built into this binary. Run `make ui` and then `make build`, and restart atlas.", http.StatusServiceUnavailable)
 		return
 	}
 	if strings.HasPrefix(p, "assets/") || path.Ext(p) != "" {
@@ -112,17 +112,17 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 }
 
 // oauthCallback is where an MCP server's authorization page sends the browser back. It is not behind the access
-// token (the browser arrives from another site); the one-time, unguessable `state` from the assistant's own sign-in
+// token (the browser arrives from another site); the one-time, unguessable `state` from atlas's own sign-in
 // is what authorizes it.
 func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 	page := func(status int, title, msg string) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
 		w.WriteHeader(status)
-		fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Assistant</title><body style="font:15px ui-monospace,Menlo,monospace;background:#030806;color:#3ee8a6;padding:12vh 10vw"><h2>%s</h2><p style="color:#2bb887;line-height:1.6">%s</p>`, html.EscapeString(title), html.EscapeString(msg))
+		fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Atlas</title><body style="font:15px ui-monospace,Menlo,monospace;background:#030806;color:#3ee8a6;padding:12vh 10vw"><h2>%s</h2><p style="color:#2bb887;line-height:1.6">%s</p>`, html.EscapeString(title), html.EscapeString(msg))
 	}
 	if !s.App.Ready() || s.App.Ext.MCP == nil {
-		page(http.StatusServiceUnavailable, "The assistant is not ready", "Finish the setup first.")
+		page(http.StatusServiceUnavailable, "Atlas is not ready", "Finish the setup first.")
 		return
 	}
 	q := r.URL.Query()
@@ -136,7 +136,7 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.App.Emit("mcp.update", nil)
-	page(http.StatusOK, "Signed in", "The assistant is now connected to "+name+". You can close this tab and go back to it.")
+	page(http.StatusOK, "Signed in", "Atlas is now connected to "+name+". You can close this tab and go back to it.")
 }
 
 func (s *Server) serveArtifact(w http.ResponseWriter, r *http.Request) {

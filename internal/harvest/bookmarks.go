@@ -13,9 +13,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/llm"
-	"assistant/internal/settings"
-	"assistant/internal/tools/builtin"
+	"atlas/internal/llm"
+	"atlas/internal/settings"
+	"atlas/internal/tools/builtin"
 )
 
 const (
@@ -40,7 +40,7 @@ Keep only pages worth returning to as a reference: documentation, tools and serv
 For each page you keep give a clean "title", a one-sentence "description" of what it is useful for, and 2-5 lowercase "keywords" someone would search with.
 Answer JSON only: {"keep":[{"n":1,"title":"...","description":"...","keywords":["..."]}]}`
 
-const agentTask = `Bookmark these pages the assistant visited earlier. Each was judged worth keeping as a reference, but a plain fetch could not read it (bot protection) or it lacked a title:
+const agentTask = `Bookmark these pages atlas visited earlier. Each was judged worth keeping as a reference, but a plain fetch could not read it (bot protection) or it lacked a title:
 %s
 For each URL: web_fetch it (render=auto tries a real browser and FlareSolverr when the site blocks plain requests; if it still fails, retry with render=browser or web_extract). Read what the page is, then call bookmark_add with the url, a clean title, a one-sentence description of what it is useful for, and 3-5 lowercase keywords. Skip a page that turns out to be a login wall, an error or an unrelated one-off, and say nothing about pages you could not open. Reply NO_REPLY when done.`
 

@@ -24,10 +24,10 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 
-	"assistant/internal/netguard"
-	"assistant/internal/settings"
-	"assistant/internal/tools"
-	"assistant/internal/web"
+	"atlas/internal/netguard"
+	"atlas/internal/settings"
+	"atlas/internal/tools"
+	"atlas/internal/web"
 )
 
 // SaveFunc stores a binary artifact and returns its id and path.
@@ -109,7 +109,7 @@ func (m *Manager) State() (state, detail string) {
 
 func (m *Manager) profileDir() string { return filepath.Join(m.DataDir, "browser-profile") }
 
-// Reap stops a Chrome left behind on the assistant's profile by an earlier instance (see Reap). Safe to call at any time:
+// Reap stops a Chrome left behind on atlas's profile by an earlier instance (see Reap). Safe to call at any time:
 // it does nothing while this manager's own browser is running.
 func (m *Manager) Reap() int {
 	m.mu.Lock()
@@ -161,7 +161,7 @@ func (m *Manager) launch(cfg settings.Browser) error {
 		opts = append(opts,
 			chromedp.ExecPath(bin),
 			chromedp.UserDataDir(profile),
-			chromedp.Flag(ownerFlag, strconv.Itoa(os.Getpid())), // lets a later assistant recognise (and reap) this Chrome if we die
+			chromedp.Flag(ownerFlag, strconv.Itoa(os.Getpid())), // lets a later atlas recognise (and reap) this Chrome if we die
 			chromedp.Flag("headless", cfg.Headless),
 			chromedp.Flag("disable-gpu", cfg.Headless),
 			chromedp.Flag("mute-audio", true),
@@ -510,10 +510,10 @@ func (m *Manager) listTabs() []TabInfo {
 
 const snapshotJS = `(() => {
   const vis = e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
-  document.querySelectorAll('[data-prism-ref]').forEach(e => e.removeAttribute('data-prism-ref'));
+  document.querySelectorAll('[data-atlas-ref]').forEach(e => e.removeAttribute('data-atlas-ref'));
   const els = [...document.querySelectorAll('a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=tab],[onclick]')].filter(vis).slice(0, 120);
   const items = els.map((e, i) => {
-    e.setAttribute('data-prism-ref', i + 1);
+    e.setAttribute('data-atlas-ref', i + 1);
     const t = (e.innerText || e.value || e.getAttribute('aria-label') || e.placeholder || e.title || '').trim().replace(/\s+/g, ' ').slice(0, 80);
     return { ref: i + 1, tag: e.tagName.toLowerCase(), type: e.type || '', text: t, href: e.href || '', name: e.name || '', ph: e.placeholder || '' };
   });
@@ -573,7 +573,7 @@ func (m *Manager) snapshot(tab context.Context, textLimit int) (string, error) {
 func sel(ref int, selector string) (string, error) {
 	switch {
 	case ref > 0:
-		return fmt.Sprintf(`[data-prism-ref="%d"]`, ref), nil
+		return fmt.Sprintf(`[data-atlas-ref="%d"]`, ref), nil
 	case selector != "":
 		return selector, nil
 	}

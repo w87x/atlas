@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"testing"
 
-	"assistant/internal/agent"
-	"assistant/internal/memory"
-	"assistant/internal/tasks"
-	"assistant/internal/testutil"
+	"atlas/internal/agent"
+	"atlas/internal/memory"
+	"atlas/internal/tasks"
+	"atlas/internal/testutil"
 )
 
 // Bug: every section of Today was a nil Go slice when nothing had happened yet (no tasks, no scheduler

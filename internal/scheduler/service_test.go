@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/settings"
-	"assistant/internal/tasks"
-	"assistant/internal/testutil"
+	"atlas/internal/settings"
+	"atlas/internal/tasks"
+	"atlas/internal/testutil"
 )
 
 type rec struct {

@@ -11,7 +11,7 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 )
 
 // Completer is the slice of the LLM router that selector tuning needs.
@@ -55,7 +55,7 @@ const (
 	  const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
 	  while(w.nextNode()){
 	    const n=w.currentNode; if(clean(n.textContent)!==clean(needle))continue;
-	    let e=n.parentElement; if(!e||e.closest('textarea,[data-prism-in],script,style'))continue;
+	    let e=n.parentElement; if(!e||e.closest('textarea,[data-atlas-in],script,style'))continue;
 	    const chain=[]; for(let i=0;i<6&&e&&e!==document.body;i++,e=e.parentElement){
 	      const a={};for(const k of e.getAttributeNames()){if(k==='class'||k==='style')continue; if(k.startsWith('data-')||k==='role'||k==='id'||k.startsWith('aria-'))a[k]=e.getAttribute(k).slice(0,50)}
 	      chain.push({tag:e.tagName.toLowerCase(),cls:[...e.classList].filter(c=>!(/\d{3,}/.test(c))).slice(0,6).join(' '),attrs:a,text:(e.innerText||'').trim().slice(0,50)});

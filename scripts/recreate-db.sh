@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Recreate assistant's database from the current schema while KEEPING how assistant is wired up: API keys, providers,
+# Recreate atlas's database from the current schema while KEEPING how atlas is wired up: API keys, providers,
 # models, mail accounts, MCP servers, skill hubs, tool settings, plugins, settings, document sources and Telegram
-# topics. Everything assistant produced (agents, tasks, chats, memory, trackers, knowledge pages, …) is dropped.
+# topics. Everything atlas produced (agents, tasks, chats, memory, trackers, knowledge pages, …) is dropped.
 #
 # Why not onboarding's "start over"? That empties tables but keeps the OLD schema; after the schema changed (new
 # columns / tables in the base migrations) the new build needs a fresh database.
@@ -12,17 +12,17 @@
 #                                          ones (use it when the SCHEMA did not change — it is what onboarding's "start over" does)
 #   scripts/recreate-db.sh --resume DIR    only (re)load the kept tables from an earlier run's backup folder into the
 #                                          already recreated database — if the restore step failed, fix the cause and run this
-#   options: --home DIR (ASSISTANT_HOME, default ~/.assistant)   --bin PATH (new assistant binary, default ./bin/assistant)   --yes
+#   options: --home DIR (ATLAS_HOME, default ~/.atlas)   --bin PATH (new atlas binary, default ./bin/atlas)   --yes
 #
-# Steps: refuse if assistant is running → full backup (pg_dump -Fc) + data-only dump of the kept tables → drop and
+# Steps: refuse if atlas is running → full backup (pg_dump -Fc) + data-only dump of the kept tables → drop and
 # create the database → start the new binary once (migrates + seeds Atlas and the maintenance agents) → stop it →
 # load the kept tables → forget the onboarding "done" flag so onboarding offers to recreate your specialists.
 # Needs psql and pg_dump on PATH. Passwords are never printed.
 set -euo pipefail
 
 APPLY=0; YES=0; RESUME=""; INPLACE=0
-HOME_DIR="${ASSISTANT_HOME:-$HOME/.assistant}"
-BIN="./bin/assistant"
+HOME_DIR="${ATLAS_HOME:-$HOME/.atlas}"
+BIN="./bin/atlas"
 while [ $# -gt 0 ]; do
   case "$1" in
     --apply) APPLY=1 ;;
@@ -63,7 +63,7 @@ q() { psql "$DSN" -Atqc "$1"; }
 PORT="${LISTEN##*:}"
 
 if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
-  echo "Something is listening on port $PORT — stop assistant first." >&2; exit 1
+  echo "Something is listening on port $PORT — stop atlas first." >&2; exit 1
 fi
 
 restore() { # $1 = backup folder holding keep.sql and count.<table> files
@@ -126,7 +126,7 @@ if [ -n "$RESUME" ]; then
   exit 0
 fi
 
-[ -x "$BIN" ] || { echo "the new assistant binary is not at $BIN (make build, or pass --bin)" >&2; exit 1; }
+[ -x "$BIN" ] || { echo "the new atlas binary is not at $BIN (make build, or pass --bin)" >&2; exit 1; }
 if [ "$YES" -ne 1 ]; then
   printf 'Type the database name (%s) to drop and recreate it: ' "$DBNAME"
   read -r ans; [ "$ans" = "$DBNAME" ] || { echo "not confirmed" >&2; exit 1; }
@@ -146,13 +146,13 @@ if [ "$INPLACE" -eq 1 ]; then
   psql "$DSN" -v ON_ERROR_STOP=1 -qc "TRUNCATE $WIPE RESTART IDENTITY CASCADE"
   psql "$DSN" -qc "UPDATE doc_sources SET indexed_at=NULL" 2>/dev/null || true   # sources stay; their chunks are gone
   echo "Starting the build once to seed the built-in agents and schedules …"
-  LOG="$OUT/first-start.log"; ASSISTANT_HOME="$HOME_DIR" "$BIN" >"$LOG" 2>&1 & PID=$!
+  LOG="$OUT/first-start.log"; ATLAS_HOME="$HOME_DIR" "$BIN" >"$LOG" 2>&1 & PID=$!
   for _ in $(seq 1 90); do grep -q "listening on" "$LOG" 2>/dev/null && break; kill -0 "$PID" 2>/dev/null || break; sleep 1; done
   grep -q "listening on" "$LOG" || { kill "$PID" 2>/dev/null; echo "the build did not start — see $LOG. Backup: $OUT/full.dump" >&2; exit 1; }
   kill "$PID"; wait "$PID" 2>/dev/null || true
   psql "$DSN" -qc "DELETE FROM settings WHERE key='onboarding'"
   echo "Done. Kept tables untouched; everything else was emptied and the built-in agents were re-created."
-  echo "Backup: $OUT/full.dump. Start assistant and finish onboarding to recreate your specialists."
+  echo "Backup: $OUT/full.dump. Start atlas and finish onboarding to recreate your specialists."
   exit 0
 fi
 
@@ -171,7 +171,7 @@ psql "$ADMIN_DSN" -qc "DROP DATABASE \"$DBNAME\" WITH (FORCE)" -c "CREATE DATABA
 
 echo "Starting the new build once to create the schema and seed the built-in agents …"
 LOG="$OUT/first-start.log"
-ASSISTANT_HOME="$HOME_DIR" "$BIN" >"$LOG" 2>&1 &
+ATLAS_HOME="$HOME_DIR" "$BIN" >"$LOG" 2>&1 &
 PID=$!
 for _ in $(seq 1 90); do
   grep -q "listening on" "$LOG" 2>/dev/null && break
@@ -187,4 +187,4 @@ echo "Done. Kept tables, before → after:"
 for t in "${PRESENT[@]}"; do printf '  %-18s %s → %s\n' "$t" "$(cat "$OUT/count.$t")" "$(q "select count(*) from $t")"; done
 echo "Backup: $OUT (full.dump is the whole old database)."
 echo "Artifact files under the data dir still exist but are no longer listed — delete them if you do not want them."
-echo "Start assistant and finish onboarding to recreate your specialists."
+echo "Start atlas and finish onboarding to recreate your specialists."

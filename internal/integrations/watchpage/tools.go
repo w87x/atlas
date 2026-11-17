@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // watchPageArgs and watchRefArgs are the tools' inputs.

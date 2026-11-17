@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/app"
-	"assistant/internal/codexapp"
-	"assistant/internal/llm"
-	"assistant/internal/settings"
+	"atlas/internal/app"
+	"atlas/internal/codexapp"
+	"atlas/internal/llm"
+	"atlas/internal/settings"
 )
 
 func (s *Server) registerLLM() {

@@ -5,7 +5,7 @@ import (
 	"context"
 	"testing"
 
-	"assistant/internal/testutil"
+	"atlas/internal/testutil"
 )
 
 func TestEncryptionAuthenticatesAndRandomizes(t *testing.T) {

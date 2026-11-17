@@ -149,7 +149,7 @@ func Connect(ctx context.Context, cfg Config) (*Client, error) {
 	res, err := c.call(ictx, "initialize", map[string]any{
 		"protocolVersion": "2025-03-26",
 		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": "assistant", "version": "0.1"},
+		"clientInfo":      map[string]any{"name": "atlas", "version": "0.1"},
 	})
 	if err != nil {
 		c.Close()

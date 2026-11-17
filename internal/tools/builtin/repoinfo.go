@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // RepoSummary is what can be learned about a codebase from its files alone: what it is written in, how it is built,

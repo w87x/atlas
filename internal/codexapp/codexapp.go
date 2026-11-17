@@ -1,6 +1,6 @@
 // Package codexapp drives the Codex CLI's app-server, the interface Codex itself uses to power rich clients (its IDE extensions and
-// desktop app). The assistant uses it to run models on the user's ChatGPT subscription: Codex keeps the login and refreshes the token,
-// the assistant never sees or stores a credential. The protocol is JSON-RPC over the child's stdin/stdout, one JSON message per line.
+// desktop app). atlas uses it to run models on the user's ChatGPT subscription: Codex keeps the login and refreshes the token,
+// atlas never sees or stores a credential. The protocol is JSON-RPC over the child's stdin/stdout, one JSON message per line.
 //
 // One long-lived `codex app-server` process serves every request; each request is its own short, ephemeral thread with a single turn.
 package codexapp
@@ -22,11 +22,11 @@ import (
 	"time"
 )
 
-// FindBinary locates the Codex CLI: an explicit path or name, else ASSISTANT_CODEX_BIN, else the PATH and the usual install folders.
+// FindBinary locates the Codex CLI: an explicit path or name, else ATLAS_CODEX_BIN, else the PATH and the usual install folders.
 func FindBinary(custom string) (string, error) {
 	bin := custom
 	if bin == "" {
-		bin = os.Getenv("ASSISTANT_CODEX_BIN")
+		bin = os.Getenv("ATLAS_CODEX_BIN")
 	}
 	if bin == "" {
 		bin = "codex"
@@ -97,7 +97,7 @@ type proc struct {
 	logins map[string]*LoginResult
 }
 
-// LoginResult is how a sign-in that the assistant started ended.
+// LoginResult is how a sign-in that atlas started ended.
 type LoginResult struct {
 	Done    bool   `json:"done"`
 	Success bool   `json:"success"`
@@ -204,7 +204,7 @@ func (m *Manager) ensure(ctx context.Context) (*proc, error) {
 	}
 	ictx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if _, err := p.call(ictx, "initialize", map[string]any{"clientInfo": map[string]any{"name": "assistant", "title": "ASSISTANT", "version": ver}, "capabilities": map[string]any{"experimentalApi": true}}); err != nil {
+	if _, err := p.call(ictx, "initialize", map[string]any{"clientInfo": map[string]any{"name": "atlas", "title": "ATLAS", "version": ver}, "capabilities": map[string]any{"experimentalApi": true}}); err != nil {
 		p.kill()
 		return nil, fmt.Errorf("codex app-server did not start: %w", err)
 	}
@@ -213,7 +213,7 @@ func (m *Manager) ensure(ctx context.Context) (*proc, error) {
 	return p, nil
 }
 
-// Close stops the app-server (it also exits by itself when the assistant does, because its stdin closes).
+// Close stops the app-server (it also exits by itself when atlas does, because its stdin closes).
 func (m *Manager) Close() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -517,7 +517,7 @@ func firstNonEmpty(a ...string) string {
 	return ""
 }
 
-// slimConfig switches off everything of Codex's own that the assistant does not use. The assistant wants the model, not the agent around it: with
+// slimConfig switches off everything of Codex's own that atlas does not use. atlas wants the model, not the agent around it: with
 // Codex's defaults a one-word question carried ~12.4k input tokens (its skills list, plugin and app catalogues, multi-agent and browser
 // tools, shell, web search, patch and plan tools); with these overrides ~4.2k (measured on the real service). They are ordinary config
 // keys, the same ones `codex -c key=value` takes.
@@ -656,7 +656,7 @@ func (m *Manager) Complete(ctx context.Context, rq Request) (*Result, error) {
 	for {
 		select {
 		case <-grace:
-			// the model wants tools run: the turn is stopped here (the assistant runs them and asks again with the results)
+			// the model wants tools run: the turn is stopped here (atlas runs them and asks again with the results)
 			ic, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			_, _ = p.call(ic, "turn/interrupt", map[string]any{"threadId": tid, "turnId": turnID})
 			cancel()
@@ -768,7 +768,7 @@ type Login struct {
 }
 
 // LoginStart begins signing in with ChatGPT through Codex itself (the same flow as `codex login`); the credential ends up in Codex's own
-// store, never in the assistant. device=true uses the device-code flow, for when the browser is on another machine than this one.
+// store, never in atlas. device=true uses the device-code flow, for when the browser is on another machine than this one.
 func (m *Manager) LoginStart(ctx context.Context, device bool) (*Login, error) {
 	p, err := m.ensure(ctx)
 	if err != nil {

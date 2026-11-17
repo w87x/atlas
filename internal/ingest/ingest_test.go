@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/memory"
-	"assistant/internal/testutil"
+	"atlas/internal/memory"
+	"atlas/internal/testutil"
 )
 
 const tgJSON = `{"name":"Work chat","type":"private_supergroup","messages":[

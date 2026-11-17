@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/textmatch"
+	"atlas/internal/textmatch"
 )
 
 type Summary struct {

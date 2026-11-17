@@ -1,7 +1,7 @@
 package agent
 
 import (
-	"assistant/internal/textutil"
+	"atlas/internal/textutil"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/llm"
+	"atlas/internal/llm"
 )
 
 // Msg is a session message with provenance metadata.

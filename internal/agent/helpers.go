@@ -1,7 +1,7 @@
 package agent
 
 import (
-	"assistant/internal/llm"
+	"atlas/internal/llm"
 )
 
 // orNone renders an empty value as "(none)" instead of showing nothing.

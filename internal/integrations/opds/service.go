@@ -1,6 +1,6 @@
 // Package opds reads an OPDS 1.x e-book catalog — a LAN Calibre, Calibre-Web,
 // COPS or any other Atom-based catalog — through the read flow a personal
-// assistant needs: search, the root shelves, browsing by feed and one book's
+// atlas needs: search, the root shelves, browsing by feed and one book's
 // detail. The catalog URL, optional HTTP basic auth and the transport knobs
 // come from settings. Everything here is a read-only client: acquisitions
 // surface as URLs and are never downloaded.
@@ -23,8 +23,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"assistant/internal/netguard"
-	"assistant/internal/settings"
+	"atlas/internal/netguard"
+	"atlas/internal/settings"
 )
 
 const (

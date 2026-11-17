@@ -1,11 +1,11 @@
-// Package memory implements the assistant's banked long-term memory: user, profile,
+// Package memory implements atlas's banked long-term memory: user, profile,
 // project and domain banks of ranked facts, plus a raw bank that is distilled
 // into facts. Facts are never edited in place when the world changes; a newer
 // fact supersedes the old one (kept, with validity interval) so history stays.
 package memory
 
 import (
-	"assistant/internal/redact"
+	"atlas/internal/redact"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,10 +19,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/db"
-	"assistant/internal/llm"
-	"assistant/internal/settings"
-	"assistant/internal/textmatch"
+	"atlas/internal/db"
+	"atlas/internal/llm"
+	"atlas/internal/settings"
+	"atlas/internal/textmatch"
 )
 
 const (

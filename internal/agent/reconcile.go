@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/memory"
-	"assistant/internal/tasks"
-	"assistant/internal/textutil"
-	"assistant/internal/tools"
+	"atlas/internal/memory"
+	"atlas/internal/tasks"
+	"atlas/internal/textutil"
+	"atlas/internal/tools"
 )
 
 // After a restart a task that was running is requeued and resumes its old session. The model that resumes it only

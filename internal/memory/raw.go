@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/llm"
+	"atlas/internal/llm"
 )
 
 type RawMsg struct {

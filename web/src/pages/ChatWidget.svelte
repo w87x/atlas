@@ -8,7 +8,7 @@
 
 <Panel title="Queue">
   <div class="kv" title="tasks waiting for a free worker"><span>queued</span><b class="hi">{st?.queue ?? 0}</b></div>
-  <div class="kv" title="tasks an assistant run is working on right now"><span>running</span><b class="hi">{st?.running ?? 0}</b></div>
+  <div class="kv" title="tasks an agent run is working on right now"><span>running</span><b class="hi">{st?.running ?? 0}</b></div>
   <div class="kv" title="tasks paused until you answer a question"><span>waiting for input</span><b class={st?.waiting ? 'attn' : 'hi'}>{st?.waiting ?? 0}</b></div>
   <div class="kv"><span>raw messages to digest</span><b class="hi">{st?.raw_pending ?? 0}</b></div>
   <button class="lnk" onclick={() => go('tasks')}>open task queue ›</button>

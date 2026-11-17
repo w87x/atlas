@@ -1,4 +1,4 @@
-// Package rss gives the assistant persistent RSS/Atom subscriptions: tracked
+// Package rss gives atlas persistent RSS/Atom subscriptions: tracked
 // feeds and their items live in the app's database with per-item read state,
 // so "what's new?" starts from the moment a feed was added — its existing
 // backlog is inserted as already-read — and reports each item exactly once.
@@ -18,7 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 )
 
 // Limits for one whats_new report.

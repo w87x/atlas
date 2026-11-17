@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/llm"
-	"assistant/internal/settings"
-	"assistant/internal/testutil"
+	"atlas/internal/llm"
+	"atlas/internal/settings"
+	"atlas/internal/testutil"
 )
 
 // The Codex provider as the app uses it: saved like any provider (no URL, no key), its models imported, set as the chat role, called

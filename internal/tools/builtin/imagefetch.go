@@ -12,13 +12,13 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/netguard"
-	"assistant/internal/settings"
-	"assistant/internal/tools"
+	"atlas/internal/netguard"
+	"atlas/internal/settings"
+	"atlas/internal/tools"
 )
 
-// Pictures from the web reach the user only as artifacts saved on the assistant's side, never as a remote <img> the browser
-// would load by itself: a poisoned page could otherwise make the assistant write an image address that carries the
+// Pictures from the web reach the user only as artifacts saved on atlas's side, never as a remote <img> the browser
+// would load by itself: a poisoned page could otherwise make atlas write an image address that carries the
 // conversation's secrets in its query string, and every remote image also tells its host who is reading.
 const (
 	maxFetchedImage  = 8 << 20
@@ -57,7 +57,7 @@ func FetchImage(ctx context.Context, d Deps, rawURL, by string) (*Artifact, stri
 	if err != nil {
 		return nil, "", err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; assistant image fetch)")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; atlas image fetch)")
 	req.Header.Set("Accept", "image/png,image/jpeg,image/gif,image/webp,image/*;q=0.8")
 	resp, err := netguard.Client(allow, 30*time.Second).Do(req)
 	if err != nil {

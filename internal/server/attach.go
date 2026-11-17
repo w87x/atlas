@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/agent"
+	"atlas/internal/agent"
 )
 
 // Attachments to a chat message: files uploaded from the browser (saved in the agents' workspace) and

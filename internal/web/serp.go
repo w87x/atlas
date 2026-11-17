@@ -13,8 +13,8 @@ import (
 
 	"golang.org/x/net/html"
 
-	"assistant/internal/settings"
-	"assistant/internal/textutil"
+	"atlas/internal/settings"
+	"atlas/internal/textutil"
 )
 
 // Search through the big engines' own result pages, rendered like a person would see them — Bing and Google no longer sell
@@ -23,7 +23,7 @@ import (
 // with a captcha or consent page when asked too much; the error then says so. They are meant as fallbacks behind the API
 // providers (see the search order in Settings).
 
-// BrowserHTML renders a page in the assistant's own browser and returns its HTML. Wired from Service.RegisterTools; nil when there
+// BrowserHTML renders a page in atlas's own browser and returns its HTML. Wired from Service.RegisterTools; nil when there
 // is no browser, in which case Google (which needs one) is unavailable and Bing falls back to a plain request only.
 var BrowserHTML func(ctx context.Context, rawURL, waitSelector string) (string, error)
 
@@ -228,7 +228,7 @@ func searchGoogle(ctx context.Context, c settings.Web, q string, limit int) ([]R
 	}
 	res, err := parseGoogle(body, limit)
 	if err == nil && len(res) == 0 && googleBlocked(body) {
-		return nil, errors.New("Google asked for a captcha — open the assistant's browser once, search something on google.com and solve it")
+		return nil, errors.New("Google asked for a captcha — open atlas's browser once, search something on google.com and solve it")
 	}
 	return res, err
 }

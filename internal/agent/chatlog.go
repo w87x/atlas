@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"assistant/internal/textutil"
+	"atlas/internal/textutil"
 )
 
 // ── chat ───────────────────────────────────────────────────────────────────

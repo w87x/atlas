@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/agent"
-	"assistant/internal/memory"
-	"assistant/internal/settings"
-	"assistant/internal/tasks"
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/agent"
+	"atlas/internal/memory"
+	"atlas/internal/settings"
+	"atlas/internal/tasks"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 )
 
 type fakeTG struct {
@@ -478,7 +478,7 @@ func TestRemoveTopicDeletesForgetsAndExplainsRefusals(t *testing.T) {
 	}
 }
 
-// A topic deleted in Telegram behind assistant's back: the send fails with "thread not found" every morning and the message fell back to the
+// A topic deleted in Telegram behind atlas's back: the send fails with "thread not found" every morning and the message fell back to the
 // DM. It is forgotten, made again and the message sent once more; and a model's "None" is no topic at all.
 func TestDeliverRecoversFromADeletedTopicAndIgnoresNone(t *testing.T) {
 	d := testutil.DB(t)

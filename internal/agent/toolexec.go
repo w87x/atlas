@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"assistant/internal/llm"
-	"assistant/internal/textutil"
-	"assistant/internal/tools"
+	"atlas/internal/llm"
+	"atlas/internal/textutil"
+	"atlas/internal/tools"
 )
 
 // ── tools ───────────────────────────────────────────────────────────────────

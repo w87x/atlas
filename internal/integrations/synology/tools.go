@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // fallbackDestination is used by ds_add when no destination is given and

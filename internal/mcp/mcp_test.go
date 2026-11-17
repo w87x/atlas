@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 )
 
-// TestMain doubles as a tiny stdio MCP server when ASSISTANT_FAKE_MCP is set.
+// TestMain doubles as a tiny stdio MCP server when ATLAS_FAKE_MCP is set.
 func TestMain(m *testing.M) {
-	if os.Getenv("ASSISTANT_FAKE_MCP") == "1" {
+	if os.Getenv("ATLAS_FAKE_MCP") == "1" {
 		fakeServer()
 		return
 	}
@@ -62,7 +62,7 @@ func TestStdioServerRegistersDeferredTools(t *testing.T) {
 	m := NewManager(d.Pool, reg)
 	defer m.Stop()
 	exe, _ := os.Executable()
-	id, err := m.Save(context.Background(), Server{Name: "fake srv", Transport: "stdio", Command: exe, Env: map[string]string{"ASSISTANT_FAKE_MCP": "1"}, Enabled: true})
+	id, err := m.Save(context.Background(), Server{Name: "fake srv", Transport: "stdio", Command: exe, Env: map[string]string{"ATLAS_FAKE_MCP": "1"}, Enabled: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestMCPNameCollisionDoesNotReplaceConnectedTool(t *testing.T) {
 	defer m.Stop()
 	exe, _ := os.Executable()
 	mk := func(name string) int64 {
-		id, err := m.Save(ctx, Server{Name: name, Transport: "stdio", Command: exe, Env: map[string]string{"ASSISTANT_FAKE_MCP": "1"}, Enabled: true})
+		id, err := m.Save(ctx, Server{Name: name, Transport: "stdio", Command: exe, Env: map[string]string{"ATLAS_FAKE_MCP": "1"}, Enabled: true})
 		if err != nil {
 			t.Fatal(err)
 		}

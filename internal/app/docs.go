@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"strings"
 
-	"assistant/internal/textutil"
+	"atlas/internal/textutil"
 )
 
 var (

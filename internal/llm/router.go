@@ -14,7 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/settings"
+	"atlas/internal/settings"
 )
 
 // Router resolves a model reference (model name, list name, or "role:<x>") into a

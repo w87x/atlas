@@ -1,4 +1,4 @@
-// Package textutil holds small helpers for text that comes from outside the assistant.
+// Package textutil holds small helpers for text that comes from outside atlas.
 package textutil
 
 import "strings"

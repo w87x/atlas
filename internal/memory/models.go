@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/llm"
+	"atlas/internal/llm"
 )
 
 // A mental model is a standing question about the user's world ("What does Danil want from his media

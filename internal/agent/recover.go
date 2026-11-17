@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"strings"
 
-	"assistant/internal/llm"
-	"assistant/internal/settings"
-	"assistant/internal/tasks"
-	"assistant/internal/textutil"
+	"atlas/internal/llm"
+	"atlas/internal/settings"
+	"atlas/internal/tasks"
+	"atlas/internal/textutil"
 )
 
 // When a run ends because it used its whole iteration budget (or the loop guard cut it off), simply marking

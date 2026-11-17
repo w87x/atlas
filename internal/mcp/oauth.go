@@ -16,11 +16,11 @@ import (
 	"sync"
 	"time"
 
-	"assistant/internal/netguard"
+	"atlas/internal/netguard"
 )
 
 // OAuth for remote MCP servers (the MCP authorization spec): the server answers 401 and points at its
-// protected-resource metadata; assistant discovers the authorization server, registers itself as a public client
+// protected-resource metadata; atlas discovers the authorization server, registers itself as a public client
 // (RFC 7591), sends the user through the authorization-code flow with PKCE (RFC 7636) and the `resource`
 // parameter (RFC 8707), and keeps the tokens, refreshing them when they expire.
 
@@ -42,7 +42,7 @@ func authRequired(u string, h http.Header) *AuthRequiredError {
 	return e
 }
 
-// OAuthState is what assistant keeps per server (JSON in mcp_servers.oauth).
+// OAuthState is what atlas keeps per server (JSON in mcp_servers.oauth).
 type OAuthState struct {
 	ClientID     string    `json:"client_id,omitempty"`
 	ClientSecret string    `json:"client_secret,omitempty"`
@@ -178,7 +178,7 @@ func (m *Manager) discover(ctx context.Context, mcpURL, metaURL string) (*discov
 			ok = ok || c == "S256"
 		}
 		if !ok {
-			return nil, errors.New("the authorization server does not support PKCE (S256), which assistant requires")
+			return nil, errors.New("the authorization server does not support PKCE (S256), which atlas requires")
 		}
 	}
 	d := &discovered{AuthURL: meta.Auth, TokenURL: meta.Token, RegURL: meta.Reg, Resource: pr.Resource, Scope: strings.Join(firstNonEmptyList(pr.Scopes, meta.Scope), " ")}
@@ -202,7 +202,7 @@ func (m *Manager) register(ctx context.Context, regURL, redirect string) (id, se
 	if regURL == "" {
 		return "", "", errors.New("the server does not support automatic registration: add a client id in the server's headers/config first")
 	}
-	body, _ := json.Marshal(map[string]any{"client_name": "assistant", "redirect_uris": []string{redirect}, "grant_types": []string{"authorization_code", "refresh_token"},
+	body, _ := json.Marshal(map[string]any{"client_name": "atlas", "redirect_uris": []string{redirect}, "grant_types": []string{"authorization_code", "refresh_token"},
 		"response_types": []string{"code"}, "token_endpoint_auth_method": "none"})
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, regURL, strings.NewReader(string(body)))
 	req.Header.Set("Content-Type", "application/json")
@@ -226,7 +226,7 @@ func (m *Manager) register(ctx context.Context, regURL, redirect string) (id, se
 }
 
 // OAuthStart begins a sign-in for a server and returns the URL to open in the browser. redirectBase is the
-// origin the user reaches assistant on (the callback is redirectBase + /oauth/callback).
+// origin the user reaches atlas on (the callback is redirectBase + /oauth/callback).
 func (m *Manager) OAuthStart(ctx context.Context, id int64, redirectBase string) (string, error) {
 	srv, err := m.Get(ctx, id)
 	if err != nil {
@@ -331,7 +331,7 @@ func (r *tokenReply) apply(st *OAuthState) {
 func (m *Manager) OAuthCallback(ctx context.Context, state, code string) (string, error) {
 	p, ok := m.flows.take(state)
 	if !ok {
-		return "", errors.New("this sign-in link has expired or was already used: start the sign-in again from assistant")
+		return "", errors.New("this sign-in link has expired or was already used: start the sign-in again from atlas")
 	}
 	if code == "" {
 		return "", errors.New("the provider returned no authorization code")

@@ -18,7 +18,7 @@
   let step = $state(0);
 
   // ── step 0: database ──
-  let db = $state({ host: '127.0.0.1', port: 5432, user: 'postgres', password: '', database: 'assistant' });
+  let db = $state({ host: '127.0.0.1', port: 5432, user: 'postgres', password: '', database: 'atlas' });
   let dbTest = $state(null);
   let dbBusy = $state('');
   $effect(() => { call('setup.info', {}, { quiet: true }).then((i) => i?.has_dsn && (dbTest = { note: `A saved connection exists (${i.dsn}) but the database is not reachable.` })); });
@@ -110,15 +110,16 @@
   // ── step 3: finish ──
   async function finish() {
     S.onboardingOpen = false;
+    await call('setup.finish', {}, { quiet: true });
     await refreshAll();
-    toast('Welcome to Assistant');
+    toast('Welcome to Atlas');
   }
 </script>
 
 <div class="ov">
-  <div class="dlg" role="dialog" aria-label="Assistant setup">
+  <div class="dlg" role="dialog" aria-label="Atlas setup">
     <header>
-      <Logo size={30} /><span class="wm">Assistant</span><span class="sub">first-run setup</span>
+      <Logo size={30} /><span class="wm">Atlas</span><span class="sub">first-run setup</span>
     </header>
     <div class="steps">
       {#each steps as s, i}
@@ -129,7 +130,7 @@
     <div class="body narrow">
       {#if step === 0}
         <h2>PostgreSQL</h2>
-        <p class="dim">Assistant keeps memory, tasks and settings in PostgreSQL. Point it at a server; the <b class="hi">assistant</b> database is created for you if it does not exist. pgvector is used automatically when the server has it.</p>
+        <p class="dim">Atlas keeps memory, tasks and settings in PostgreSQL. Point it at a server; the <b class="hi">atlas</b> database is created for you if it does not exist. pgvector is used automatically when the server has it.</p>
         <p class="dim">Once connected, Atlas gives you a short interview — four quick questions that teach it your setup, media preferences and limits.</p>
         <div class="grid">
           <Field label="Host"><Input bind:value={db.host} placeholder="127.0.0.1" /></Field>
@@ -192,14 +193,14 @@
 
       {:else}
         <h2>Ready</h2>
-        <p class="dim">Assistant is configured. A few things worth doing next (all under Settings → Integrations):</p>
+        <p class="dim">Atlas is configured. A few things worth doing next (all under Settings → Integrations):</p>
         <ul class="next">
           <li><b class="hi">Telegram</b> — talk to Atlas from your phone; it can drop messages into forum topics.</li>
           <li><b class="hi">Obsidian</b> — connect your vault (iCloud is detected automatically) for note search and writing.</li>
           <li><b class="hi">Web search keys</b> — DuckDuckGo works out of the box; Yandex, AnySearch and Tavily improve results.</li>
           <li><b class="hi">Tools</b> — tools start in SAFE mode (they ask before acting); arm the ones you trust.</li>
         </ul>
-        <div class="row end"><Button variant="ghost" onclick={() => (step = 2)}>← Back</Button><Button variant="primary" onclick={finish}>Enter Assistant</Button></div>
+        <div class="row end"><Button variant="ghost" onclick={() => (step = 2)}>← Back</Button><Button variant="primary" onclick={finish}>Enter Atlas</Button></div>
       {/if}
     </div>
   </div>

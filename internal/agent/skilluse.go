@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"assistant/internal/tasks"
-	"assistant/internal/textutil"
+	"atlas/internal/tasks"
+	"atlas/internal/textutil"
 )
 
 // Saved skills are only worth anything if they get used, and a busy model seldom goes looking: the skill that

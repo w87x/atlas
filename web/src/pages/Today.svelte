@@ -3,6 +3,7 @@
   const rowKey = (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); e.currentTarget.click(); } };
   import { masonry } from '../lib/masonry.js';
   import { S, call, listen, go, ago, until, openRef, toast, kindIcon, loadChats } from '../lib/store.svelte.js';
+  import { ASKS_ON_TODAY } from '../lib/chatAsks.js';
   import Panel from '../lib/ui/Panel.svelte';
   import Button from '../lib/ui/Button.svelte';
   import Icon from '../lib/ui/Icon.svelte';
@@ -11,9 +12,23 @@
   import Segmented from '../lib/ui/Segmented.svelte';
   import TaskReview from '../lib/TaskReview.svelte';
   import TaskAnswer from '../lib/TaskAnswer.svelte';
+  import AskCard from '../lib/AskCard.svelte';
 
   let d = $state(null);
   let busy = $state(false);
+
+  // pending asks rendered here as big answerable cards (openRef routes "ask:N" refs here); the App bar
+  // carries any overflow, so nothing pending is ever unreachable
+  const askCards = $derived(S.asks.slice(0, ASKS_ON_TODAY));
+  const asksMore = $derived(S.asks.length - askCards.length);
+  const asksTotal = $derived(d?.needs_attention.length ? d.needs_attention.length + S.asks.length : S.asks.length);
+  // a ref routed here (the bell, openRef's "ask:" family) names the card to bring into view
+  $effect(() => {
+    const id = S.focusAsk;
+    if (!id) return;
+    S.focusAsk = null;
+    document.getElementById('ask-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
 
   async function load() {
     busy = true;
@@ -56,7 +71,7 @@
 
   function openProject(p) { S.memoryBank = p.bank_id; go('memory'); }
 
-  const empty = $derived(d && !d.needs_attention?.length && !d.working_on?.length && !d.produced?.length && !d.commitments?.length && !d.projects?.length);
+  const empty = $derived(d && !S.asks.length && !d.needs_attention?.length && !d.working_on?.length && !d.produced?.length && !d.commitments?.length && !d.projects?.length);
 
   // live run per task id, so a "working on now" row can show its context-compaction count as it happens
   const runByTask = $derived.by(() => {
@@ -93,12 +108,16 @@
         <span class="when mute sm">{ago(it.at)}</span>
       </li>
     {/snippet}
+    {#snippet attnbelt()}
+      {#each askCards as a (a.id)}<div class="acard" id="ask-{a.id}"><AskCard ask={a} /></div>{/each}
+      {#if asksMore > 0}<div class="bmore mute sm">+{asksMore} more question{asksMore === 1 ? '' : 's'} in the bar above</div>{/if}
+    {/snippet}
     {#snippet working(w)}
       {@const compactions = runByTask[w.task_id]?.compactions}
       <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
       <li class="row click" role="button" tabindex="0" onkeydown={rowKey} onclick={() => { go('tasks'); S.selectedTask = w.task_id; }}>
         <span class="ic ok"><Glyph name={w.agent} size={14} /></span>
-        <div class="txt"><span class="hi">{w.title || 'working…'}</span><span class="sub">the assistant</span></div>
+        <div class="txt"><span class="hi">{w.title || 'working…'}</span><span class="sub">atlas</span></div>
         {#if w.idle_s > 300}<span class="quiet" title="no model call, tool call or output for a while — it may be stuck">quiet {Math.round(w.idle_s / 60)}m</span>{/if}
         {#if compactions}<span class="compact-badge" title="{compactions} context compaction{compactions === 1 ? '' : 's'} — this task's context was getting long and was condensed">⟲ {compactions}</span>{/if}
         <span class="when mute sm">{ago(w.started)}</span>
@@ -143,12 +162,17 @@
     {:else if layout === 'list'}
       <Panel flush>
         <ul class="list">
-          {#if d.needs_attention.length}
-            <li class="shead attn">Needs your attention <span class="mute">{d.needs_attention.length}</span></li>
-            {#each attnGroups as g (g.kind)}
-              {#if attnGroups.length > 1}<li class="ghead">{g.label} <span class="mute">{g.items.length}</span></li>{/if}
-              {#each g.items as it}{@render attn(it)}{/each}
-            {/each}
+          {#if d.needs_attention.length || askCards.length}
+            <li class="shead attn">Needs your attention <span class="mute">{asksTotal}</span></li>
+            {#if askCards.length}
+              <li class="belt">{@render attnbelt()}</li>
+            {/if}
+            {#if d.needs_attention.length}
+              {#each attnGroups as g (g.kind)}
+                {#if attnGroups.length > 1}<li class="ghead">{g.label} <span class="mute">{g.items.length}</span></li>{/if}
+                {#each g.items as it}{@render attn(it)}{/each}
+              {/each}
+            {/if}
           {/if}
           {#if d.working_on.length}
             <li class="shead">Working on now <span class="mute">{d.working_on.length}</span></li>
@@ -170,9 +194,12 @@
       </Panel>
     {:else}
       <div class="masonry" use:masonry style="--mw:320px">
-        <Panel title="Needs your attention{d.needs_attention.length ? ` (${d.needs_attention.length})` : ''}" id="today.needs-your-attention" resizable flush>
-          {#if !d.needs_attention.length}<Empty>all clear</Empty>
-          {:else}<ul class="list">{#each d.needs_attention as it}{@render attn(it)}{/each}</ul>{/if}
+        <Panel title="Needs your attention{asksTotal ? ` (${asksTotal})` : ''}" id="today.needs-your-attention" resizable flush>
+          {#if !d.needs_attention.length && !askCards.length}<Empty>all clear</Empty>
+          {:else}
+            {#if askCards.length}<div class="belt">{@render attnbelt()}</div>{/if}
+            {#if d.needs_attention.length}<ul class="list">{#each d.needs_attention as it}{@render attn(it)}{/each}</ul>{/if}
+          {/if}
         </Panel>
         <Panel title="Working on now{d.working_on.length ? ` (${d.working_on.length})` : ''}" id="today.working-on-now" resizable flush>
           {#if !d.working_on.length}<Empty>nothing running</Empty>
@@ -222,4 +249,8 @@
   .txt .sub { font-size: 11px; color: var(--fg-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .when { flex: none; white-space: nowrap; }
   .compact-badge { flex: none; font-size: 10px; color: var(--fg-mute); border: 1px solid var(--line-2); border-radius: var(--r); padding: 0 4px; }
+  /* pending-ask cards: the same attn box look as the chat's inline ask rows and App's askbar */
+  .belt { list-style: none; display: flex; flex-direction: column; gap: 6px; padding: 7px 10px; border-bottom: 1px solid var(--line-2); }
+  .belt .acard { border: 1px solid var(--attn-dim); background: var(--attn-bg); padding: 8px 10px; }
+  .belt .bmore { padding: 0 2px; }
 </style>

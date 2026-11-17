@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"assistant/internal/textutil"
+	"atlas/internal/textutil"
 )
 
 // Video and audio pages are not files: yt-dlp finds the real streams, merges them and names the result. The

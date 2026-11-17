@@ -20,9 +20,9 @@ import (
 	"sync"
 	"time"
 
-	"assistant/internal/netguard"
-	"assistant/internal/textutil"
-	"assistant/internal/tools"
+	"atlas/internal/netguard"
+	"atlas/internal/textutil"
+	"atlas/internal/tools"
 )
 
 type Download struct {
@@ -40,7 +40,7 @@ type Download struct {
 	playlist   bool       // with media: take a whole playlist/season, not just one video
 }
 
-// Downloader is the assistant's first-class download manager: HTTP(S) natively with
+// Downloader is atlas's first-class download manager: HTTP(S) natively with
 // resume and progress, magnet/torrent/FTP through aria2c when it is installed.
 type Downloader struct {
 	d       Deps
@@ -79,7 +79,7 @@ func (dl *Downloader) Get(ctx context.Context, id int64) (Download, error) {
 // with the old process), so it is marked failed instead of looking alive forever — and an agent told "running" would
 // wait on it or start it again. The file, if it got that far, is left where it is. Returns how many were marked.
 func (dl *Downloader) Reconcile(ctx context.Context) (int, error) {
-	tag, err := dl.d.DB.Exec(ctx, `UPDATE downloads SET status='failed', error='interrupted by an assistant restart — check whether the file is already there before downloading again', finished_at=now() WHERE status IN ('queued','running')`)
+	tag, err := dl.d.DB.Exec(ctx, `UPDATE downloads SET status='failed', error='interrupted by an atlas restart — check whether the file is already there before downloading again', finished_at=now() WHERE status IN ('queued','running')`)
 	return int(tag.RowsAffected()), err
 }
 
@@ -199,7 +199,7 @@ func (dl *Downloader) run(ctx context.Context, x Download, u *url.URL, dir strin
 	}
 	dl.set(x.ID, "running", 0, 0, "", "")
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, x.URL, nil)
-	req.Header.Set("User-Agent", "Mozilla/5.0 (assistant downloader)")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (atlas downloader)")
 	dest := x.Dest
 	var have int64
 	if dest != "" {

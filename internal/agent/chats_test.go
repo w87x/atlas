@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"assistant/internal/testutil"
+	"atlas/internal/testutil"
 )
 
 // Web chats are independent: their own history, their own running turn (two can be busy at once), and a

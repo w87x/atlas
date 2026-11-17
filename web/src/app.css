@@ -1,4 +1,4 @@
-/* Assistant design tokens — dark only. Lime-green text on near-black, blue = standby/accent,
+/* Atlas design tokens — dark only. Lime-green text on near-black, blue = standby/accent,
    orange = attention, yellow = warning, red = error. */
 :root {
   color-scheme: dark;

@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"assistant/internal/llm"
+	"atlas/internal/llm"
 )
 
 // Extractor turns pages into JSON with an LLM (HTML → compact DOM → chunks → JSON → merge).

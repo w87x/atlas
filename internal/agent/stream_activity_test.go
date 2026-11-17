@@ -1,7 +1,7 @@
 package agent
 
 import (
-	"assistant/internal/testutil"
+	"atlas/internal/testutil"
 	"sync/atomic"
 	"testing"
 	"time"

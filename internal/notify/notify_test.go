@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"assistant/internal/testutil"
+	"atlas/internal/testutil"
 )
 
 // An approval that has been answered (anywhere) must stop counting as unread news.

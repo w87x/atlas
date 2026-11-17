@@ -1,10 +1,10 @@
-// Package telegram connects assistant to Telegram: direct messages with the owner,
+// Package telegram connects atlas to Telegram: direct messages with the owner,
 // a forum group whose topics receive agent notices (replies there keep the
 // topic's context), pairing, inline-button confirmations and typing indicators.
 package telegram
 
 import (
-	"assistant/internal/redact"
+	"atlas/internal/redact"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -25,9 +25,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/agent"
-	"assistant/internal/settings"
-	"assistant/internal/tools"
+	"atlas/internal/agent"
+	"atlas/internal/settings"
+	"atlas/internal/tools"
 )
 
 type Bot struct {
@@ -286,7 +286,7 @@ func (b *Bot) NewPairCode(ctx context.Context) (string, error) {
 	return code, b.Settings.Set(ctx, settings.KeyTelegram, c)
 }
 
-// message is a Telegram message as far as assistant reads it.
+// message is a Telegram message as far as atlas reads it.
 type message struct {
 	MessageID int64 `json:"message_id"`
 	ThreadID  int64 `json:"message_thread_id"`
@@ -563,7 +563,7 @@ func (b *Bot) handle(ctx context.Context, token string, u update) {
 			case f[1] == c.PairCode:
 				c.OwnerID, c.PairCode, c.PairExpires = m.From.ID, "", 0
 				_ = b.Settings.Set(ctx, settings.KeyTelegram, c)
-				reply("Paired ✔ — I'm assistant. Talk to me here; I'll also drop notices for you.")
+				reply("Paired ✔ — I'm Atlas. Talk to me here; I'll also drop notices for you.")
 				b.logf("info", "paired with Telegram user %d", m.From.ID)
 				return
 			default:
@@ -580,7 +580,7 @@ func (b *Bot) handle(ctx context.Context, token string, u update) {
 			}
 		}
 		if c.OwnerID == 0 {
-			reply("This assistant instance is not paired yet. Generate a pairing code in the web UI (Settings → Telegram) and send /pair <code>.")
+			reply("This atlas instance is not paired yet. Generate a pairing code in the web UI (Settings → Telegram) and send /pair <code>.")
 			return
 		}
 	}
@@ -743,7 +743,7 @@ func (b *Bot) Deliver(ctx context.Context, n agent.Notice) (string, error) {
 		if err == nil {
 			_, serr := b.send(ctx, c.Token, c.GroupID, thread, text, nil)
 			if serr != nil && strings.Contains(strings.ToLower(serr.Error()), "thread not found") {
-				// the topic was deleted in Telegram behind assistant's back: forget it, make it again, and send once more
+				// the topic was deleted in Telegram behind atlas's back: forget it, make it again, and send once more
 				_, _ = b.DB.Exec(ctx, `DELETE FROM telegram_topics WHERE chat_id=$1 AND thread_id=$2`, c.GroupID, thread)
 				if t2, terr := b.topic(ctx, c, n.Topic, n.Agent, n.Text); terr == nil {
 					thread = t2

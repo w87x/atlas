@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"assistant/internal/tasks"
-	"assistant/internal/testutil"
+	"atlas/internal/tasks"
+	"atlas/internal/testutil"
 )
 
 func mkTask(t *testing.T, st *tasks.Store) int64 {

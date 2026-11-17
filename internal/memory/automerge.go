@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"assistant/internal/llm"
+	"atlas/internal/llm"
 )
 
 // Distillation sometimes names a project/domain bank slightly differently each time it comes up (GLM,

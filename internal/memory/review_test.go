@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 	"context"
 	"testing"
 	"time"

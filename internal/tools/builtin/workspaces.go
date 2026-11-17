@@ -15,10 +15,10 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
-// A code workspace is a git worktree on its own branch, created under the assistant data dir. The agent edits and
+// A code workspace is a git worktree on its own branch, created under the atlas data dir. The agent edits and
 // commits there — never in the user's checkout — and the user reviews the diff, then keeps the branch, applies
 // it to their checkout as staged changes, or throws it away.
 type Workspace struct {
@@ -144,7 +144,7 @@ func (d Deps) OpenWorkspace(ctx context.Context, repo, name, agent string, taskI
 	}
 	s := fmt.Sprintf("%s-%d", slug(name), id)
 	path := filepath.Join(d.DataDir, "work", "worktrees", s)
-	branch := "assistant/" + s
+	branch := "atlas/" + s
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, "", err
 	}
@@ -204,8 +204,8 @@ func commitPending(ctx context.Context, w Workspace) error {
 	if out, _ := runGit(ctx, w.Path, 30*time.Second, "", "status", "--porcelain"); strings.TrimSpace(out) == "" {
 		return nil
 	}
-	msg := fmt.Sprintf("Assistant workspace #%d (%s)", w.ID, w.Agent)
-	if out, err := runGit(ctx, w.Path, time.Minute, "", "-c", "user.name=Assistant", "-c", "user.email=assistant@localhost", "commit", "-m", msg); err != nil {
+	msg := fmt.Sprintf("Atlas workspace #%d (%s)", w.ID, w.Agent)
+	if out, err := runGit(ctx, w.Path, time.Minute, "", "-c", "user.name=Atlas", "-c", "user.email=atlas@localhost", "commit", "-m", msg); err != nil {
 		return fmt.Errorf("%v: %s", err, out)
 	}
 	return nil

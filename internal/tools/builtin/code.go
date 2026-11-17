@@ -16,7 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // ── precise editing ─────────────────────────────────────────────────────────
@@ -163,7 +163,7 @@ func writeAtomic(p string, data []byte) error {
 	if st, err := os.Stat(p); err == nil {
 		mode = st.Mode().Perm()
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(p), ".assistant-edit-*")
+	tmp, err := os.CreateTemp(filepath.Dir(p), ".atlas-edit-*")
 	if err != nil {
 		return err
 	}

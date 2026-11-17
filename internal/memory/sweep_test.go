@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"assistant/internal/testutil"
-	"assistant/internal/tools"
+	"atlas/internal/testutil"
+	"atlas/internal/tools"
 )
 
 // A paraphrase is retired in favour of the better-worded fact, facts that only share a template stay apart, a dry run changes nothing, the

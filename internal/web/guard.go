@@ -11,9 +11,9 @@ import (
 	"time"
 	"unicode"
 
-	"assistant/internal/netguard"
-	"assistant/internal/redact"
-	"assistant/internal/tools"
+	"atlas/internal/netguard"
+	"atlas/internal/redact"
+	"atlas/internal/tools"
 )
 
 // The search guard. A web search sends its words to a third party, and the agents write those words from everything they know about the user:
@@ -327,9 +327,9 @@ func (s *Service) fetchBefore(ctx context.Context, env *tools.Env, raw string) (
 	if until, ok := hostClosed[h]; ok {
 		if time.Now().Before(until) {
 			if named {
-				return h + " has refused many requests in the last minutes — it is blocking the assistant. The task names it, so this try goes ahead, but if it refuses again, stop and report that it is blocked.", nil
+				return h + " has refused many requests in the last minutes — it is blocking atlas. The task names it, so this try goes ahead, but if it refuses again, stop and report that it is blocked.", nil
 			}
-			return "", fmt.Errorf("%s has refused many requests in the last minutes (it is blocking the assistant) and is being left alone until %s. Use another source, or report that it is blocked", h, until.Format("15:04"))
+			return "", fmt.Errorf("%s has refused many requests in the last minutes (it is blocking atlas) and is being left alone until %s. Use another source, or report that it is blocked", h, until.Format("15:04"))
 		}
 		delete(hostClosed, h)
 	}

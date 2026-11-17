@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	"assistant/internal/memory"
-	"assistant/internal/settings"
-	"assistant/internal/tasks"
-	"assistant/internal/textutil"
+	"atlas/internal/memory"
+	"atlas/internal/settings"
+	"atlas/internal/tasks"
+	"atlas/internal/textutil"
 )
 
 // The get-to-know-you interview: one short task for Atlas, run once after the setup wizard
@@ -29,16 +29,16 @@ var interviewHeaders = map[string]string{ // form header → the lead-in of the 
 	"homelab": "The user's homelab: ",
 	"media":   "How the user wants media handled: ",
 	"reach":   "How to reach the user when something needs them: ",
-	"limits":  "The assistant must never, without asking first: ",
+	"limits":  "Atlas must never, without asking first: ",
 }
 
 // interviewInput is the standing instruction the interview task runs on. The question set and
 // wording are fixed — the model conducts, it does not improvise (the scheduler's wording
 // discipline); only the Reach options follow what is actually configured.
 func (a *App) interviewInput(ctx context.Context) string {
-	reach := []string{"In-app bell (Recommended) — notifications wait in Assistant's bell"}
+	reach := []string{"In-app bell (Recommended) — notifications wait in Atlas's bell"}
 	if _, extra := a.reachExtras(ctx); extra != nil {
-		reach = append(extra, "In-app bell — notifications wait in Assistant's bell")
+		reach = append(extra, "In-app bell — notifications wait in Atlas's bell")
 	}
 	var sb strings.Builder
 	sb.WriteString("Your user is taking the get-to-know-you interview: a short, four-question chat so you can work well for them. Keep it warm and brief — no research, no analysis, nothing beyond the interview.\n\n")
@@ -85,7 +85,9 @@ func (a *App) QueueInterview(ctx context.Context) (tasks.Task, error) {
 		Title: interviewTitle, Input: a.interviewInput(ctx)})
 }
 
-// MaybeQueuePostSetupInterview runs where the setup wizard completes (setup.connect): the first
+// MaybeQueuePostSetupInterview runs where the setup wizard is dismissed (setup.finish, the
+// "Enter Atlas" click — not setup.connect, which fires while the fullscreen overlay still
+// hides every ask surface): the first
 // boot of a fresh database gets one interview, once — never a second while one exists anywhere in
 // the task history and Onboarding.Done is set. The Teach button is the later path back in.
 func (a *App) MaybeQueuePostSetupInterview(ctx context.Context) {

@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"assistant/internal/memory"
+	"atlas/internal/memory"
 )
 
 // A task naming one show must not be answered with facts about a different named thing, while facts about its tools, general preferences and

@@ -9,9 +9,9 @@ import (
 	"net/url"
 	"time"
 
-	"assistant/internal/llm"
-	"assistant/internal/netguard"
-	"assistant/internal/web"
+	"atlas/internal/llm"
+	"atlas/internal/netguard"
+	"atlas/internal/web"
 )
 
 // BookmarkSuggestion is what EnrichBookmark offers back for the user to review before saving — never
@@ -69,7 +69,7 @@ func fetchTitleAndText(ctx context.Context, d Deps, rawURL string) (title, text 
 	if err != nil {
 		return "", "", err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (assistant bookmark)")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (atlas bookmark)")
 	resp, err := netguard.Client(d.allowPrivate(ctx), 15*time.Second).Do(req)
 	if err != nil {
 		return "", "", err

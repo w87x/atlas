@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"assistant/internal/tools"
+	"atlas/internal/tools"
 )
 
 // A markdown image in an answer — ![alt](https://…) — is never rendered by the chat as a remote picture (the

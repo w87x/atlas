@@ -108,7 +108,7 @@ func TestLANHostsAndToken(t *testing.T) {
 		t.Fatal("right token must pass")
 	}
 	r := httptest.NewRequest("GET", "/artifacts/1", nil)
-	r.Header.Set("X-Prism-Token", "s3cret")
+	r.Header.Set("X-Atlas-Token", "s3cret")
 	if !h.Authorized(r) {
 		t.Fatal("header token must pass")
 	}
