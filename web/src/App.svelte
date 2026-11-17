@@ -79,7 +79,7 @@
     { id: 'chat', label: 'Chat', icon: 'chat' },
     { id: 'tasks', label: 'Tasks', icon: 'tasks' },
     { id: 'memory', label: 'Memory', icon: 'memory' },
-    { id: 'knowledge', label: 'Knowledge', icon: 'book-open' },
+    { id: 'knowledge', label: 'Knowledge', icon: 'kb' },
     { id: 'tools', label: 'Tools & MCP', icon: 'tools' },
     { id: 'autonomy', label: 'Autonomy', icon: 'auto' },
     { id: 'library', label: 'Library', icon: 'library' },

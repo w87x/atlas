@@ -33,6 +33,7 @@ func New(a *app.App, h *hub.Hub, ui fs.FS) *Server {
 	s.registerTools()
 	s.registerMisc()
 	s.registerKB()
+	s.registerOnboarding()
 	s.registerExtensions()
 	h.OnConnect = func(c *hub.Client) {
 		c.Send("status", a.Status(context.Background()))

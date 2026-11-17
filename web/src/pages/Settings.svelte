@@ -336,6 +336,14 @@
   async function saveLfm() { await saveSetting('lastfm', lfm, 'Last.fm settings saved'); }
   async function saveDw() { await saveSetting('download_watch', dw, 'Download watcher settings saved'); }
   async function savePers() { await saveSetting('personality', pers, 'Personality saved'); }
+  // the get-to-know-you interview, user-triggered — the same one first-run setup queues by itself
+  let teachBusy = $state(false);
+  async function teach() {
+    teachBusy = true;
+    const r = await call('onboarding.interview', {});
+    teachBusy = false;
+    if (r) toast('Interview started — watch for the questions at the top of the page');
+  }
   function addDwRule() { dw.rules = [...dw.rules, { pattern: '', destination: '', enabled: true }]; }
   function delDwRule(i) { dw.rules = dw.rules.filter((_, j) => j !== i); }
   const creditLeft = $derived(els?.ok ? Math.max(0, els.limit - els.used) : 0);
@@ -373,6 +381,9 @@
           <Field label="Name" hint="how the assistant introduces itself to you (its internal name stays Atlas)"><Input bind:value={pers.name} placeholder="Atlas" /></Field>
           <Field label="Voice" hint="how it speaks — freeform; tone, formality, humor (empty = plain and direct)"><Textarea bind:value={pers.voice} rows={3} mono={false} placeholder="e.g. calm and direct, occasional dry humor, no filler" /></Field>
           <div class="row"><Button variant="primary" onclick={savePers}>Save</Button></div>
+          <hr />
+          <div class="sm mute">Teach it about yourself: a short interview — homelab, media flow, how to reach you, hard limits. The answers become memory facts and can be updated any time by running it again.</div>
+          <div class="row"><Button loading={teachBusy} onclick={teach}>Teach the assistant about yourself</Button></div>
         </Panel>
         <Panel title="Theme">
           <ThemePicker />

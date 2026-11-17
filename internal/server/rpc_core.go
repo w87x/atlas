@@ -77,6 +77,8 @@ func (s *Server) registerCore() {
 			return nil, err
 		}
 		a.Emit("status", a.Status(ctx))
+		// the wizard is over: the fresh setup gets its one get-to-know-you interview (idempotent, see onboard.go)
+		a.MaybeQueuePostSetupInterview(ctx)
 		return map[string]any{"created": created, "pgvector": a.DB.Vector}, nil
 	})
 

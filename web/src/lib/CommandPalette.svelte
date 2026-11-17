@@ -49,7 +49,7 @@
   }
 
   const kindLabel = { memory: 'Memory', kb: 'Knowledge', task: 'Task' };
-  const kindIcon = { memory: 'memory', kb: 'book-open', task: 'tasks' };
+  const kindIcon = { memory: 'memory', kb: 'kb', task: 'tasks' };
 
   function pick(r) {
     if (!r) return;

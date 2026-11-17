@@ -130,6 +130,7 @@
       {#if step === 0}
         <h2>PostgreSQL</h2>
         <p class="dim">Assistant keeps memory, tasks and settings in PostgreSQL. Point it at a server; the <b class="hi">assistant</b> database is created for you if it does not exist. pgvector is used automatically when the server has it.</p>
+        <p class="dim">Once connected, Atlas gives you a short interview — four quick questions that teach it your setup, media preferences and limits.</p>
         <div class="grid">
           <Field label="Host"><Input bind:value={db.host} placeholder="127.0.0.1" /></Field>
           <Field label="Port"><NumberInput bind:value={db.port} min={1} max={65535} /></Field>

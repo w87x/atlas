@@ -35,7 +35,7 @@ import (
 
 // Version is overridden at release build time via -ldflags "-X assistant/internal/app.Version=vX.Y.Z"
 // (see .github/workflows/release.yml); a plain `go build` keeps this default.
-var Version = "0.4.0"
+var Version = "0.4.1"
 
 type App struct {
 	Cfg *config.Config
@@ -175,8 +175,8 @@ func (a *App) build(ctx context.Context) error {
 
 	a.Engine = agent.NewEngine(agent.Deps{DB: a.DB.Pool, LLM: a.LLM, Tools: a.Tools, Sessions: a.Sessions,
 		Tasks: a.Tasks, Memory: a.Memory, TaskSum: a.TaskSum, Settings: a.Settings, Emit: a.Emit, DefaultBanks: a.defaultBanks})
-	a.Engine.OnTaskDone = a.reviewWorkspaces
-	a.Engine.Bell = a.Notify // housekeeping notices go to the bell, not the chat
+	a.Engine.OnTaskDone = a.taskDone // the interview's answers are filed here; coding reviews fall through (see onboard.go)
+	a.Engine.Bell = a.Notify         // housekeeping notices go to the bell, not the chat
 	a.Memory.ChatProject = a.Engine.ChatProject
 
 	// tools

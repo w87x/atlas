@@ -1,6 +1,6 @@
 // Package macos integrates with the macOS ecosystem: native notifications,
-// clipboard, Reminders, Spotlight, `open`, speech — as tools and as a
-// notification sink for agent-initiated messages.
+// clipboard, Reminders, Calendar, Notes, Music, Shortcuts, Spotlight, `open`,
+// speech — as tools and as a notification sink for agent-initiated messages.
 package macos
 
 import (
@@ -98,6 +98,8 @@ func RegisterTools(reg *tools.Registry, st *settings.Store, h *Helper, dataDir s
 	}
 	registerCalendar(reg, st, h)
 	registerShortcuts(reg, dataDir)
+	registerNotes(reg)
+	registerMusic(reg)
 	reg.Register(
 		&tools.Tool{
 			Name: "mac_notify", Category: "macos", Risk: tools.RiskWrite, Auto: true,
