@@ -8,8 +8,10 @@
   const split = (o) => { const i = o.indexOf(' — '); return i < 0 ? [o, ''] : [o.slice(0, i), o.slice(i + 3)]; };
   const solo = $derived(items.length === 1 && items[0].kind === 'single'); // click answers at once
 
-  // per-item answer state
-  let st = $state([]);
+  // per-item answer state. It must exist at component INIT, sized to the items: rendering reads
+  // st[i] on the very first pass, before any $effect could resize it — an empty start array
+  // ("read properties of undefined") crashed every multi-item form at first paint.
+  let st = $state(items.map(() => ({ sel: [], other: false, text: '' })));
   $effect(() => { if (st.length !== items.length) st = items.map(() => ({ sel: [], other: false, text: '' })); });
   const pick = (i, k, multi) => {
     const s = st[i];
