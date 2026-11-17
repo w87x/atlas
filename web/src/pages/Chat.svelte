@@ -41,13 +41,16 @@
   // A question this chat owns opens as a modal, once per ask — the slim strip under it stays
   // as the handle to reopen. The modal closes itself the moment the ask is answered or expires.
   let askModal = $state(null);
+  let askOpen = $state(false);
   const seenAsks = new Set();
   $effect(() => {
-    if (askModal) return;
+    if (askOpen || !pinnedAsks.length) return;
     const next = pinnedAsks.find((a) => !seenAsks.has(a.id));
-    if (next) { seenAsks.add(next.id); askModal = next; }
+    if (next) { seenAsks.add(next.id); askModal = next; askOpen = true; }
   });
-  $effect(() => { if (askModal && !pinnedAsks.some((a) => a.id === askModal.id)) askModal = null; });
+  $effect(() => {
+    if (askOpen && askModal && !pinnedAsks.some((a) => a.id === askModal.id)) { askOpen = false; askModal = null; }
+  });
 
   // ── pictures: paste, drop or pick; shown as removable thumbnails until sent ──
   let atts = $state([]); // {name, mime, data, preview}
@@ -276,7 +279,7 @@
   {#if pinnedAsks.length}
     <div class="pinasks">
       {#each pinnedAsks as a (a.id)}
-        <button type="button" class="pinrow" onclick={() => (askModal = a)} title="open the question form">
+        <button type="button" class="pinrow" onclick={() => { askModal = a; askOpen = true; }} title="open the question form">
           <span class="pglyph"><Glyph name={a.agent} size={12} /></span>
           <span class="ptxt ellipsis grow">{a.agent} needs you — {a.items?.length || 1} question{(a.items?.length || 1) === 1 ? '' : 's'}</span>
           <span class="pbtn">Answer</span>
@@ -285,7 +288,7 @@
     </div>
   {/if}
 
-  <Modal open={!!askModal} title={askModal ? `${askModal.agent} needs you` : ''} width={640} tone="attn" expandable onclose={() => (askModal = null)}>
+  <Modal bind:open={askOpen} title={askModal ? `${askModal.agent} needs you` : ''} width={640} tone="attn" expandable>
     {#if askModal}
       {#if askModal.is_chat && !askModal.chat_topic}
         <div class="sm mute mb8">a question from something you started — your answer continues that work</div>

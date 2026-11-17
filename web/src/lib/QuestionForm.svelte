@@ -24,10 +24,13 @@
     if (s.other && s.text.trim()) parts.push(s.text.trim());
     return parts.join(', ');
   };
-  const ready = $derived(items.every((it, i) => valueOf(it, st[i])));
+  // a multi-item form may be sent partially — questions say "empty is fine" and mean it: any
+  // answered item sends the form, blanks go through as empty lines the reader skips
+  const multi = $derived(items.length > 1);
+  const ready = $derived(multi ? items.some((it, i) => valueOf(it, st[i])) : !!valueOf(items[0], st[0]));
   function submit() {
     if (!ready) return;
-    const vals = items.map((it, i) => valueOf(it, st[i]));
+    const vals = items.map((it, i) => valueOf(it, st[i]) || '');
     onsubmit(items.length === 1 ? vals[0] : items.map((it, i) => `${it.header || it.text}: ${vals[i]}`).join('\n'));
   }
 </script>
