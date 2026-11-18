@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -141,12 +142,16 @@ const (
 	typeText   = "text"
 	typeNumber = "number"
 	typeBool   = "bool"
+	typeHref   = "href"  // an absolute http(s) link — the UI renders it as one
+	typeImage  = "image" // an absolute http(s) image URL — the UI renders a thumbnail, click for the full image
 )
 
 var opsByType = map[string][]string{
 	typeNumber: {"eq", "ne", "lt", "le", "gt", "ge"},
 	typeText:   {"eq", "ne", "contains"},
 	typeBool:   {"eq"},
+	typeHref:   {"eq", "ne", "contains"},
+	typeImage:  {"eq", "ne", "contains"},
 }
 
 // sqler is the slice of pgx the loaders need; both the pool and a transaction
@@ -186,8 +191,8 @@ func scanTracker(r interface{ Scan(dest ...any) error }) (*Tracker, error) {
 
 // Create stores a new tracker. The name and every column name are trimmed (a
 // schema full of trailing spaces would be a forever-bug), column names must be
-// unique, types must be one of the three, and the key column must be among the
-// columns — the rest of the package indexes by it.
+// unique, types must be one of text, number, bool, href or image, and the key
+// column must be among the columns — the rest of the package indexes by it.
 func (s *Service) Create(ctx context.Context, name, description, keyCol string, cols []Column) (*Tracker, error) {
 	name = strings.TrimSpace(name)
 	description = strings.TrimSpace(description)
@@ -209,7 +214,7 @@ func (s *Service) Create(ctx context.Context, name, description, keyCol string, 
 		}
 		seen[cols[i].Name] = true
 		if !validType(cols[i].Type) {
-			return nil, fmt.Errorf("tracker %q: column %q has unknown type %q (text, number or bool)", name, cols[i].Name, cols[i].Type)
+			return nil, fmt.Errorf("tracker %q: column %q has unknown type %q (text, number, bool, href or image)", name, cols[i].Name, cols[i].Type)
 		}
 	}
 	if !seen[keyCol] {
@@ -238,8 +243,11 @@ func (s *Service) Create(ctx context.Context, name, description, keyCol string, 
 	return t, nil
 }
 
+// validType guards the column types a tracker may declare; the list is one
+// with coerceValue's switch and opsByType, so every well-formed schema has
+// coercion rules and comparison operators.
 func validType(typ string) bool {
-	return typ == typeText || typ == typeNumber || typ == typeBool
+	return typ == typeText || typ == typeNumber || typ == typeBool || typ == typeHref || typ == typeImage
 }
 
 // ByName loads a tracker by its (case-sensitive) name.
@@ -335,6 +343,19 @@ func coerceValue(typ string, v any) (any, error) {
 			return s, nil
 		}
 		return nil, fmt.Errorf("not text: %v", v)
+	case typeHref, typeImage:
+		s, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("not a link: %v", v)
+		}
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return "", nil // empty = "no link", an observed absence like text's
+		}
+		if u, err := url.ParseRequestURI(s); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
+			return nil, fmt.Errorf("not an absolute http(s) link: %q", s)
+		}
+		return s, nil
 	}
 	return nil, fmt.Errorf("unknown column type %q", typ)
 }
@@ -604,14 +625,27 @@ func merge(stored, observed map[string]any) map[string]any {
 }
 
 func addEvent(ctx context.Context, tx pgx.Tx, trackerID int64, kind, key, detail string, data map[string]any) error {
+	_, err := addEventRet(ctx, tx, trackerID, kind, key, detail, data)
+	return err
+}
+
+// addEventRet writes one row event and returns it with its id and created_at —
+// the plain addEvent otherwise ignores those (the snapshot counts its own).
+func addEventRet(ctx context.Context, tx pgx.Tx, trackerID int64, kind, key, detail string, data map[string]any) (*Event, error) {
 	b, err := json.Marshal(data)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = tx.Exec(ctx, `
-		INSERT INTO tracker_events (tracker_id, kind, key, detail, data) VALUES ($1, $2, $3, $4, $5)`,
-		trackerID, kind, key, detail, b)
-	return err
+	var ev Event
+	err = tx.QueryRow(ctx, `
+		INSERT INTO tracker_events (tracker_id, kind, key, detail, data)
+		VALUES ($1, $2, $3, $4, $5) RETURNING id, created_at`,
+		trackerID, kind, key, detail, b).Scan(&ev.ID, &ev.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	ev.Kind, ev.Key, ev.Detail, ev.Data = kind, key, detail, data
+	return &ev, nil
 }
 
 // Snapshot applies one submitted snapshot in a single transaction: coerced row
@@ -967,6 +1001,47 @@ func (s *Service) RemoveAlert(ctx context.Context, id int64) error {
 		return fmt.Errorf("alert id %d not found", id)
 	}
 	return nil
+}
+
+// RemoveRow deletes one row outright — the assistant's deliberate "remove this
+// item", distinct from a complete snapshot marking it missing (rows keep, a
+// removal goes). The action is written as a "removed" event carrying the last
+// known values, so the log shows what went and when; the row only comes back
+// if a later snapshot lists it again (addEventRet exists for the tool layer to
+// name the event it just made).
+func (s *Service) RemoveRow(ctx context.Context, t *Tracker, key string) (*Event, error) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return nil, errors.New("row key is required")
+	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var raw []byte
+	err = tx.QueryRow(ctx, `DELETE FROM tracker_rows WHERE tracker_id = $1 AND key = $2 RETURNING "values"`, t.ID, key).Scan(&raw)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("row %q not found", key)
+		}
+		return nil, err
+	}
+	var vals map[string]any
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &vals)
+	}
+	ev, err := addEventRet(ctx, tx, t.ID, "removed", key, "removed", vals)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE trackers SET updated_at = now() WHERE id = $1`, t.ID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return ev, nil
 }
 
 // ── reads ───────────────────────────────────────────────────────────────────

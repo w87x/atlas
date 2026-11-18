@@ -69,6 +69,7 @@ type (
 	removeArgs struct {
 		Tracker string `json:"tracker"`
 		Alert   int64  `json:"alert"`
+		Row     string `json:"row"`
 	}
 )
 
@@ -135,7 +136,7 @@ func toolCreate(s *Service) *tools.Tool {
 			"(tracker_snapshot) — for anything the user wants followed as a changing set over time: prices of a shortlist, listings, hosts, " +
 			"camera states. One tracker per SUBJECT: a request that spans different kinds of things (say TV shows and a game) is several " +
 			"trackers, each with the columns that subject actually needs — never one bloated table, and TV-show style columns (episodes, " +
-			"dub) do not belong beside a price column. columns defines the typed schema (type text, number or bool); key names the column " +
+			"dub) do not belong beside a price column. columns defines the typed schema (type text, number, bool, href — an absolute link the UI shows as a clickable one — or image — an absolute image URL the UI shows as a thumbnail you can open full-size); key names the column " +
 			"whose value identifies a row and must be one of the columns — every later snapshot, alert and read addresses a row by it. " +
 			"The tracker only keeps what snapshots put in it: something still has to drive the refreshes (a cron, a standing intent). " +
 			"Examples: tracker_create(name=\"GPU prices\", key=\"sku\", columns=[{\"name\":\"sku\",\"type\":\"text\"},{\"name\":\"price\",\"type\":\"number\"},{\"name\":\"in_stock\",\"type\":\"bool\"}]); " +
@@ -146,7 +147,7 @@ func toolCreate(s *Service) *tools.Tool {
 			tools.Str("description", "Optional one-liner: what this tracker keeps and why."),
 			tools.ObjList("columns", "The typed columns, key column included.", "name,type",
 				tools.Str("name", "Column name."),
-				tools.Enum("type", "Column type.", "text", "number", "bool")),
+				tools.Enum("type", "Column type.", "text", "number", "bool", "href", "image")),
 		),
 		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 			a, err := tools.Decode[createArgs](raw)
@@ -523,12 +524,16 @@ func goneCounts(rows, events, alerts int) string {
 func toolRemove(s *Service) *tools.Tool {
 	return &tools.Tool{
 		Name: "tracker_remove", Category: "tracker", Risk: tools.RiskWrite, Auto: true,
-		Description: "Remove things: a tracker by name — its rows, events and alerts are deleted with it, there is no undo; that is for " +
-			"a tracker whose purpose ended — or one alert by its numeric id (as shown by tracker_read), which leaves the tracker and its rows " +
-			"alone. Give exactly one of tracker or alert. Examples: tracker_remove(tracker=\"GPU prices\"); tracker_remove(alert=12).",
+		Description: "Remove things: a whole tracker by name — its rows, events and alerts are deleted with it, there is no undo; that is for " +
+			"a tracker whose purpose ended. One alert by its numeric id (as shown by tracker_read) — the tracker and its rows stay. " +
+			"One row by key (with the tracker's name) — the deliberate \"delete this item\", unlike a complete snapshot which only marks absent " +
+			"rows missing and keeps them; the last known values ride along in the events log, and the row only comes back if a later snapshot " +
+			"lists it again — so when you remove a row, also update what refreshes it (the cron's prompt, a watch, memory) or it will just " +
+			"reappear. Give exactly one of tracker, alert, or row (row needs tracker for the name; tracker alone means the whole table).",
 		Params: tools.Obj("",
-			tools.Str("tracker", "Tracker name to remove (whole table: rows, events and alerts go with it)."),
+			tools.Str("tracker", "Tracker name. With row: the tracker to remove that row from; alone: the whole table to remove."),
 			tools.Int("alert", "Numeric id of one alert to remove instead (from tracker_read)."),
+			tools.Str("row", "Row key to remove outright from the named tracker — the deliberate \"delete this item\", not a missing-mark."),
 		),
 		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 			a, err := tools.Decode[removeArgs](raw)
@@ -536,14 +541,30 @@ func toolRemove(s *Service) *tools.Tool {
 				return "", err
 			}
 			name := strings.TrimSpace(a.Tracker)
-			if (name == "") == (a.Alert == 0) { // both or neither
-				return "", errors.New("give exactly one of tracker (its name) or alert (its numeric id)")
+			row := strings.TrimSpace(a.Row)
+			// exactly one target: tracker alone (whole table), row+tracker (one row), or alert
+			if row != "" {
+				if name == "" {
+					return "", errors.New("removing a row needs the tracker's name too")
+				}
+			} else if (name == "") == (a.Alert == 0) { // both or neither
+				return "", errors.New("give exactly one of tracker (its name), alert (its numeric id) or row (with tracker)")
 			}
 			if a.Alert != 0 {
 				if err := s.RemoveAlert(ctx, a.Alert); err != nil {
 					return "", err
 				}
 				return fmt.Sprintf("Removed alert %d. The tracker and its rows are untouched.", a.Alert), nil
+			}
+			if row != "" {
+				t, err := s.ByName(ctx, name)
+				if err != nil {
+					return "", err
+				}
+				if _, err := s.RemoveRow(ctx, t, row); err != nil {
+					return "", err
+				}
+				return fmt.Sprintf("Removed row %q from tracker %q — its last values are kept in the events log. If something refreshes this tracker it may list %q again; update it too when it would.", row, t.Name, row), nil
 			}
 			t, err := s.ByName(ctx, name)
 			if err != nil {

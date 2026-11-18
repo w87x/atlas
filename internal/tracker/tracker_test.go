@@ -3,6 +3,7 @@ package tracker
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -954,5 +955,120 @@ func TestJSONContract(t *testing.T) {
 				t.Errorf("%T JSON = %s, missing %s", c[0], b, key)
 			}
 		}
+	}
+}
+
+// ── link columns: href and image ─────────────────────────────────────────────
+
+// TestLinkColumns pins the href/image column types: absolute http(s) links
+// pass coercion, everything else (relative paths, bare words, non-strings)
+// is a row error — never a silent stringification.
+func TestLinkColumns(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("shop", "item",
+		Column{"item", typeText},
+		Column{"page", typeHref},
+		Column{"pic", typeImage},
+	)
+	res := f.snap(tr, true,
+		RowInput{Key: "gpu", Values: map[string]any{"page": "https://example.com/gpu", "pic": "http://imgs.example/x.png"}},
+		RowInput{Key: "bad1", Values: map[string]any{"page": "/relative"}},
+		RowInput{Key: "bad2", Values: map[string]any{"pic": "example.com/y.png"}},
+		RowInput{Key: "bad3", Values: map[string]any{"page": 42}},
+		RowInput{Key: "empty", Values: map[string]any{"page": ""}},
+	)
+	if res.Added != 2 || len(res.Errors) != 3 {
+		t.Fatalf("snapshot = %+v; want 2 added and 3 row errors", res)
+	}
+	for _, frag := range []string{
+		`not an absolute http(s) link: "/relative"`,
+		`not an absolute http(s) link: "example.com/y.png"`,
+		`not a link: 42`,
+	} {
+		if !slices.ContainsFunc(res.Errors, func(e string) bool { return strings.Contains(e, frag) }) {
+			t.Errorf("errors %v: missing %q", res.Errors, frag)
+		}
+	}
+	rs := f.rows(tr)
+	if len(rs) != 2 {
+		t.Fatalf("rows after rejected batch = %d, want 2 (gpu + empty)", len(rs))
+	}
+	for _, r := range rs {
+		if r.Key == "gpu" {
+			if r.Values["page"] != "https://example.com/gpu" || r.Values["pic"] != "http://imgs.example/x.png" {
+				t.Errorf("gpu values = %v", r.Values)
+			}
+		}
+		if r.Key == "empty" && r.Values["page"] != "" {
+			t.Errorf("empty link = %v, want \"\" — an observed absence", r.Values["page"])
+		}
+	}
+
+	// the two new types validate at Create too (a bad type name still fails)
+	if err := fail(func() error {
+		_, e := f.svc.Create(context.Background(), "T2", "", "k", []Column{{"k", "url"}})
+		return e
+	}); err == nil {
+		t.Fatal("type \"url\" should not validate")
+	}
+}
+
+// ── removing one row outright ────────────────────────────────────────────────
+
+// TestRemoveRow pins the deliberate item deletion: the row goes from the
+// table, a "removed" event keeps its last known values, a missing-marking
+// complete snapshot does NOT resurrect it, and re-listing it does.
+func TestRemoveRow(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("watch", "k", Column{"k", typeText}, Column{"v", typeNumber})
+	f.snap(tr, true,
+		RowInput{Key: "a", Values: map[string]any{"v": 1}},
+		RowInput{Key: "b", Values: map[string]any{"v": 2}},
+	)
+
+	ev, err := f.svc.RemoveRow(context.Background(), tr, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.Kind != "removed" || ev.Key != "a" {
+		t.Fatalf("event = %+v, want removed/a", ev)
+	}
+	if ev.Data == nil || ev.Data["v"] != float64(1) {
+		t.Fatalf("removed event data = %+v, want the last values", ev.Data)
+	}
+	rs := f.rows(tr)
+	if len(rs) != 1 || rs[0].Key != "b" {
+		t.Fatalf("rows after removal = %+v", rs)
+	}
+
+	// removing again: nothing left under that key
+	if _, err := f.svc.RemoveRow(context.Background(), tr, "a"); err == nil || !strings.Contains(err.Error(), `row "a" not found`) {
+		t.Fatalf("double removal = %v, want not found", err)
+	}
+
+	// a complete snapshot that does not list "a" must not resurrect it: the
+	// row is truly gone, not missing-marked
+	res := f.snap(tr, true, RowInput{Key: "b", Values: map[string]any{"v": 2}})
+	if res.Missing != 0 || res.Added != 0 || res.Changed != 0 {
+		t.Fatalf("snapshot after removal = %+v, want all zeroes", res)
+	}
+	if len(f.rows(tr)) != 1 {
+		t.Fatalf("rows after complete snapshot = %+v, want only b", f.rows(tr))
+	}
+
+	// re-listing brings it back as a fresh add, values ride along
+	res = f.snap(tr, true,
+		RowInput{Key: "b", Values: map[string]any{"v": 2}},
+		RowInput{Key: "a", Values: map[string]any{"v": 9}},
+	)
+	if res.Added != 1 {
+		t.Fatalf("re-listed snapshot = %+v, want a added back", res)
+	}
+	evs, err := f.svc.Events(context.Background(), tr, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(evs, func(e Event) bool { return e.Kind == "removed" && e.Key == "a" }) {
+		t.Fatalf("events = %+v, want the removed event to persist in the log", evs)
 	}
 }

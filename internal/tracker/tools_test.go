@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -86,7 +87,7 @@ func TestRegisterTools(t *testing.T) {
 		"tracker_snapshot": {tools.RiskWrite, true, true, "rows,tracker", "complete,rows,tracker"},
 		"tracker_alert":    {tools.RiskWrite, true, false, "column,op,tracker,value", "column,key,name,op,tracker,value"},
 		"tracker_read":     {tools.RiskRead, false, true, "", "tracker"},
-		"tracker_remove":   {tools.RiskWrite, true, false, "", "alert,tracker"},
+		"tracker_remove":   {tools.RiskWrite, true, false, "", "alert,row,tracker"},
 	} {
 		tl, ok := reg.Get(name)
 		if !ok {
@@ -435,5 +436,42 @@ func TestToolRemove(t *testing.T) {
 	}
 	if _, err := runTool(t, reg, "tracker_remove", alertRef(1<<30)); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("unknown alert removal = %v", err)
+	}
+}
+
+// ── removing one row through the tool ───────────────────────────────────────
+
+// TestToolRemoveRow drives tracker_remove's row variant end-to-end: the row
+// disappears from the table, a "removed" event is kept with its last values,
+// and the tool's text tells the model what happens next (a later snapshot can
+// re-add the row).
+func TestToolRemoveRow(t *testing.T) {
+	f, reg := toolFixture(t)
+	mk := func(name string) {
+		t.Helper()
+		mustTool(t, reg, "tracker_create", fmt.Sprintf(`{"name":%q,"key":"k","columns":[{"name":"k","type":"text"},{"name":"v","type":"number"}]}`, name))
+	}
+	mk("shortlist")
+	mustTool(t, reg, "tracker_snapshot", `{"tracker":"shortlist","rows":[{"k":"aaa","v":1},{"k":"bbb","v":2}]}`)
+
+	out := mustTool(t, reg, "tracker_remove", `{"tracker":"shortlist","row":"aaa"}`)
+	if !strings.Contains(out, "aaa") || !strings.Contains(out, "events log") {
+		t.Fatalf("row removal text = %q", out)
+	}
+	tr, err := f.svc.ByName(context.Background(), "shortlist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rs := f.rows(tr); len(rs) != 1 || rs[0].Key != "bbb" {
+		t.Fatalf("rows after tool removal = %+v", rs)
+	}
+	evs, err := f.svc.Events(context.Background(), tr, 0)
+	if err != nil || !slices.ContainsFunc(evs, func(e Event) bool { return e.Kind == "removed" && e.Key == "aaa" }) {
+		t.Fatalf("events after tool removal = %+v, %v", evs, err)
+	}
+
+	// a row removal without the tracker's name is refused up front
+	if _, err := runTool(t, reg, "tracker_remove", `{"row":"bbb"}`); err == nil || !strings.Contains(err.Error(), "tracker's name") {
+		t.Fatalf("row without tracker = %v", err)
 	}
 }
