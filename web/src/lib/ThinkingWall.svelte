@@ -11,8 +11,13 @@
   function popOut() { window.open(location.origin + '/?view=wall', 'assistant-wall', 'popup,width=1400,height=900'); S.wallOpen = false; }
 
   const runs = $derived(activeRuns());
-  // running first, then the most recently finished
-  const shown = $derived([...runs].sort((a, b) => Number(!!a.done) - Number(!!b.done) || b.id - a.id).slice(0, 1));
+  // every live run gets its own tile — one chat thinking next to another one, a task beside them
+  // (oldest first, capped for sanity); when all is quiet, the most recent finished run keeps the
+  // wall lit exactly as it always did
+  const shown = $derived.by(() => {
+    const live = runs.filter((r) => !r.done).sort((a, b) => a.id - b.id).slice(0, 9);
+    return live.length ? live : runs.filter((r) => r.done).sort((a, b) => b.id - a.id).slice(0, 1);
+  });
   const blanks = $derived(runs.length ? 0 : 1);
 
   function onKey(e) { if (S.wallOpen && !standalone && e.key === 'Escape') { e.preventDefault(); S.wallOpen = false; } }
@@ -51,7 +56,7 @@
     padding: calc(10px + max(env(safe-area-inset-top), var(--ios-safari-top-floor, 0px))) calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left)); background: radial-gradient(ellipse at center, color-mix(in srgb, rgb(var(--rgb-fg)) 9%, #000) 0%, color-mix(in srgb, rgb(var(--rgb-fg)) 2%, #000) 100%); }
   .top { display: flex; align-items: center; gap: 12px; flex: none; }
   .ttl { color: var(--accent); letter-spacing: 0.25em; font-size: 12px; text-shadow: var(--glow-accent); display: inline-flex; gap: 8px; align-items: center; }
-  .grid { flex: 1; min-height: 0; display: grid; gap: 8px; }
+  .grid { flex: 1; min-height: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(430px, 100%), 1fr)); }
   .tile { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--line-3); background: color-mix(in srgb, rgb(var(--rgb-fg)) 4%, rgba(0,0,0,0.85)); box-shadow: inset 0 0 18px rgb(var(--rgb-fg) / 0.08); padding: 6px 9px; overflow: hidden; }
   .tile.done { opacity: 0.55; }
   .tile.empty { align-items: center; justify-content: center; border-style: dashed; border-color: var(--line-2); box-shadow: none; background: transparent; }
