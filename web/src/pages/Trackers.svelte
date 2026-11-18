@@ -3,7 +3,6 @@
   // ("watch prices for GPUs in tracker 'gpu prices', key item, columns price (number) and stock (bool)").
   // The agent submits snapshots; rows missing from a complete one are kept dimmed, never deleted; alerts
   // are conditions that fire on a real transition. This page reads and deletes — everything else happens in chat.
-  import { masonry } from '../lib/masonry.js';
   import { call, confirmBox, ago, stamp } from '../lib/store.svelte.js';
   import Panel from '../lib/ui/Panel.svelte';
   import Button from '../lib/ui/Button.svelte';
@@ -30,7 +29,8 @@
     // a refresh re-reads the open cards too: dropping their cached detail makes the lazy load below refill them
     details = {};
     missed = {};
-    list = r;
+    // full-width list, most recently refreshed on top: the thing the user last touched reads first
+    list = r.slice().sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0) || String(a.name).localeCompare(b.name));
   }
   $effect(() => { load(); });
 
@@ -97,7 +97,7 @@
         <div class="row end"><Button size="sm" variant="ghost" onclick={load}><Icon name="refresh" size={11} /> Refresh</Button></div>
       </Panel>
     {:else}
-      <div class="masonry" use:masonry style="--mw:380px">
+      <div class="stack">
         {#each list as t (t.id)}
           <Panel title={t.name} collapsible bind:open={exp[t.id]}>
             {#snippet right()}
@@ -175,6 +175,7 @@
   .pg { display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 0; }
   .bar { display: flex; align-items: center; gap: 8px; flex: none; }
   .body { flex: 1; min-height: 0; }
+  .stack { display: flex; flex-direction: column; gap: 8px; }
   .eg { padding: 6px 9px; background: var(--bg-2); border: 1px dashed var(--line-2); color: var(--fg-dim); font-size: var(--fs-sm); overflow-wrap: anywhere; }
   table.t { font-size: var(--fs-sm); }
   th.num, td.num { text-align: right; }

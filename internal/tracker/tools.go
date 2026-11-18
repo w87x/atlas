@@ -133,9 +133,11 @@ func toolCreate(s *Service) *tools.Tool {
 		Name: "tracker_create", Category: "tracker", Risk: tools.RiskWrite, Auto: true,
 		Description: "Create a tracker: a named table of typed rows that gets refreshed by submitting snapshots " +
 			"(tracker_snapshot) — for anything the user wants followed as a changing set over time: prices of a shortlist, listings, hosts, " +
-			"camera states. columns defines the typed schema (type text, number or bool); key names the column whose value identifies a row " +
-			"and must be one of the columns — every later snapshot, alert and read addresses a row by it. The tracker only keeps what " +
-			"snapshots put in it: something still has to drive the refreshes (a cron, a standing intent). " +
+			"camera states. One tracker per SUBJECT: a request that spans different kinds of things (say TV shows and a game) is several " +
+			"trackers, each with the columns that subject actually needs — never one bloated table, and TV-show style columns (episodes, " +
+			"dub) do not belong beside a price column. columns defines the typed schema (type text, number or bool); key names the column " +
+			"whose value identifies a row and must be one of the columns — every later snapshot, alert and read addresses a row by it. " +
+			"The tracker only keeps what snapshots put in it: something still has to drive the refreshes (a cron, a standing intent). " +
 			"Examples: tracker_create(name=\"GPU prices\", key=\"sku\", columns=[{\"name\":\"sku\",\"type\":\"text\"},{\"name\":\"price\",\"type\":\"number\"},{\"name\":\"in_stock\",\"type\":\"bool\"}]); " +
 			"tracker_create(name=\"hosts\", key=\"host\", description=\"ping results per refresh\", columns=[{\"name\":\"host\",\"type\":\"text\"},{\"name\":\"online\",\"type\":\"bool\"},{\"name\":\"ms\",\"type\":\"number\"}]).",
 		Params: tools.Obj("name,key,columns",
