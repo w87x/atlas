@@ -28,6 +28,7 @@ import (
 	"atlas/internal/scheduler"
 	"atlas/internal/settings"
 	"atlas/internal/skills"
+	"atlas/internal/todo"
 	"atlas/internal/tools/builtin"
 	"atlas/internal/tracker"
 	"atlas/internal/web"
@@ -58,6 +59,9 @@ type Extensions struct {
 	// Tracker keeps the user's trackable tables: typed-column rows refreshed by tracker_snapshot,
 	// row events between refreshes, and deterministic alerts fired on real transitions.
 	Tracker *tracker.Service
+	// Todo is the agent's durable step list: written by todo_add from any run, completed by
+	// todo_done, and read at the start of the next run — an interrupted task's open steps survive.
+	Todo *todo.Service
 	// KB keeps the distillate pages written from memory banks, refreshed for staleness.
 	KB *kb.Service
 	// DownloadWatch polls the NAS for finished downloads and applies the user's move rules.
@@ -212,6 +216,10 @@ func (a *App) buildExtensions(ctx context.Context) error {
 		_, _ = a.AddBriefing(context.Background(), a.DisplayName(context.Background()), title, body, 2)
 	}
 	tracker.RegisterTools(a.Tools, x.Tracker)
+
+	// todos: the durable step list — survives restarts and interrupted runs
+	x.Todo = todo.New(a.DB.Pool)
+	todo.RegisterTools(a.Tools, x.Todo)
 
 	// knowledge base: pages distilled from memory banks
 	x.KB = &kb.Service{DB: a.DB.Pool, Memory: a.Memory, LLM: a.LLM, Settings: a.Settings, Emit: a.Emit, Logf: a.Logf}

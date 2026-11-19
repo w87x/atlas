@@ -133,6 +133,81 @@ func TestNonUTF8PagesAreDecoded(t *testing.T) {
 	}
 }
 
+// A hard-blocked page (bare 403, no challenge text — the Akamai shape) must fall through flare/browser
+// to its latest wayback snapshot, and the host must be learned so the next fetch skips the doomed live
+// attempts entirely.
+func TestFetchFallsBackToArchiveAndLearnsIt(t *testing.T) {
+	st := settings.New(testutil.DB(t).Pool)
+	var live, archived atomic.Int32
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		live.Add(1)
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, "<html>Access Denied</html>")
+	}))
+	defer site.Close()
+	archive := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		archived.Add(1)
+		if !strings.HasPrefix(r.URL.Path, "/web/latest/") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, "<html><body>the page as the archive remembers it</body></html>")
+	}))
+	defer archive.Close()
+	f := &Fetcher{Settings: st, AllowPrivate: true, ArchiveBase: archive.URL}
+
+	p, err := f.Fetch(context.Background(), site.URL+"/item", "auto", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Via != "archive" || !strings.Contains(p.Body, "archive remembers it") {
+		t.Fatalf("expected the wayback copy, got via=%s body=%q", p.Via, p.Body)
+	}
+	if live.Load() != 1 || archived.Load() != 1 {
+		t.Fatalf("first fetch: live=%d archived=%d, want 1/1", live.Load(), archived.Load())
+	}
+
+	// learned: the next fetch goes straight to the archive — the live site is not re-hammered
+	if got := f.learned(context.Background(), "127.0.0.1"); got != "archive" {
+		t.Fatalf("host should be learned as archive, got %q", got)
+	}
+	p2, err := f.Fetch(context.Background(), site.URL+"/item", "auto", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p2.Via != "archive" || !p2.Learned {
+		t.Fatalf("second fetch should ride the learned archive route: via=%s learned=%v", p2.Via, p2.Learned)
+	}
+	if live.Load() != 1 {
+		t.Fatalf("learned route must not touch the live site again, live=%d", live.Load())
+	}
+}
+
+// When the archive has no snapshot either, the fetch returns the live page's own 403 — the caller must
+// see the truth (site missing/blocked), not an invented error.
+func TestArchiveMissReturnsTheLivePage(t *testing.T) {
+	st := settings.New(testutil.DB(t).Pool)
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, "<html>Access Denied</html>")
+	}))
+	defer site.Close()
+	archive := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r) // no snapshot for this page
+	}))
+	defer archive.Close()
+	f := &Fetcher{Settings: st, AllowPrivate: true, ArchiveBase: archive.URL}
+
+	p, err := f.Fetch(context.Background(), site.URL+"/gone", "auto", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Via != "http" || p.Status != http.StatusForbidden {
+		t.Fatalf("expected the live 403, got via=%s status=%d", p.Via, p.Status)
+	}
+}
+
 func TestFetchRefusesLocalTargetsInEveryMode(t *testing.T) {
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "secret") }))
 	defer site.Close()

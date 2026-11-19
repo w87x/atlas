@@ -8,6 +8,7 @@ import (
 	"atlas/internal/memory"
 	"atlas/internal/tasks"
 	"atlas/internal/textutil"
+	"atlas/internal/todo"
 )
 
 // Today is the everyday hub: what needs attention, what's in progress, what just got produced, what's
@@ -19,6 +20,7 @@ type Today struct {
 	Produced       []TodayItem       `json:"produced"`
 	Commitments    []TodayCommitment `json:"commitments"`
 	Projects       []TodayProject    `json:"projects"`
+	Todos          []todo.Todo       `json:"todos"`
 }
 
 // TodayItem is one thing to look at: a waiting task, an unread briefing, a hire/plugin/soul proposal
@@ -71,8 +73,15 @@ func (a *App) GetToday(ctx context.Context) Today {
 		Produced:       []TodayItem{},
 		Commitments:    []TodayCommitment{},
 		Projects:       []TodayProject{},
+		Todos:          []todo.Todo{},
 	}
 
+	if a.Ext.Todo != nil {
+		// the durable step list: an interrupted run's open steps live here, so Today can say "you were in the middle of..."
+		if open, err := a.Ext.Todo.List(ctx, false); err == nil {
+			t.Todos = open
+		}
+	}
 	if waiting, err := a.Tasks.List(ctx, tasks.Filter{Status: tasks.WaitingInput, Limit: 50}); err == nil {
 		for _, w := range waiting {
 			t.NeedsAttention = append(t.NeedsAttention, TodayItem{Kind: "waiting_input", Title: w.Title, Sub: w.Question, Ref: fmt.Sprintf("task:%d", w.ID), At: w.CreatedAt})

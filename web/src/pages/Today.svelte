@@ -71,7 +71,15 @@
 
   function openProject(p) { S.memoryBank = p.bank_id; go('memory'); }
 
-  const empty = $derived(d && !S.asks.length && !d.needs_attention?.length && !d.working_on?.length && !d.produced?.length && !d.commitments?.length && !d.projects?.length);
+  const me = $derived(S.status?.name || 'Atlas');
+  async function askTodo(it) {
+    if (await call('chat.send', { text: `todo: ${it.text} — what's the status? Work it if it still matters, and tell me where it stands.`, topic: '' })) {
+      toast(`Asking ${me} about ${it.text}`);
+      go('chat');
+    }
+  }
+
+  const empty = $derived(d && !S.asks.length && !d.needs_attention?.length && !d.working_on?.length && !d.produced?.length && !d.commitments?.length && !d.projects?.length && !d.todos?.length);
 
   // live run per task id, so a "working on now" row can show its context-compaction count as it happens
   const runByTask = $derived.by(() => {
@@ -111,6 +119,14 @@
     {#snippet attnbelt()}
       {#each askCards as a (a.id)}<div class="acard" id="ask-{a.id}"><AskCard ask={a} /></div>{/each}
       {#if asksMore > 0}<div class="bmore mute sm">+{asksMore} more question{asksMore === 1 ? '' : 's'} in the bar above</div>{/if}
+    {/snippet}
+    {#snippet todo(it)}
+      <li class="row">
+        <span class="ic"><Icon name="tasks" size={13} /></span>
+        <div class="txt"><span class="hi">{it.text}</span>{#if it.note}<span class="sub">{it.note}</span>{/if}</div>
+        <Button size="sm" variant="ghost" title={`Ask ${me} about this`} onclick={() => askTodo(it)}>Ask</Button>
+        <span class="when mute sm">{ago(it.created_at)}</span>
+      </li>
     {/snippet}
     {#snippet working(w)}
       {@const compactions = runByTask[w.task_id]?.compactions}
@@ -174,6 +190,10 @@
               {/each}
             {/if}
           {/if}
+          {#if d.todos?.length}
+            <li class="shead">To-do <span class="mute">{d.todos.length}</span></li>
+            {#each d.todos as it}{@render todo(it)}{/each}
+          {/if}
           {#if d.working_on.length}
             <li class="shead">Working on now <span class="mute">{d.working_on.length}</span></li>
             {#each d.working_on as w}{@render working(w)}{/each}
@@ -201,6 +221,12 @@
             {#if d.needs_attention.length}<ul class="list">{#each d.needs_attention as it}{@render attn(it)}{/each}</ul>{/if}
           {/if}
         </Panel>
+        {#if d.todos}
+          <Panel title="To-do{d.todos.length ? ` (${d.todos.length})` : ''}" id="today.to-do" resizable flush>
+            {#if !d.todos.length}<Empty>nothing open — the agent adds to-dos in chat when work spans steps</Empty>
+            {:else}<ul class="list">{#each d.todos as it}{@render todo(it)}{/each}</ul>{/if}
+          </Panel>
+        {/if}
         <Panel title="Working on now{d.working_on.length ? ` (${d.working_on.length})` : ''}" id="today.working-on-now" resizable flush>
           {#if !d.working_on.length}<Empty>nothing running</Empty>
           {:else}<ul class="list">{#each d.working_on as w}{@render working(w)}{/each}</ul>{/if}
