@@ -35,7 +35,7 @@ import (
 
 // Version is overridden at release build time via -ldflags "-X atlas/internal/app.Version=vX.Y.Z"
 // (see .github/workflows/release.yml); a plain `go build` keeps this default.
-var Version = "0.7.3"
+var Version = "0.7.4"
 
 type App struct {
 	Cfg *config.Config
