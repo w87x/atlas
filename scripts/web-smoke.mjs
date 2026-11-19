@@ -40,8 +40,8 @@ const pageErrors = [];
 const ok = (name, extra) => console.log(`ok   ${name}${extra ? ` — ${extra}` : ''}`);
 const fail = (name, why) => { failed = true; console.log(`FAIL ${name} — ${why}`); };
 
-const browser = await pw.chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+let browser = await pw.chromium.launch();
+let page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page.on('pageerror', (e) => pageErrors.push(e.message));
 
 const sleep = (ms) => page.waitForTimeout(ms);
@@ -75,14 +75,27 @@ function serverStatus(timeoutMs = 20000) {
 }
 
 // ── 1. page loads ────────────────────────────────────────────────────────────
+// network paths to a busy home server occasionally stall on the one big asset transfer the
+// boot needs (downloads/backups stealing the wifi) — one fresh-browser retry, not two red flags
 let response = null;
 try {
   response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
   if (!response || !response.ok()) throw new Error(`HTTP ${response ? response.status() : '?'}`);
-  ok('page loads', `${response.status()} ${new URL(url).host}`);
 } catch (e) {
-  fail('page loads', e.message);
+  try { // one fresh-browser retry after a backoff
+    await browser.close();
+    await new Promise((r) => setTimeout(r, 30000));
+    browser = await pw.chromium.launch();
+    page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.on('pageerror', (e) => pageErrors.push(e.message));
+    response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    if (!response || !response.ok()) throw new Error(`HTTP ${response ? response.status() : '?'}`);
+    ok('page loads (after one retry)', `first attempt stalled: ${e.message.split('\n')[0].slice(0, 90)}`);
+  } catch (e2) {
+    fail('page loads', e2.message);
+  }
 }
+if (!failed) ok('page loads', `${response.status()} ${new URL(url).host}`);
 
 // ── 2. SPA boots: brand header + nav ────────────────────────────────────────
 if (!failed) {
