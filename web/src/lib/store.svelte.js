@@ -52,7 +52,7 @@ export const S = $state({
   userName: '', // the name from Settings → General: what the chat calls you
   refresh: 0, // bumped when a page should reload its data
   activity: [], // assistant activity feed (tool events) for the chat's activity mode
-  activityMode: lsGet('assistant.activity', 'off'), // off | tools
+  activityMode: (() => { const m = lsGet('assistant.activity', 'verbose'); return m === 'off' ? 'verbose' : m; })(), // quiet | verbose | tools ('off' from an older install reads as verbose)
   editor: { editor: true, taken: true }, // this tab may change things; other tabs are read-only (single-user app)
   tools: null, // tool catalog cache
   skills: null,

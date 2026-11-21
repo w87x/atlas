@@ -106,15 +106,16 @@
     return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
   }
 
-  // quiet hides nothing on its own any more — the single agent's messages all stay; '+ tools' adds
-  // the tool calls it makes to the feed. Left as the off switch for tool events.
+  // the feed selector: quiet = final answers only (dimmed interim notes hidden), verbose = the dialog
+  // with its progress lines, tools = everything including live tool calls. fromOtherAgent is vestigial —
+  // the single agent's messages all stay in every mode.
   const fromOtherAgent = () => false;
 
   // ── feed: messages plus (optionally) tool activity, merged by time ──
   const feed = $derived.by(() => {
     const mode = S.activityMode;
-    const items = S.chat.filter((m) => mode !== 'off' || !fromOtherAgent(m)).map((m) => ({ k: 'msg', ts: Date.parse(m.created_at) || 0, m }));
-    if (mode !== 'off') {
+    const items = S.chat.filter((m) => mode !== 'quiet' || !fromOtherAgent(m)).filter((m) => mode !== 'quiet' || !m.interim).map((m) => ({ k: 'msg', ts: Date.parse(m.created_at) || 0, m }));
+    if (mode === 'tools') {
       for (const a of S.activity) {
         // activity from an unrelated run tree (e.g. a Quick Ask, possibly several hops deep)
         // must never show up in this conversation — see runKind inheritance in register().
@@ -225,7 +226,7 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  const modes = [{ value: 'off', label: 'quiet' }, { value: 'tools', label: '+ tools' }];
+  const modes = [{ value: 'quiet', label: 'quiet' }, { value: 'verbose', label: 'verbose' }, { value: 'tools', label: 'tools' }];
 
   // Quick Ask: a small, self-contained request run outside the main conversation — its own fresh session,
   // no automatic memory recall — for something that doesn't need the full conversational history/context
