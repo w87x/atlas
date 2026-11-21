@@ -215,6 +215,13 @@ func (a *App) buildExtensions(ctx context.Context) error {
 	x.Tracker.Brief = func(title, body string) {
 		_, _ = a.AddBriefing(context.Background(), a.DisplayName(context.Background()), title, body, 2)
 	}
+	x.Tracker.OnEvents = func(t *tracker.Tracker, evs []tracker.Event) {
+		sched := x.Sched
+		if sched == nil || len(evs) == 0 {
+			return
+		}
+		go func() { _, _ = sched.FireEvents(context.Background(), t.Name, evs) }() // event intents: match + fire away from the snapshot's commit path
+	}
 	tracker.RegisterTools(a.Tools, x.Tracker)
 
 	// todos: the durable step list — survives restarts and interrupted runs

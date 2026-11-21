@@ -806,6 +806,149 @@ func TestNotifyAfterCommit(t *testing.T) {
 	}
 }
 
+// ── OnEvents: the committed run's event batch ──────────────────────────────
+
+// TestOnEventsBatch pins the hook's contract on a run that produces several
+// events at once: one synchronous call, after the commit, with exactly the
+// events this run created — kinds, keys, the from/to data and creation
+// order intact. A run that produces nothing is not a call, and RemoveRow
+// hands its "removed" event over the same way.
+func TestOnEventsBatch(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("Parts", "sku", Column{"sku", typeText}, Column{"price", typeNumber})
+	f.snap(tr, true,
+		RowInput{"a", map[string]any{"price": 1}},
+		RowInput{"b", map[string]any{"price": 2}},
+		RowInput{"m", map[string]any{"price": 7}},
+	)
+
+	calls := 0
+	var got *Tracker
+	var batch []Event
+	visible := -1
+	f.svc.OnEvents = func(tk *Tracker, evs []Event) {
+		calls++
+		got, batch = tk, evs
+		// gauge reads through a connection the still-open transaction
+		// cannot be using: only a committed run's events are visible here
+		visible = f.gauge(`SELECT count(*) FROM tracker_events WHERE tracker_id = $1 AND key = 'q'`, tr.ID)
+	}
+	res := f.snap(tr, true,
+		RowInput{"a", map[string]any{"price": 5}}, // changed
+		RowInput{"b", map[string]any{"price": 2}}, // identical: no event
+		RowInput{"q", map[string]any{"price": 3}}, // added
+		// m unlisted: missing
+	)
+	if res.Changed != 1 || res.Added != 1 || res.Missing != 1 {
+		t.Fatalf("run = %+v, want one changed, one added, one missing", res)
+	}
+	if calls != 1 || got != tr {
+		t.Fatalf("hook called %d times for %v, want exactly once for this tracker", calls, got)
+	}
+	want := []struct{ kind, key string }{
+		{"changed", "a"}, // creation order: rows first, in submit order
+		{"added", "q"},
+		{"missing", "m"}, // then the complete run's missing-marking
+	}
+	if len(batch) != len(want) {
+		t.Fatalf("batch = %+v, want %d events", batch, len(want))
+	}
+	for i, w := range want {
+		if batch[i].Kind != w.kind || batch[i].Key != w.key {
+			t.Errorf("batch[%d] = %s %q, want %s %q", i, batch[i].Kind, batch[i].Key, w.kind, w.key)
+		}
+		if batch[i].ID == 0 || batch[i].CreatedAt.IsZero() {
+			t.Errorf("batch[%d] = %+v, want the stored id and created_at", i, batch[i])
+		}
+	}
+	for i := 1; i < len(batch); i++ { // creation order is id order
+		if batch[i].ID <= batch[i-1].ID {
+			t.Errorf("batch ids %v not ascending: creation order was lost", batch)
+		}
+	}
+	if visible != 1 { // inside the transaction, q's event would not be visible yet
+		t.Fatalf("hook saw %d committed q events, want 1: the call runs post-commit", visible)
+	}
+	d := batch[0].Data["price"].(map[string]any)
+	if d["from"] != float64(1) || d["to"] != float64(5) || batch[0].Detail != "price: 1 → 5" {
+		t.Errorf("changed event = %+v, want the from/to data and the one-line diff", batch[0])
+	}
+	if batch[1].Data["price"] != float64(3) { // added carries the row's values
+		t.Errorf("added event data = %#v", batch[1].Data)
+	}
+	if batch[2].Detail != "missing" || len(batch[2].Data) != 0 {
+		t.Errorf("missing event = %+v", batch[2])
+	}
+
+	// An eventless run is not a call.
+	f.snap(tr, false, RowInput{"a", map[string]any{"price": 5}})
+	if calls != 1 {
+		t.Fatalf("eventless run called the hook %d extra times", calls-1)
+	}
+
+	// RemoveRow dispatches its own one-event batch, after its commit.
+	if _, err := f.svc.RemoveRow(context.Background(), tr, "m"); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || len(batch) != 1 ||
+		batch[0].Kind != "removed" || batch[0].Key != "m" || batch[0].Data["price"] != float64(7) {
+		t.Fatalf("remove dispatched calls=%d batch=%+v, want m's removed event once", calls, batch)
+	}
+}
+
+// TestOnEventsNilIsSafe: the hook is optional — a bare Service (no Notify, no
+// Brief, no OnEvents; the fixture never installs one either) runs snapshots
+// that add, change, vanish rows and fire alerts without anyone listening, and
+// a deliberate removal stays quiet too.
+func TestOnEventsNilIsSafe(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("Cams", "cam", Column{"cam", typeText}, Column{"online", typeBool})
+	f.snap(tr, true, RowInput{"cam1", map[string]any{}})
+	f.alertAdd(tr, "down", "", "online", "eq", "false")
+
+	bare := New(f.d.Pool)
+	ctx := context.Background()
+	res, err := bare.Snapshot(ctx, tr, []RowInput{{Key: "cam1", Values: map[string]any{"online": false}}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Changed != 1 || len(res.Fired) != 1 {
+		t.Fatalf("nil-hook run = %+v, want the change and the fire to work regardless", res)
+	}
+	res, err = bare.Snapshot(ctx, tr, []RowInput{}, true) // the fire made cam1 vanish: nothing left to call about
+	if err != nil || res.Added+res.Changed+res.Missing+res.Back != 1 {
+		t.Fatalf("second nil-hook run = %+v, %v, want the one missing", res, err)
+	}
+	if _, err := bare.RemoveRow(ctx, tr, "cam1"); err != nil {
+		t.Fatalf("nil-hook RemoveRow: %v", err)
+	}
+}
+
+// TestOnEventsCarriesAlertFires: the alert events a snapshot fires are part
+// of the batch — after the row events, in creation order, with the
+// satisfying value/target data — so a dispatcher sees a fire exactly the way
+// Notify does.
+func TestOnEventsCarriesAlertFires(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("NVRs", "name", Column{"name", typeText}, Column{"ms", typeNumber})
+	f.snap(tr, true, RowInput{"nvr1", map[string]any{"ms": 8}})
+	f.alertAdd(tr, "slow", "", "ms", "gt", "25") // seeded false: 8 does not exceed 25
+
+	var batch []Event
+	f.svc.OnEvents = func(_ *Tracker, evs []Event) { batch = append(batch, evs...) }
+	res := f.snap(tr, true, RowInput{"nvr1", map[string]any{"ms": 30}})
+	if len(res.Fired) != 1 || res.Fired[0].Detail != "nvr1: ms 30 > 25 (was 8)" {
+		t.Fatalf("fired = %+v, want the one false→true transition", res.Fired)
+	}
+	if len(batch) != 2 || batch[0].Kind != "changed" || batch[1].Kind != "alert" {
+		t.Fatalf("batch = %+v, want the row event then the alert event", batch)
+	}
+	if e := batch[1]; e.Key != "nvr1" || e.Detail != res.Fired[0].Detail ||
+		e.Data["value"] != float64(30) || e.Data["target"] != float64(25) {
+		t.Errorf("alert event = %+v, want the fire's key, line and data", e)
+	}
+}
+
 // ── reads ──────────────────────────────────────────────────────────────────
 
 func TestListViews(t *testing.T) {

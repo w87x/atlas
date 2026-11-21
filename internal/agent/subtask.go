@@ -43,10 +43,12 @@ func (e *Engine) toolSubtask() *tools.Tool {
 		Name: "subtask", Category: "work", Base: true, Risk: tools.RiskRead, Timeout: subtaskWaitMax,
 		Description: "Run a child of yourself on one self-contained piece of work when a job splits into independent parts. The child has the same tools and memory, cannot ask the user anything, and its final answer comes back to you as the tool result. " +
 			"Give the child a crisp, complete instruction — it sees nothing of this conversation. " +
+			"An optional one-line role shapes its temperament ('pedantic verifier — question every number', 'fast skimmer — breadth over depth') without making it a separate agent. " +
 			"Call several subtasks in one turn to run them in parallel; then aggregate their results in your answer.",
 		Params: tools.Obj("input",
 			tools.Str("input", "the child's mission: a complete, self-contained instruction — everything it needs, nothing about this conversation"),
-			tools.Str("title", "optional short label for the child, for the task list")),
+			tools.Str("title", "optional short label for the child, for the task list"),
+			tools.Str("role", "optional one-line temperament for the child, folded into its mission as a '## Role' header")),
 		Run: e.runSubtask,
 	}
 }
@@ -69,6 +71,7 @@ func (e *Engine) runSubtask(ctx context.Context, env *tools.Env, raw json.RawMes
 	a, err := tools.Decode[struct {
 		Input string `json:"input"`
 		Title string `json:"title"`
+		Role  string `json:"role"`
 	}](raw)
 	if err != nil {
 		return "", err
@@ -76,6 +79,12 @@ func (e *Engine) runSubtask(ctx context.Context, env *tools.Env, raw json.RawMes
 	mission := strings.TrimSpace(a.Input)
 	if mission == "" {
 		return "", errors.New("subtask needs the child's complete instruction in input")
+	}
+	// a role is instructions, not a person: one line of temperament folded into the child's mission
+	// ("pedantic verifier — question every number", "fast skimmer — breadth over depth"); the child
+	// keeps the same id, tools and memory — no own soul, no channel to the user.
+	if role := strings.TrimSpace(a.Role); role != "" {
+		mission = "## Role\n" + textutil.Cut(role, 200) + "\n\n" + mission
 	}
 	if e.Settings == nil || e.Tasks == nil || e.DB == nil {
 		return "", errors.New("this engine has no task machinery; do the work yourself")

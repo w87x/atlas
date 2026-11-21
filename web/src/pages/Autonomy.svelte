@@ -92,6 +92,12 @@
   ];
   async function loadC() { crons = (await call('crons.list', {}, { quiet: true })) || []; }
   $effect(() => { loadC(); return listen('cron.fired', loadC); });
+  // A schedule can also wake on a tracker event instead of the clock; those are made
+  // through chat only, so this page reads the condition out and never edits it.
+  const triggerLine = (g) => {
+    const kinds = Array.isArray(g?.kinds) && g.kinds.length ? g.kinds.join('/') : typeof g?.kinds === 'string' && g.kinds ? g.kinds : 'any';
+    return [g?.tracker, kinds, g?.key, g?.column, g?.contains ? '~' + g.contains : ''].filter(Boolean).join(' · ');
+  };
 
   // ── job suggestions: what the job review (merges of near-duplicates, rewrites of jobs that keep failing) proposes ──
   let proposals = $state([]);
@@ -241,7 +247,11 @@
             {#each crons as c (c.id)}
               <tr class:off={!c.enabled}>
                 <td class="hi">{#if c.system}<Badge tone="accent">built-in</Badge> {/if}{#if c.finished_at}<Badge tone="mute" title={'Finished: ' + (c.finished_note || '')}>finished</Badge> {/if}{c.name}{#if c.issues?.length} <Badge tone="attn" title={c.issues.join('\n')}>review</Badge>{/if}</td>
-                <td class="mute nowrap">{c.expr}</td>
+                <td class="mute nowrap">
+                  {#if c.trigger?.tracker}
+                    <span class="sm dim trig" title="fires on tracker events instead of a clock — made and managed through chat">fires on: {triggerLine(c.trigger)}</span>
+                  {:else}{c.expr}{/if}
+                </td>
                 <td class="dim sm"><Tip text={c.prompt} max={280} /></td>
                 <td class="mute sm">{c.enabled ? until(c.next_run) : '—'}</td>
                 <td class="mute sm">{ago(c.last_run)}</td>
@@ -329,6 +339,7 @@
     /* phone: one scrolling line instead of a tall wrapped block */ padding: 4px 8px; border: 1px solid var(--line); background: var(--bg-1); }
   .bar { display: flex; align-items: center; gap: 8px; flex: none; }
   tr.off td { opacity: 0.45; }
+  .trig { display: inline-block; max-width: 30rem; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
   .body { padding: 18px clamp(14px, 4vw, 56px); display: flex; flex-direction: column; gap: 10px; overflow: auto; min-height: 0; flex: 1; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 8px; align-content: start; flex: 1; }
   /* unread gets its own colored cue independent of the importance badge; dismissed fades until "show dismissed" reveals it */

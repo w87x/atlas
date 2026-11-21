@@ -18,16 +18,22 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 	reg.Register(
 		&tools.Tool{
 			Name: "cron_create", Category: "autonomy", Risk: tools.RiskWrite,
-			Description: "Before creating, look at cron_list: if a similar job exists, change it with cron_update (or fold the new item into it) instead of adding another. For a list of things to watch (prices, listings, releases) prefer ONE job over one job per item. Each firing starts a fresh session with the standing prompt. Cron syntax 'min hour day month weekday' (e.g. '0 8 * * 1-5'), or @daily, @hourly, '@every 2h'. Times are in the user's timezone.",
-			Params: tools.Obj("name,expr,prompt", tools.Str("name", "short label"), tools.Str("expr", "cron expression"),
-				tools.Str("prompt", "self-contained standing request, including what to do and when the user wants a notification")),
+			Description: "Before creating, look at cron_list: if a similar job exists, change it with cron_update (or fold the new item into it) instead of adding another. For a list of things to watch (prices, listings, releases) prefer ONE job over one job per item. Each firing starts a fresh session with the standing prompt. Cron syntax 'min hour day month weekday' (e.g. '0 8 * * 1-5'), or @daily, @hourly, '@every 2h'; times are in the user's timezone; expr is optional when trigger is set, and a job may carry both. Prefer trigger to a schedule whenever what you wait for is a change a tracker already observes — a price crossing, an episode airing, a torrent appearing: the tracker's event fires the job the moment the change is seen, so no polling has to guess at a cadence. Never promise the user to watch for a change without binding the promise to a mechanism — a trigger here, or a schedule you also set.",
+			Params: tools.Obj("name,prompt", tools.Str("name", "short label"), tools.Str("expr", "cron expression (optional when trigger is set)"),
+				tools.Str("prompt", "self-contained standing request, including what to do and when the user wants a notification"),
+				triggerParam()),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
-				a, err := tools.Decode[struct{ Name, Expr, Prompt string }](raw)
+				a, err := tools.Decode[struct {
+					Name, Expr, Prompt string
+					Trigger            *Trigger
+				}](raw)
 				if err != nil {
 					return "", err
 				}
-				if err := checkDayFields(a.Expr); err != nil {
-					return "", err
+				if a.Expr != "" {
+					if err := checkDayFields(a.Expr); err != nil {
+						return "", err
+					}
 				}
 				if cs, cerr := s.Crons(ctx); cerr == nil {
 					norm := func(x string) string { return strings.ToLower(strings.Join(strings.Fields(x), " ")) }
@@ -40,17 +46,27 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 						}
 					}
 				}
-				id, err := s.SaveCron(ctx, Cron{Name: a.Name, Expr: a.Expr, Prompt: a.Prompt, Enabled: true})
+				id, err := s.SaveCron(ctx, Cron{Name: a.Name, Expr: a.Expr, Prompt: a.Prompt, Enabled: true, Trigger: a.Trigger})
 				if err != nil {
 					return "", err
 				}
-				sched, _ := cron.Parse(a.Expr)
-				return fmt.Sprintf("Cron #%d created; next run %s.", id, sched.Next(time.Now().In(s.loc(ctx))).Format("Mon 2006-01-02 15:04 MST")), nil
+				var sb strings.Builder
+				fmt.Fprintf(&sb, "Cron #%d created", id)
+				if a.Expr != "" {
+					if sched, serr := cron.Parse(a.Expr); serr == nil {
+						fmt.Fprintf(&sb, "; next run %s", sched.Next(time.Now().In(s.loc(ctx))).Format("Mon 2006-01-02 15:04 MST"))
+					}
+				}
+				if a.Trigger != nil {
+					fmt.Fprintf(&sb, "; fires on %s", a.Trigger.describe())
+				}
+				sb.WriteString(".")
+				return sb.String(), nil
 			},
 		},
 		&tools.Tool{
 			Name: "cron_list", Category: "autonomy", Risk: tools.RiskRead,
-			Description: "List scheduled jobs with their prompts (look here before creating one: change a similar job instead of adding another).",
+			Description: "List scheduled jobs with their prompts (look here before creating one: change a similar job instead of adding another). A job with a 'fires on' line is event-driven: it runs when its tracker observes a matching event, not (only) on the schedule.",
 			Params:      tools.Obj(""),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				cs, err := s.Crons(ctx)
@@ -74,21 +90,31 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 					if len(pr) > 220 {
 						pr = append(pr[:220], '…')
 					}
-					fmt.Fprintf(&sb, "#%d %q [%s] %s\n    prompt: %s\n", c.ID, c.Name, c.Expr, state, string(pr))
+					when := c.Expr
+					if c.Trigger != nil && when == "" {
+						when = "tracker events"
+					}
+					fmt.Fprintf(&sb, "#%d %q [%s] %s\n", c.ID, c.Name, when, state)
+					if c.Trigger != nil {
+						fmt.Fprintf(&sb, "    fires on: %s\n", c.Trigger.describe())
+					}
+					fmt.Fprintf(&sb, "    prompt: %s\n", string(pr))
 				}
 				return sb.String(), nil
 			},
 		},
 		&tools.Tool{
 			Name: "cron_update", Category: "autonomy", Risk: tools.RiskWrite,
-			Description: "Change a scheduled job in place: any of name, expr (cron expression), prompt, enabled. Only what you pass changes. Use it instead of creating a near-duplicate — e.g. add a new item to the prompt of the job that already checks the others. Built-in jobs are not changeable by agents.",
+			Description: "Change a scheduled job in place: any of name, expr (cron expression), prompt, enabled, trigger (fire on tracker events — the same object cron_create takes). Only what you pass changes. Use it instead of creating a near-duplicate — e.g. add a new item to the prompt of the job that already checks the others. Built-in jobs are not changeable by agents.",
 			Params: tools.Obj("id", tools.Int("id", "cron id (cron_list)"), tools.Str("name", "new label"), tools.Str("expr", "new cron expression"),
-				tools.Str("prompt", "the complete new standing prompt (it replaces the old one)"), tools.Bool("enabled", "switch it on or off")),
+				tools.Str("prompt", "the complete new standing prompt (it replaces the old one)"), tools.Bool("enabled", "switch it on or off"),
+				triggerParam()),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				a, err := tools.Decode[struct {
 					ID                 int64
 					Name, Expr, Prompt *string
 					Enabled            *bool
+					Trigger            *Trigger
 				}](raw)
 				if err != nil {
 					return "", err
@@ -98,11 +124,19 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 						return "", err
 					}
 				}
-				c, err := s.UpdateCron(ctx, a.ID, CronPatch{Name: a.Name, Expr: a.Expr, Prompt: a.Prompt, Enabled: a.Enabled})
+				c, err := s.UpdateCron(ctx, a.ID, CronPatch{Name: a.Name, Expr: a.Expr, Prompt: a.Prompt, Enabled: a.Enabled, Trigger: a.Trigger})
 				if err != nil {
 					return "", err
 				}
-				return fmt.Sprintf("Cron #%d %q updated (%s, enabled=%v).", c.ID, c.Name, c.Expr, c.Enabled), nil
+				mode := c.Expr
+				if c.Trigger != nil {
+					if mode == "" {
+						mode = "fires on " + c.Trigger.describe()
+					} else {
+						mode += "; also fires on " + c.Trigger.describe()
+					}
+				}
+				return fmt.Sprintf("Cron #%d %q updated (%s, enabled=%v).", c.ID, c.Name, mode, c.Enabled), nil
 			},
 		},
 		&tools.Tool{
@@ -159,4 +193,19 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 			},
 		},
 	)
+}
+
+// triggerParam is the `trigger` argument shared by cron_create and cron_update: the compact object
+// that makes a job event-driven. The schema is the agent's only teacher for what a tracker event is.
+func triggerParam() tools.Prop {
+	var def map[string]any
+	_ = json.Unmarshal(tools.Obj("tracker",
+		tools.Str("tracker", "name of the tracker whose events fire the job, exactly as tracker_list shows it"),
+		tools.StrList("kinds", "only these event kinds fire it: added, changed, missing, back, removed, alert — omit for any"),
+		tools.Str("key", "only the row with this key"),
+		tools.Str("column", "only when this column is among the event's changed columns; an alert's data keys are 'value' and 'target'"),
+		tools.Str("contains", "the column's new value must contain this text (case-insensitive)")),
+		&def)
+	def["description"] = "fires the job on events the tracker observed, instead of (or besides) a schedule"
+	return tools.Prop{Name: "trigger", Def: def}
 }

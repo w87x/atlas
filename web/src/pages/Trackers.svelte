@@ -76,6 +76,8 @@
 
   // an image cell, opened full-size
   let lightbox = $state(null); // { src, label }
+  // a number cell's history, opened chart-size
+  let sparkbox = $state(null); // { label, pts }
 
   // a tracker view's rows/missing_rows/alerts are counts; arrays are read too, in case the server ships the objects
   const rowCount = (t) => (Array.isArray(t.rows) ? t.rows.length : t.rows) || 0;
@@ -101,6 +103,60 @@
   const linkLabel = (u) => {
     try { const p = new URL(u); return p.hostname + (p.pathname && p.pathname !== '/' ? ' ' + p.pathname.slice(0, 18) : ''); }
     catch { return u; }
+  };
+
+  // ── the history behind a number cell ─────────────────────────────────────
+  // No new fetch: the events the card already loaded re-tell every value a column
+  // ever held — 'added' is its first one, each 'changed'/'back' event its from and
+  // to, the row's current value the last point — so a number cell can carry a chart.
+  const numVal = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(+v) ? +v : null);
+  function series(d, r, col) {
+    const cur = numVal(r.values?.[col]);
+    if (cur == null) return [];
+    // events arrive newest-first: walk back to the (re-)add, so a row that was removed
+    // and came back ends there instead of stitching to its earlier life
+    const pts = [];
+    for (const e of d.events || []) {
+      if (e.key !== r.key) continue;
+      const t = Date.parse(e.created_at) || 0;
+      if (e.kind === 'added') {
+        const v = numVal(e.data?.[col]);
+        if (v != null) pts.push([t, v]);
+        break;
+      }
+      if (e.kind === 'changed' || e.kind === 'back') {
+        const dc = e.data?.[col];
+        if (dc && typeof dc === 'object') {
+          const from = numVal(dc.from), to = numVal(dc.to);
+          if (from != null) pts.push([t, from]); // from first: one change is a vertical step at a single x
+          if (to != null) pts.push([t, to]);
+        }
+      }
+    }
+    pts.push([Date.parse(r.updated_at) || 0, cur]); // last among ties: it is the value after every event
+    return pts.sort((a, b) => a[0] - b[0]); // stable: same-timestamp points keep their push order
+  }
+  // one shape for the cell and for its lightbox — time-proportional x, value-proportional y —
+  // so opening the big chart reads as a zoom, not as a different picture
+  function xy(pts, w, h, px = 1.5, py = 1.5) {
+    const t0 = pts[0][0], span = pts[pts.length - 1][0] - t0;
+    let lo = Infinity, hi = -Infinity;
+    for (const [, v] of pts) { if (v < lo) lo = v; if (v > hi) hi = v; }
+    const flat = lo === hi;
+    return pts.map(([t, v], i) => [
+      px + (span > 0 ? (t - t0) / span : i / (pts.length - 1)) * (w - 2 * px),
+      flat ? h / 2 : py + (h - 2 * py) * (1 - (v - lo) / (hi - lo)),
+    ]);
+  }
+  const str = (a) => a.map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join(' ');
+  const numText = (v) => (Number.isInteger(v) ? v.toLocaleString() : (+v.toFixed(2)).toLocaleString());
+  const dayName = (t) => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  // "+8.2% since Nov 3" — absolute when it started at zero, ±0% when it never moved
+  const deltaOf = (pts) => {
+    const [t0, v0] = pts[0], v1 = pts[pts.length - 1][1], d = v1 - v0, s = ` since ${dayName(t0)}`;
+    if (d === 0) return `±0%${s}`;
+    if (v0 === 0) return `${d > 0 ? '+' : '−'}${numText(Math.abs(d))}${s}`;
+    return `${d > 0 ? '+' : '−'}${Math.abs((d * 100) / Math.abs(v0)).toFixed(1)}%${s}`;
   };
 
   const evTone = { added: 'ok', changed: 'accent', back: 'ok', missing: 'warn', alert: 'err', removed: 'mute' };
@@ -156,6 +212,7 @@
                 </tr></thead>
                 <tbody>
                   {#each d.rows as r (r.key)}
+                    {@const ser = Object.fromEntries(cs.filter((c) => c.type === 'number').map((c) => [c.name, series(d, r, c.name)]))}
                     <tr class:miss={r.missing} title={r.last_seen ? 'last seen ' + stamp(r.last_seen) : r.first_seen ? 'first seen ' + stamp(r.first_seen) : ''}>
                       <td class="key ellipsis"><span title={r.key}>{r.key}</span>{#if r.missing}<span class="warn sm"> missing since {ago(r.missing_since)}</span>{/if}</td>
                       {#each cs.slice(1) as c (c.name)}
@@ -166,6 +223,18 @@
                             </button>
                           {:else if c.type === 'href' && linkOf(r, c)}
                             <a class="sm ellipsis" href={linkOf(r, c)} target="_blank" rel="noopener noreferrer" title={linkOf(r, c)}>{linkLabel(linkOf(r, c))}</a>
+                          {:else if (ser[c.name] || []).length > 1}
+                            {@const pts = ser[c.name]}
+                            {@const a = xy(pts, 64, 16)}
+                            <button type="button" class="numbtn" title="{c.name} history — click for the big chart" onclick={() => (sparkbox = { label: `${t.name} · ${r.key} · ${c.name}`, pts })}>
+                              {cell(r, c)}
+                              <svg class="spark" width="64" height="16" viewBox="0 0 64 16" aria-hidden="true">
+                                <polygon class="area" points={`${a[a.length - 1][0].toFixed(1)},15.5 ${str(a)} ${a[0][0].toFixed(1)},15.5`} />
+                                <polyline class="line" points={str(a)} />
+                                <circle class="dot" cx={a[a.length - 1][0]} cy={a[a.length - 1][1]} r="1" />
+                              </svg>
+                              <span class="glyph"><Icon name="graph" size={10} /></span>
+                            </button>
                           {:else}{cell(r, c)}{/if}
                         </td>
                       {/each}
@@ -222,6 +291,35 @@
   {/if}
 </Modal>
 
+<!-- one number cell, opened chart-size: the table row carries the value, this carries its story -->
+<Modal open={!!sparkbox} onclose={() => (sparkbox = null)} title={sparkbox?.label || ''} width={620}>
+  {#if sparkbox}
+    {@const pts = sparkbox.pts}
+    {@const a = xy(pts, 600, 240, 10, 18)}
+    {@const vs = pts.map((p) => p[1])}
+    {@const lo = Math.min(...vs)}
+    {@const hi = Math.max(...vs)}
+    <div class="row wrap gap-8">
+      <span class="hi">{numText(vs[0])} → {numText(vs[vs.length - 1])}</span>
+      <span class="sm dim">{deltaOf(pts)}</span>
+    </div>
+    <svg class="chart" viewBox="0 0 600 240" width="100%" role="img" aria-label={sparkbox.label}>
+      {#if hi !== lo}<polygon class="area" points={`${a[a.length - 1][0].toFixed(1)},222 ${str(a)} ${a[0][0].toFixed(1)},222`} />{/if}
+      <polyline class="line" points={str(a)} />
+      {#if hi === lo}
+        <text class="tlab" x="300" y="112" text-anchor="middle">{numText(hi)} · flat</text>
+      {:else}
+        {@const imax = vs.indexOf(hi)}
+        {@const imin = vs.indexOf(lo)}
+        <text class="tlab" x={Math.max(36, Math.min(564, a[imax][0]))} y={Math.max(9, a[imax][1] - 6)} text-anchor="middle">max {numText(hi)}</text>
+        <text class="tlab" x={Math.max(36, Math.min(564, a[imin][0]))} y={Math.min(232, a[imin][1] + 12)} text-anchor="middle">min {numText(lo)}</text>
+      {/if}
+      <circle class="dot" cx={a[a.length - 1][0]} cy={a[a.length - 1][1]} r="2" />
+    </svg>
+    <div class="sm mute ctr">{ago(pts[0][0])} ago · {stamp(pts[0][0])} → {stamp(pts[pts.length - 1][0])} · {pts.length} points</div>
+  {/if}
+</Modal>
+
 <style>
   .pg { display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 0; }
   .bar { display: flex; align-items: center; gap: 8px; flex: none; }
@@ -236,6 +334,18 @@
   td.lk a:hover { color: var(--accent-hi); text-decoration: none; }
   .thumbbtn { padding: 0; border: 1px solid var(--line-2); background: var(--bg-2); line-height: 0; cursor: zoom-in; }
   .thumb { max-height: 22px; max-width: 90px; display: inline-block; }
+  .numbtn { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: zoom-in; }
+  .numbtn:hover { color: var(--fg-hi); }
+  .glyph { color: var(--fg-faint); }
+  .numbtn:hover .glyph { color: var(--accent); }
+  .spark, .chart { display: block; }
+  .spark { flex: none; }
+  .spark .line, .chart .line { fill: none; stroke: var(--fg-dim); }
+  .chart .line { stroke-width: 1.5; }
+  .spark .area, .chart .area { fill: var(--fg-dim); fill-opacity: 0.12; }
+  .spark .dot, .chart .dot { fill: var(--accent); }
+  .chart .tlab { fill: var(--fg-mute); font-size: 10px; }
+  .ctr { text-align: center; }
   td.ops, th.ops { width: 26px; text-align: center; padding-left: 2px; padding-right: 2px; }
   .rowdel { background: none; border: 0; padding: 1px; color: var(--fg-faint); cursor: pointer; }
   .rowdel:hover { color: var(--err); }

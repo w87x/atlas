@@ -134,10 +134,11 @@ type jobRow struct {
 	Expr    string
 	Prompt  string
 	Enabled bool
+	Trigger *Trigger
 }
 
 func (s *Service) activeJobs(ctx context.Context) []jobRow {
-	rows, err := s.DB.Query(ctx, `SELECT id, name, agent, expr, prompt, enabled FROM crons WHERE NOT system AND enabled AND finished_at IS NULL ORDER BY id`)
+	rows, err := s.DB.Query(ctx, `SELECT id, name, agent, expr, prompt, enabled, trigger FROM crons WHERE NOT system AND enabled AND finished_at IS NULL ORDER BY id`)
 	if err != nil {
 		return nil
 	}
@@ -145,7 +146,7 @@ func (s *Service) activeJobs(ctx context.Context) []jobRow {
 	var out []jobRow
 	for rows.Next() {
 		var j jobRow
-		if rows.Scan(&j.ID, &j.Name, &j.Agent, &j.Expr, &j.Prompt, &j.Enabled) == nil {
+		if rows.Scan(&j.ID, &j.Name, &j.Agent, &j.Expr, &j.Prompt, &j.Enabled, &j.Trigger) == nil {
 			out = append(out, j)
 		}
 	}
@@ -206,8 +207,15 @@ func (s *Service) ReviewJobs(ctx context.Context) (int, error) {
 	made := 0
 	jobs := s.activeJobs(ctx)
 
-	// merge: clusters of jobs that read like the same check
-	for _, c := range clusterJobs(jobs, 0.5) {
+	// merge: clusters of jobs that read like the same check — never the event-driven ones, though: a
+	// merged prompt is standing words on a schedule, and what fires a trigger cannot survive the merge
+	var scheduled []jobRow
+	for _, j := range jobs {
+		if j.Trigger == nil {
+			scheduled = append(scheduled, j)
+		}
+	}
+	for _, c := range clusterJobs(scheduled, 0.5) {
 		if len(c) > 6 {
 			c = c[:6]
 		}
@@ -416,6 +424,9 @@ func (s *Service) UndoJobProposal(ctx context.Context, id int64) error {
 		}
 		c.ID = cid
 		c.Enabled = true // a job that was merged away comes back switched on
+		// cron_history predates triggers: undo restores what it recorded and keeps the trigger the row
+		// carries, so undoing a change cannot strip a job of what fires it
+		_ = s.DB.QueryRow(ctx, `SELECT trigger FROM crons WHERE id=$1`, cid).Scan(&c.Trigger)
 		if _, err := s.SaveCronWhy(ctx, c, fmt.Sprintf("undo of job proposal #%d", id)); err != nil {
 			return err
 		}
@@ -477,7 +488,7 @@ func (s *Service) sweepCronBriefings(ctx context.Context) {
 	}
 	for rows.Next() {
 		var c Cron
-		if rows.Scan(&c.ID, &c.Name, &c.Agent, &c.Expr, &c.Prompt, &c.Enabled, &c.System, &c.LastRun, &c.NextRun, &c.FinishedAt, &c.FinishedNote) == nil {
+		if rows.Scan(&c.ID, &c.Name, &c.Agent, &c.Expr, &c.Prompt, &c.Enabled, &c.System, &c.LastRun, &c.NextRun, &c.FinishedAt, &c.FinishedNote, &c.Trigger) == nil {
 			runners[c.Name] = c
 		}
 	}

@@ -10,9 +10,9 @@
 // the alert state alone instead of clearing it.
 //
 // Everything a snapshot does — row writes, events, alert transitions —
-// happens in one transaction, and the Notify/Brief callbacks run only after
-// it commits; a notification therefore always names something that is
-// durably true.
+// happens in one transaction, and the Notify/Brief callbacks and the
+// OnEvents hook run only after it commits; a notification — and a dispatched
+// event just as much — therefore always names something that is durably true.
 package tracker
 
 import (
@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"sort"
 	"strconv"
@@ -128,6 +129,15 @@ type Service struct {
 	// body the one-line detail. Either may be nil: firing works regardless.
 	Notify func(title, body string)
 	Brief  func(title, body string)
+	// OnEvents is the app's event dispatch — event-triggered intents hang
+	// off it. One synchronous call per committed run, after its transaction
+	// commits (never inside it: a dispatched intent must act on a durably
+	// true fact, like a notification), with every event that run produced
+	// in creation order: added/changed/missing/back from the rows,
+	// "removed" from RemoveRow, and the alert events a snapshot fired.
+	// Nil means "not installed" (runs work regardless), and a run that
+	// produced no events never calls it.
+	OnEvents func(t *Tracker, events []Event)
 }
 
 // New returns a tracker service keeping its tables in db.
@@ -624,13 +634,9 @@ func merge(stored, observed map[string]any) map[string]any {
 	return out
 }
 
-func addEvent(ctx context.Context, tx pgx.Tx, trackerID int64, kind, key, detail string, data map[string]any) error {
-	_, err := addEventRet(ctx, tx, trackerID, kind, key, detail, data)
-	return err
-}
-
-// addEventRet writes one row event and returns it with its id and created_at —
-// the plain addEvent otherwise ignores those (the snapshot counts its own).
+// addEventRet writes one event — row or alert — and returns it with its id
+// and created_at: every caller wants the event back (the snapshot batches the
+// run's events for OnEvents; RemoveRow hands its caller the event it made).
 func addEventRet(ctx context.Context, tx pgx.Tx, trackerID int64, kind, key, detail string, data map[string]any) (*Event, error) {
 	b, err := json.Marshal(data)
 	if err != nil {
@@ -652,9 +658,13 @@ func addEventRet(ctx context.Context, tx pgx.Tx, trackerID int64, kind, key, det
 // writes, the events they produce, missing-marking for a complete snapshot,
 // and the alert transitions — all or nothing. Identical re-submissions
 // produce zero events. The Notify and Brief callbacks run after the commit,
-// one call per fired alert.
+// one call per fired alert; OnEvents runs there too, once, with every event
+// the run produced.
 func (s *Service) Snapshot(ctx context.Context, t *Tracker, rows []RowInput, complete bool) (SnapResult, error) {
 	res := SnapResult{Errors: []string{}, Fired: []FiredAlert{}}
+	// batch is every event this run creates, collected in creation order —
+	// OnEvents gets the run's whole story once, after the commit.
+	var batch []Event
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return res, err
@@ -688,9 +698,11 @@ func (s *Service) Snapshot(ctx context.Context, t *Tracker, rows []RowInput, com
 			if err != nil {
 				return res, err
 			}
-			if err := addEvent(ctx, tx, t.ID, "added", e.key, "added", e.vals); err != nil {
+			ev, err := addEventRet(ctx, tx, t.ID, "added", e.key, "added", e.vals)
+			if err != nil {
 				return res, err
 			}
+			batch = append(batch, *ev)
 			res.Added++
 			cur[e.key] = rowState{values: e.vals}
 			continue
@@ -719,9 +731,11 @@ func (s *Service) Snapshot(ctx context.Context, t *Tracker, rows []RowInput, com
 				WHERE tracker_id = $2 AND key = $3`, mustJSON(merged), t.ID, e.key); err != nil {
 				return res, err
 			}
-			if err := addEvent(ctx, tx, t.ID, kind, e.key, detail, data); err != nil {
+			ev, err := addEventRet(ctx, tx, t.ID, kind, e.key, detail, data)
+			if err != nil {
 				return res, err
 			}
+			batch = append(batch, *ev)
 			if kind == "changed" {
 				res.Changed++
 			} else {
@@ -747,17 +761,21 @@ func (s *Service) Snapshot(ctx context.Context, t *Tracker, rows []RowInput, com
 				WHERE tracker_id = $1 AND key = $2`, t.ID, k); err != nil {
 				return res, err
 			}
-			if err := addEvent(ctx, tx, t.ID, "missing", k, "missing", map[string]any{}); err != nil {
+			ev, err := addEventRet(ctx, tx, t.ID, "missing", k, "missing", map[string]any{})
+			if err != nil {
 				return res, err
 			}
+			batch = append(batch, *ev)
 			res.Missing++
 			cur[k] = rowState{values: cur[k].values, missing: true}
 		}
 	}
 
-	if err := s.evaluateAlerts(ctx, tx, t, cur, prev, &res); err != nil {
+	alertEvents, err := s.evaluateAlerts(ctx, tx, t, cur, prev, &res)
+	if err != nil {
 		return res, err
 	}
+	batch = append(batch, alertEvents...) // alert events are part of the run's story
 	if err := tx.Commit(ctx); err != nil {
 		return res, err
 	}
@@ -770,7 +788,27 @@ func (s *Service) Snapshot(ctx context.Context, t *Tracker, rows []RowInput, com
 			s.Brief(title, f.Detail)
 		}
 	}
+	// and after it too, once, the whole batch — rows and alerts — for the
+	// app to dispatch intents off the run as it happened.
+	s.dispatchEvents(t, batch)
 	return res, nil
+}
+
+// dispatchEvents is the guarded OnEvents call, the way Notify and Brief are
+// guarded: nil (hook not installed) or an empty batch is simply a no-op, and
+// a panicking dispatcher is survived and logged — the run is committed
+// already, and a broken listener must not turn a durable success into a
+// crash in whoever ran it.
+func (s *Service) dispatchEvents(t *Tracker, events []Event) {
+	if s.OnEvents == nil || len(events) == 0 {
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("tracker %q: OnEvents panicked: %v", t.Name, r)
+		}
+	}()
+	s.OnEvents(t, events)
 }
 
 func mustJSON(v map[string]any) []byte {
@@ -876,16 +914,19 @@ func alertDetail(a Alert, key string, value, target any, was any, had bool) stri
 }
 
 // evaluateAlerts runs every alert of the tracker over the post-write states,
-// inside the snapshot's transaction. Firing needs a real transition —
-// false→true or unknown→true — so a condition that already held when the
-// alert was created (seeded "true" at AlertAdd, silently) or that keeps
-// holding never re-fires. A false result only moves the state, unread;
-// an unknown result leaves the state untouched: unobserved is not false.
-func (s *Service) evaluateAlerts(ctx context.Context, tx pgx.Tx, t *Tracker, cur map[string]rowState, prev map[string]map[string]any, res *SnapResult) error {
+// inside the snapshot's transaction, and returns the alert events this run
+// fired (the snapshot batches them for OnEvents like its own row events).
+// Firing needs a real transition — false→true or unknown→true — so a
+// condition that already held when the alert was created (seeded "true" at
+// AlertAdd, silently) or that keeps holding never re-fires. A false result
+// only moves the state, unread; an unknown result leaves the state
+// untouched: unobserved is not false.
+func (s *Service) evaluateAlerts(ctx context.Context, tx pgx.Tx, t *Tracker, cur map[string]rowState, prev map[string]map[string]any, res *SnapResult) ([]Event, error) {
 	alerts, err := loadAlerts(ctx, tx, t.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var fired []Event
 	for _, a := range alerts {
 		typ, ok := t.typeOf(a.Column)
 		if !ok {
@@ -903,29 +944,31 @@ func (s *Service) evaluateAlerts(ctx context.Context, tx pgx.Tx, t *Tracker, cur
 			if err := tx.QueryRow(ctx, `
 				UPDATE tracker_alerts SET state = 'true', fired_count = fired_count + 1, last_fired_at = now()
 				WHERE id = $1 RETURNING fired_count, last_fired_at`, a.ID).Scan(&fc, &lf); err != nil {
-				return err
+				return nil, err
 			}
-			fired := a
-			fired.State = "true"
-			fired.FiredCount = fc
-			fired.LastFiredAt = &lf
+			firedAlert := a
+			firedAlert.State = "true"
+			firedAlert.FiredCount = fc
+			firedAlert.LastFiredAt = &lf
 			var was any
 			had := false
 			if pv, pok := prev[satKey]; pok {
 				was, had = pv[a.Column]
 			}
 			detail := alertDetail(a, satKey, satVal, target, was, had)
-			if err := addEvent(ctx, tx, t.ID, "alert", satKey, detail, map[string]any{"value": satVal, "target": target}); err != nil {
-				return err
+			ev, err := addEventRet(ctx, tx, t.ID, "alert", satKey, detail, map[string]any{"value": satVal, "target": target})
+			if err != nil {
+				return nil, err
 			}
-			res.Fired = append(res.Fired, FiredAlert{Alert: fired, Detail: detail})
+			fired = append(fired, *ev)
+			res.Fired = append(res.Fired, FiredAlert{Alert: firedAlert, Detail: detail})
 		case result == "false" && a.State != "false":
 			if _, err := tx.Exec(ctx, `UPDATE tracker_alerts SET state = 'false' WHERE id = $1`, a.ID); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
-	return nil
+	return fired, nil
 }
 
 // AlertAdd stores one alert. The condition is validated against the tracker's
@@ -1007,8 +1050,9 @@ func (s *Service) RemoveAlert(ctx context.Context, id int64) error {
 // item", distinct from a complete snapshot marking it missing (rows keep, a
 // removal goes). The action is written as a "removed" event carrying the last
 // known values, so the log shows what went and when; the row only comes back
-// if a later snapshot lists it again (addEventRet exists for the tool layer to
-// name the event it just made).
+// if a later snapshot lists it again. The event reaches the tool layer as
+// the return value and OnEvents as a one-event batch — a removal dispatches
+// intents like any row event.
 func (s *Service) RemoveRow(ctx context.Context, t *Tracker, key string) (*Event, error) {
 	key = strings.TrimSpace(key)
 	if key == "" {
@@ -1041,6 +1085,7 @@ func (s *Service) RemoveRow(ctx context.Context, t *Tracker, key string) (*Event
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	s.dispatchEvents(t, []Event{*ev}) // after the commit, like the snapshot's batch
 	return ev, nil
 }
 
