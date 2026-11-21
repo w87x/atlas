@@ -244,8 +244,8 @@
   .w-c .wid { display: none; }
   /* ── phone layout ── */
   .backdrop { position: fixed; inset: 0; z-index: 110; background: rgba(0, 0, 0, 0.6); border: 0; padding: 0; }
-  .shell.mobile { --sat: max(env(safe-area-inset-top), var(--ios-safari-top-floor, 0px)); grid-template-columns: minmax(0, 1fr); grid-template-rows: calc(38px + var(--sat)) minmax(0, 1fr) auto; grid-template-areas: 'top' 'main' 'tabs'; height: 100dvh; }
-  .shell.mobile .top { padding-top: var(--sat); gap: 8px; }
+  .shell.mobile { --sat: max(env(safe-area-inset-top), var(--ios-safari-top-floor, 0px)); grid-template-columns: minmax(0, 1fr); grid-template-rows: calc(46px + var(--sat)) minmax(0, 1fr) auto; grid-template-areas: 'top' 'main' 'tabs'; height: 100dvh; }
+  .shell.mobile .top { padding-top: var(--sat); padding-left: var(--gl); padding-right: var(--gr); gap: 8px; align-items: center; }
   .shell.mobile .brand .wm, .shell.mobile .sep, .shell.mobile .act { display: none; }
   .shell.mobile .wid { display: none; }
   .shell.mobile.sheet .wid { display: flex; position: fixed; z-index: 100; left: 0; right: 0; bottom: 0; top: calc(64px + var(--sat)); background: var(--bg); border-left: 0; border-top: 1px solid var(--line-3); box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.6); padding-bottom: env(safe-area-inset-bottom); }
@@ -266,6 +266,7 @@
   .shell.mobile :global(table.t td[colspan]) { flex: 1 1 100%; }
   .shell.mobile :global(table.t td.end) { margin-left: auto; }
   .shell.mobile :global(.btn), .shell.mobile :global(button.tab) { min-height: 36px; }
+  .shell.mobile :global(.updstamp) { display: none; }
   .shell.mobile :global(.bar) { flex-wrap: wrap; row-gap: 6px; }
   .shell.mobile .nav { display: none; }
   .shell.mobile .nav-old { background: var(--bg); position: fixed; z-index: 120; top: 0; bottom: 0; left: 0; width: 236px; padding-top: calc(env(safe-area-inset-top) + 8px); transform: translateX(-102%); transition: transform 0.2s ease; box-shadow: 8px 0 28px rgba(0, 0, 0, 0.6); overflow: auto; }

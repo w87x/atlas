@@ -4,6 +4,7 @@
   // The agent submits snapshots; rows missing from a complete one are kept dimmed, never deleted; alerts
   // are conditions that fire on a real transition. This page reads and deletes — everything else happens in chat.
   import { S, call, confirmBox, ago, stamp, go, toast } from '../lib/store.svelte.js';
+  import { masonry } from '../lib/masonry.js';
   import Panel from '../lib/ui/Panel.svelte';
   import Button from '../lib/ui/Button.svelte';
   import Badge from '../lib/ui/Badge.svelte';
@@ -127,14 +128,14 @@
         <div class="row end"><Button size="sm" variant="ghost" onclick={load}><Icon name="refresh" size={11} /> Refresh</Button></div>
       </Panel>
     {:else}
-      <div class="stack">
+      <div class="masonry" use:masonry style="--mw: 430px">
         {#each list as t (t.id)}
           <Panel title={t.name} collapsible bind:open={exp[t.id]}>
             {#snippet right()}
               <Badge tone="mute" title="rows in the last snapshot">{rowCount(t)} row{rowCount(t) === 1 ? '' : 's'}</Badge>
               <Badge tone={missingCount(t) > 0 ? 'warn' : 'mute'} title="rows that vanished from a complete snapshot — kept dimmed, never deleted">{missingCount(t)} missing</Badge>
               <Badge tone={alertFired(t) ? 'attn' : 'mute'} title="alerts watching this tracker">{alertCount(t)} alert{alertCount(t) === 1 ? '' : 's'}</Badge>
-              <span class="sm mute nowrap" title={stamp(t.updated_at)}>updated {ago(t.updated_at)}</span>
+              <span class="sm mute nowrap updstamp" title={stamp(t.updated_at)}>updated {ago(t.updated_at)}</span>
               <Button size="sm" variant="ghost" title="Ask Wintermute to refresh this tracker now — it re-checks the sources and submits a fresh snapshot" onclick={() => askRefresh(t)}><Icon name="refresh" size={11} /></Button>
               <Button size="sm" variant="ghost" title="Delete tracker" onclick={() => del(t)}><Icon name="trash" size={11} /></Button>
             {/snippet}
@@ -225,7 +226,6 @@
   .pg { display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 0; }
   .bar { display: flex; align-items: center; gap: 8px; flex: none; }
   .body { flex: 1; min-height: 0; }
-  .stack { display: flex; flex-direction: column; gap: 8px; }
   .eg { padding: 6px 9px; background: var(--bg-2); border: 1px dashed var(--line-2); color: var(--fg-dim); font-size: var(--fs-sm); overflow-wrap: anywhere; }
   table.t { font-size: var(--fs-sm); }
   th.num, td.num { text-align: right; }
