@@ -575,15 +575,20 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 			status, errMsg = "failed", err.Error()
 			return res, err
 		}
+		if len(resp.ToolCalls) > 0 {
+			postInterim(ctx, e, spec, p.Name, resp.Content)
+		}
 		if len(resp.ToolCalls) == 0 {
 			if pending := drainPeek(spec.Steer); pending {
-				continue // a steering message arrived during generation: take another turn
+				postInterim(ctx, e, spec, p.Name, resp.Content) // answered mid-steer: keep the line, then take the new turn
+				continue                                        // a steering message arrived during generation: take another turn
 			}
 			// A model that cannot (or will not) use the tool-calling interface sometimes WRITES the call — "[Tool: x] → done" or a line
 			// "x(args)" — and then invents the result, ending the run with a report of things that never happened. Send it back, up
 			// to twice, to make the real call.
 			if name := e.pseudoToolCall(resp.Content); name != "" && pseudoNudges < 2 {
 				pseudoNudges++
+				postInterim(ctx, e, spec, p.Name, resp.Content) // it claimed actions it did not take: the user should see the claim
 				_ = add(Msg{Message: llm.Message{Role: "user", Content: fmt.Sprintf("[system] Your reply contains a call to %s written out as text. Nothing was executed, so any result in it is invented. Make the call now through the tool-calling interface (not as text), wait for its real result, then continue. If you do not have that tool, say so plainly instead of pretending.", name)}, Provenance: "system"})
 				continue
 			}
@@ -652,4 +657,19 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 	res.Text = "[partial — " + res.Aborted + "] " + strings.TrimSpace(resp.Content)
 	_, _ = e.Sessions.Append(ctx, sess.ID, Msg{Message: llm.Message{Role: "assistant", Content: resp.Content}, Provenance: "agent"})
 	return res, nil
+}
+
+// postInterim mirrors the run's live narration into the chat it belongs to: a progress line the model
+// says while calling tools (or while about to take another turn) becomes a dimmed interim message, so the
+// dialog the user watched stream past survives after the run's thinking tile closes. Web chats only —
+// delegated subtasks carry no chat channel and stay silent, and non-interactive engines post nothing.
+func postInterim(ctx context.Context, e *Engine, spec RunSpec, agent, text string) {
+	if !spec.Interactive || spec.Channel != "web" || strings.TrimSpace(text) == "" {
+		return
+	}
+	var taskID int64
+	if spec.Task != nil {
+		taskID = spec.Task.ID
+	}
+	e.logChatFull(ctx, "agent", agent, text, spec.Channel, spec.Topic, taskID, nil, false, true)
 }

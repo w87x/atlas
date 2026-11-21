@@ -270,7 +270,7 @@
           {:else if m.role === 'system'}
             <div class="m sys" class:bad={m.text.startsWith('Error')}><span class="who">system:</span><span class="tx pre">{m.text}</span></div>
           {:else}
-            <div class="m agent"><span class="who"><span class="gl"><Glyph name={m.agent} /></span>{me}:</span><span class="tx"><RichMessage text={m.text} /></span><span class="ts" title={stamp(m.created_at)}>{clock(m.created_at)}</span></div>
+            <div class="m agent" class:interim={m.interim}><span class="who"><span class="gl"><Glyph name={m.agent} /></span>{me}:</span><span class="tx"><RichMessage text={m.text} /></span><span class="ts" title={stamp(m.created_at)}>{clock(m.created_at)}</span></div>
           {/if}
         {/if}
       {:else}
@@ -428,6 +428,10 @@
   .who { flex: none; font-weight: 600; }
   .agent .who { color: var(--fg-hi); }
   .agent .tx { color: var(--fg); }
+  /* interim: the run's one-line progress notes between tool calls — present but de-emphasized */
+  .agent.interim .who { color: var(--fg-dim); white-space: nowrap; }
+  .agent.interim .tx { color: var(--fg-dim); }
+  .agent.interim .ts { opacity: 0.6; }
   .user { margin-left: 22px; }
   .user .who { color: var(--accent); }
   .user .tx { color: var(--accent-hi); }

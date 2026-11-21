@@ -78,7 +78,7 @@ func (e *Engine) UserMessage(ctx context.Context, m UserMsg) error {
 	e.mu.Lock()
 	working := e.chatRun[key] != nil
 	e.mu.Unlock()
-	userMsg := e.logChatFull(ctx, "user", "", m.Text, m.Channel, m.Topic, 0, imageIDs, working)
+	userMsg := e.logChatFull(ctx, "user", "", m.Text, m.Channel, m.Topic, 0, imageIDs, working, false)
 	e.touchChat(ctx, m.Channel, m.Topic)
 	if m.Channel == "web" && m.Topic != "" && m.Text != "" { // a provisional title straight from the first message; a model refines it later
 		if r, err := e.DB.Exec(ctx, `UPDATE chats SET title=$2 WHERE topic=$1 AND auto_title AND title=''`, m.Topic, briefText(m.Text, 40)); err == nil && r.RowsAffected() > 0 {

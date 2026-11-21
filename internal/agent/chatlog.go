@@ -19,6 +19,9 @@ type ChatMsg struct {
 	Images []int64 `json:"images"` // artifact ids of attached pictures
 	// Steered marks a user message sent while an agent was already working: it steers the running turn.
 	Steered bool `json:"steered,omitempty"`
+	// Interim marks an agent progress note posted between tool calls: rendered dimmed, it keeps the
+	// run's live narration in the dialog after the thinking tile is gone.
+	Interim bool `json:"interim,omitempty"`
 	// MovedFrom is the chat a message came from when chats were merged (MovedTitle its title).
 	MovedFrom  string    `json:"moved_from,omitempty"`
 	MovedTitle string    `json:"moved_title,omitempty"`
@@ -33,18 +36,18 @@ func (e *Engine) logChat(ctx context.Context, role, agent, text, channel, topic 
 }
 
 func (e *Engine) logChatImages(ctx context.Context, role, agent, text, channel, topic string, taskID int64, images []int64) ChatMsg {
-	return e.logChatFull(ctx, role, agent, text, channel, topic, taskID, images, false)
+	return e.logChatFull(ctx, role, agent, text, channel, topic, taskID, images, false, false)
 }
 
-func (e *Engine) logChatFull(ctx context.Context, role, agent, text, channel, topic string, taskID int64, images []int64, steered bool) ChatMsg {
-	m := ChatMsg{Role: role, Agent: agent, Text: text, Channel: channel, Topic: topic, Images: imgs(images), Steered: steered}
+func (e *Engine) logChatFull(ctx context.Context, role, agent, text, channel, topic string, taskID int64, images []int64, steered, interim bool) ChatMsg {
+	m := ChatMsg{Role: role, Agent: agent, Text: text, Channel: channel, Topic: topic, Images: imgs(images), Steered: steered, Interim: interim}
 	var tid *int64
 	if taskID != 0 {
 		tid = &taskID
 		m.TaskID = tid
 	}
-	_ = e.DB.QueryRow(ctx, `INSERT INTO chat_messages(role,agent,text,channel,topic,task_id,images,steered) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,created_at`,
-		role, agent, textutil.Clean(text), channel, topic, tid, m.Images, steered).Scan(&m.ID, &m.CreatedAt)
+	_ = e.DB.QueryRow(ctx, `INSERT INTO chat_messages(role,agent,text,channel,topic,task_id,images,steered,interim) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,created_at`,
+		role, agent, textutil.Clean(text), channel, topic, tid, m.Images, steered, interim).Scan(&m.ID, &m.CreatedAt)
 	e.Emit("chat.message", m)
 	return m
 }
@@ -54,7 +57,7 @@ func (e *Engine) ChatHistory(ctx context.Context, channel, topic string, limit i
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	rows, err := e.DB.Query(ctx, `SELECT x.id,x.role,x.agent,x.text,x.channel,x.topic,x.task_id,x.created_at,x.images,x.steered,x.moved_from,CASE WHEN x.moved_from='' THEN '' ELSE COALESCE(NULLIF(c.title,''),'a merged chat') END FROM
+	rows, err := e.DB.Query(ctx, `SELECT x.id,x.role,x.agent,x.text,x.channel,x.topic,x.task_id,x.created_at,x.images,x.steered,x.interim,x.moved_from,CASE WHEN x.moved_from='' THEN '' ELSE COALESCE(NULLIF(c.title,''),'a merged chat') END FROM
 		(SELECT * FROM chat_messages WHERE channel=$1 AND topic=$2 ORDER BY id DESC LIMIT $3) x LEFT JOIN chats c ON c.topic=x.moved_from AND x.moved_from<>'' ORDER BY x.id`, channel, topic, limit)
 	if err != nil {
 		return nil, err
@@ -63,7 +66,7 @@ func (e *Engine) ChatHistory(ctx context.Context, channel, topic string, limit i
 	var out []ChatMsg
 	for rows.Next() {
 		var m ChatMsg
-		if err := rows.Scan(&m.ID, &m.Role, &m.Agent, &m.Text, &m.Channel, &m.Topic, &m.TaskID, &m.CreatedAt, &m.Images, &m.Steered, &m.MovedFrom, &m.MovedTitle); err != nil {
+		if err := rows.Scan(&m.ID, &m.Role, &m.Agent, &m.Text, &m.Channel, &m.Topic, &m.TaskID, &m.CreatedAt, &m.Images, &m.Steered, &m.Interim, &m.MovedFrom, &m.MovedTitle); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
