@@ -53,6 +53,6 @@
   .it :global(.led) { margin-top: 5px; }
   .bd { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .ti { color: var(--fg-hi); } .unread .ti { font-weight: 600; }
-  .tx { font-size: var(--fs-sm); color: var(--fg-mute); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .tx { font-size: var(--fs-sm); color: var(--fg-mute); white-space: pre-wrap; overflow-wrap: anywhere; }
   .ag { font-size: 10px; color: var(--fg-faint); flex: none; padding-top: 2px; }
 </style>

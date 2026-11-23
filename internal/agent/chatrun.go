@@ -9,6 +9,7 @@ import (
 
 	"atlas/internal/llm"
 	"atlas/internal/memory"
+	"atlas/internal/settings"
 	"atlas/internal/tasks"
 	"atlas/internal/textutil"
 )
@@ -23,6 +24,10 @@ func (e *Engine) UserMessage(ctx context.Context, m UserMsg) error {
 	}
 	if m.Channel == "" {
 		m.Channel = "web"
+	}
+	if m.Channel == "web" && m.Topic == "" {
+		e.routeMu.Lock()
+		defer e.routeMu.Unlock()
 	}
 	var mimes []string
 	if len(m.Images) > 0 {
@@ -63,6 +68,14 @@ func (e *Engine) UserMessage(ctx context.Context, m UserMsg) error {
 		e.mu.Unlock()
 		return nil
 	}
+	var routedTitle string
+	if m.Channel == "web" && m.Topic == "" {
+		if dest, ok := e.routeMain(ctx, m.Text); ok {
+			m.Topic = dest.Topic
+			key = ChatKey(m.Channel, m.Topic)
+			routedTitle = dest.Title
+		}
+	}
 	var imageIDs []int64
 	for i, u := range m.Images {
 		name := strings.TrimSpace(u.Name)
@@ -74,6 +87,9 @@ func (e *Engine) UserMessage(ctx context.Context, m UserMsg) error {
 			return err
 		}
 		imageIDs = append(imageIDs, id)
+	}
+	if routedTitle != "" {
+		e.Emit("chat.routed", map[string]any{"from": "", "to": m.Topic, "project": routedTitle})
 	}
 	e.mu.Lock()
 	working := e.chatRun[key] != nil
@@ -143,7 +159,11 @@ func (e *Engine) chatLoop(ctx context.Context, m UserMsg, images []int64, key st
 	for {
 		// the planner pre-step (see plan.go): one cheap, bounded classification of the message ahead of
 		// the main run — talk is noted and forgotten, work gets a plan card before anything has happened.
-		plan, planned := e.classify(ctx, input)
+		var plan Plan
+		var planned bool
+		if !settings.Load(ctx, e.Settings, settings.KeyGeneral, settings.General{}).PlannerOff {
+			plan, planned = e.classify(ctx, input)
+		}
 		if planned {
 			e.Emit("run.plan", map[string]any{"run": ar.Info.ID, "kind": plan.Kind, "title": plan.Title, "steps": plan.Steps})
 		}

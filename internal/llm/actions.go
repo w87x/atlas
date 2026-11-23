@@ -19,6 +19,7 @@ type Action struct {
 // Actions is every behind-the-scenes model use that can be re-assigned. The defaults are what the code used before the list existed.
 var Actions = []Action{
 	{"plan", "Classify and decompose each message (the front door)", "Chat", "aux"},
+	{"chat_routing", "Route new Main messages to conversations", "Chat", "aux"},
 	{"chat_naming", "Name chats, suggest projects, summarise merged chats", "Chat", "aux"},
 	{"background_summary", "Summarise finished background work", "Chat", "aux"},
 	{"compaction", "Compact a long conversation", "Chat", "aux"},

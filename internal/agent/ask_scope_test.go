@@ -44,8 +44,15 @@ func TestPendingQuestionCarriesItsChatInEventsAndSnapshots(t *testing.T) {
 func TestStopChatCancelsItsQuestion(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	h.fake.Handler = func(_ map[string]any, call int) testutil.Reply {
-		if call == 0 {
+	h.fake.Handler = func(req map[string]any, _ int) testutil.Reply {
+		_, sys, _ := msgAt(req, 0)
+		if sys == routePrompt {
+			return testutil.Reply{Content: `{"destination":"main"}`}
+		}
+		if sys == planPrompt {
+			return testutil.Reply{Content: `{"kind":"convo"}`}
+		}
+		if len(h.e.PendingAsks()) == 0 {
 			return testutil.Reply{Tools: []llm.ToolCall{{ID: "t1", Name: "ask_user", Arguments: `{"question":"Which one?"}`}}}
 		}
 		return testutil.Reply{Content: "ok"}

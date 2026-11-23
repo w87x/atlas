@@ -84,24 +84,13 @@ func planSteps(in []string) []string {
 	return out
 }
 
-// obviouslyConvo is the cheap gate in front of the model call. Greetings, thanks and other very
-// short notes with no question mark and no doing-word in them are conversation for certain — a model
-// call would only ever confirm it. Anything longer, anything that asks, anything that sounds like
-// work goes to the model, which classifies far better than any word list. False negatives are
-// harmless (the model just says "convo"); a false positive would silently lose a task's plan card,
-// so the gate stays narrow and the cue list greedy.
+// obviouslyConvo only skips the model for known conversational phrases. Short requests
+// in other languages and requests without an English cue still reach the classifier.
 func obviouslyConvo(text string) bool {
-	if r := []rune(text); len(r) > 80 {
-		return false
+	text = strings.Trim(strings.ToLower(strings.TrimSpace(text)), " .!,")
+	switch text {
+	case "hi", "hi there", "hello", "hey", "morning", "good morning", "thanks", "thank you", "thanks, that's great", "perfect, thank you", "ok", "okay", "sounds good":
+		return true
 	}
-	low := strings.ToLower(text)
-	for _, cue := range [...]string{"?", "can you", "could you", "would you", "check", "find", "look",
-		"search", "compare", "write", "make", "list", "send", "remind", "book", "get ", "open ", "show",
-		"plan", "create", "build", "fix", "run", "call ", "pay", "order", "buy", "clean", "set up",
-		"summar", "analy", "watch", "track"} {
-		if strings.Contains(low, cue) {
-			return false
-		}
-	}
-	return true
+	return false
 }

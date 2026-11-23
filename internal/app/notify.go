@@ -38,6 +38,10 @@ func (a *App) NotifySeen(kind string, data map[string]any) {
 
 // notifyRef is Notify with an explicit page hint (e.g. "proposal:12" opens that proposal's review).
 func (a *App) notifyRef(kind, level, title, text, ref string) {
+	a.storeNotification(kind, level, title, text, ref, true)
+}
+
+func (a *App) storeNotification(kind, level, title, text, ref string, external bool) {
 	if !a.Ready() {
 		return
 	}
@@ -54,7 +58,7 @@ func (a *App) notifyRef(kind, level, title, text, ref string) {
 		return
 	}
 	a.Hub.Broadcast("notification", it)
-	if cfg.External && kind != "ask" { // asks are already delivered by the sinks themselves
+	if external && cfg.External && kind != "ask" { // asks are already delivered by the sinks themselves
 		a.Engine.NotifySinks(ctx, agent.Notice{Agent: a.DisplayName(ctx), Text: title + ": " + text, Level: level})
 	}
 }

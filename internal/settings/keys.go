@@ -38,7 +38,7 @@ type General struct {
 	Timezone string `json:"timezone"` // IANA, empty → system
 	Language string `json:"language"` // preferred reply language, free text
 	Locale   string `json:"locale"`
-	// PlannerOff turns off the structured front door (classify, decompose, memory lookups, questions) for chat messages;
+	// PlannerOff turns off the advisory classification and plan card for chat messages;
 	// RoutingOff keeps messages in the chat they were typed in instead of taking them to the chat of the project they are about.
 	PlannerOff  bool `json:"planner_off"`
 	RoutingOff  bool `json:"routing_off"`

@@ -177,6 +177,7 @@ func (a *App) build(ctx context.Context) error {
 		Tasks: a.Tasks, Memory: a.Memory, TaskSum: a.TaskSum, Settings: a.Settings, Emit: a.Emit, DefaultBanks: a.defaultBanks})
 	a.Engine.OnTaskDone = a.taskDone // the interview's answers are filed here; coding reviews fall through (see onboard.go)
 	a.Engine.Bell = a.Notify         // housekeeping notices go to the bell, not the chat
+	a.Engine.NoticeBell = func(kind, level, title, text, ref string) { a.storeNotification(kind, level, title, text, ref, false) }
 	a.Memory.ChatProject = a.Engine.ChatProject
 
 	// tools

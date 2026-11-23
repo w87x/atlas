@@ -297,7 +297,7 @@ func (e *Engine) RunTask(ctx context.Context, t tasks.Task, o TaskOpts) tasks.Ta
 	if t.Depth == 0 && (t.FromKind == "cron" || t.FromKind == "intent" || t.FromKind == "system") && res.NeedsInput == "" {
 		txt := strings.TrimSpace(res.Text)
 		if txt != "" && !strings.HasPrefix(txt, "[partial") && e.worthTelling(ctx, t, txt) {
-			e.Notify(ctx, Notice{Agent: p.Name, Text: txt, Level: "info", Topic: t.NotifyTopic})
+			e.Notify(ctx, Notice{Agent: p.Name, Text: txt, Level: "info", Topic: t.NotifyTopic, Kind: t.FromKind, Title: t.Title, Ref: fmt.Sprintf("task:%d", t.ID)})
 		}
 	}
 	return out

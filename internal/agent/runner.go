@@ -77,6 +77,7 @@ type Engine struct {
 	runSeq  atomic.Int64
 	askSeq  atomic.Int64
 	mu      sync.Mutex
+	routeMu sync.Mutex
 	runs    map[int64]*activeRun
 	chatRun map[string]*activeRun // chat session key → active Atlas run (for steering)
 	asks    map[int64]*pendingAsk
@@ -85,8 +86,9 @@ type Engine struct {
 	// the subtask tool reads it to tell a saturated queue from one with room (see subtask.go)
 	dispRuns atomic.Int64
 	Sinks    []NoticeSink
-	// Bell files a housekeeping notice in the notification bell (wired by the app); nil falls back to the chat.
-	Bell func(kind, level, title, text string)
+	// Bell files a housekeeping notice in the notification bell.
+	Bell       func(kind, level, title, text string)
+	NoticeBell func(kind, level, title, text, ref string)
 	// OnTaskDone, when set, is called after a task finished successfully (used to review coding workspaces).
 	OnTaskDone func(ctx context.Context, t tasks.Task)
 }

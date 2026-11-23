@@ -50,6 +50,9 @@ type Notice struct {
 	Text  string `json:"text"`
 	Level string `json:"level"` // info | attention | warning | error
 	Topic string `json:"topic"` // routing hint for Telegram topics
+	Kind  string `json:"-"`
+	Title string `json:"-"`
+	Ref   string `json:"-"`
 	// SkipWebChat leaves this out of the web chat feed / notification bell, so it reaches Telegram only. Only
 	// notify_user's own explicit "route to a topic so the main chat stays clean" sets this — an automatic Topic
 	// assignment (a cron's or intent's own Telegram organisation) must not also hide the notice from the web UI,
@@ -64,16 +67,23 @@ func (e *Engine) NotifySinks(ctx context.Context, n Notice) {
 	}
 }
 
-// Notify delivers an agent-initiated message: chat log + UI event + external sinks.
+// Notify delivers an agent-initiated notice to the bell and external sinks.
 func (e *Engine) Notify(ctx context.Context, n Notice) {
 	if n.Agent == "" {
 		n.Agent = "Atlas"
 	}
-	if !n.SkipWebChat {
-		e.logChat(ctx, "agent", n.Agent, n.Text, "web", "", 0)
-		e.NoteToChat(ctx, "web", n.Agent, n.Text)
+	if !n.SkipWebChat && e.NoticeBell != nil {
+		kind, title := n.Kind, n.Title
+		if kind == "" {
+			kind = "agent"
+		}
+		if title == "" {
+			title = n.Agent
+		}
+		e.NoticeBell(kind, n.Level, title, n.Text, n.Ref)
+	} else if !n.SkipWebChat {
+		e.Emit("notice", n)
 	}
-	e.Emit("notice", n)
 	for _, s := range e.Sinks {
 		if rs, ok := s.(ReportingSink); ok {
 			go func() {
@@ -92,7 +102,9 @@ func (e *Engine) Notify(ctx context.Context, n Notice) {
 // the user's own exchange with Atlas and for results they asked for.
 func (e *Engine) NotifyHousekeeping(ctx context.Context, kind, title string, n Notice, sinks bool) {
 	if e.Bell == nil {
-		e.Notify(ctx, n)
+		if sinks {
+			e.NotifySinks(ctx, n)
+		}
 		return
 	}
 	e.Bell(kind, n.Level, title, n.Text)
@@ -107,11 +119,18 @@ func (e *Engine) NotifyReport(ctx context.Context, n Notice) string {
 	if n.Agent == "" {
 		n.Agent = "Atlas"
 	}
-	if !n.SkipWebChat {
-		e.logChat(ctx, "agent", n.Agent, n.Text, "web", "", 0)
-		e.NoteToChat(ctx, "web", n.Agent, n.Text)
+	if !n.SkipWebChat && e.NoticeBell != nil {
+		kind, title := n.Kind, n.Title
+		if kind == "" {
+			kind = "agent"
+		}
+		if title == "" {
+			title = n.Agent
+		}
+		e.NoticeBell(kind, n.Level, title, n.Text, n.Ref)
+	} else if !n.SkipWebChat {
+		e.Emit("notice", n)
 	}
-	e.Emit("notice", n)
 	var out []string
 	for _, s := range e.Sinks {
 		if rs, ok := s.(ReportingSink); ok && n.Topic != "" {
