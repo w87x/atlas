@@ -6,13 +6,14 @@
   import AskCard from './AskCard.svelte';
   import Led from './ui/Led.svelte';
   import Glyph from './ui/Glyph.svelte';
-  import RunText from './RunText.svelte';
+  import RunTimeline from './RunTimeline.svelte';
 
   const runs = $derived(activeRuns());
   const run = $derived(runs[runs.length - 1]); // the single agent: the latest run
   // tool approvals stay here; a clarification question is shown in the chat itself (see Chat.svelte)
   const confirms = $derived(S.asks.filter((a) => a.kind === 'confirm'));
   const ask = $derived(confirms[0]);
+  const stick = (node) => { const f = () => (node.scrollTop = node.scrollHeight); f(); return { update: f }; };
 </script>
 
 <div class="crt" class:attn={!!ask}>
@@ -26,7 +27,7 @@
         <span class="nm"><Led state={run.done ? 'off' : run.phase === 'thinking' ? 'standby' : 'ok'} live={run.live} liveMs={run.liveMs} size={6} /> <Glyph name={run.agent} /> {run.agent}</span>
         <span class="tk">{fmtTokens(run.tokens_in)}↑ {fmtTokens(run.tokens_out)}↓</span>
       </div>
-      <div class="body"><div class="txt"><RunText text={run.buf} /></div></div>
+      <div class="body" class:with-tools={run.timeline?.some((item) => item.kind === 'tool')} use:stick={run.buf}><div class="txt"><RunTimeline {run} compact /></div></div>
     </div>
   {/if}
 </div>
@@ -44,8 +45,9 @@
   .col { min-width: 0; }
   .hd { display: flex; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--fg-mute); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
   .nm { color: var(--fg-dim); font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
-  .body { height: calc(3 * 1.45 * 10.5px); overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
-  .txt { color: var(--fg-dim); font-size: 10.5px; text-shadow: 0 0 4px rgb(var(--rgb-fg) / 0.28); white-space: pre-wrap; word-break: break-word; line-height: 1.45; }
+  .body { height: calc(3 * 1.45 * 10.5px); overflow: auto; scrollbar-width: thin; }
+  .body.with-tools { height: 180px; max-height: 30vh; }
+  .txt { color: var(--fg-dim); font-size: 10.5px; text-shadow: 0 0 4px rgb(var(--rgb-fg) / 0.28); word-break: break-word; line-height: 1.45; }
   .more { color: var(--fg-mute); font-size: 10.5px; text-align: right; }
   .askwrap { min-height: calc(3 * 1.45em + 12px); display: flex; flex-direction: column; justify-content: center; gap: 4px; }
 </style>

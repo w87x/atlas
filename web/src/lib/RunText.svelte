@@ -14,7 +14,7 @@
 </script>{#each lines as l}{#if l.k === 'tool'}<span class="ln tool"><span class="mk">▸</span> <b class="nm">{l.name}</b>{#if l.args}<span class="ar"> {l.args}</span>{/if}</span>{:else if l.k === 'note'}<span class="ln note">{l.t}</span>{:else}<span class="ln">{l.t}</span>{/if}{/each}
 
 <style>
-  .ln { display: block; min-height: 1em; }
+  .ln { display: block; min-height: 1em; white-space: pre-wrap; }
   .tool { color: var(--fg-dim); }
   .mk { color: var(--attn); }
   .nm { color: var(--attn-hi); font-weight: 800; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; text-shadow: 0 0 6px color-mix(in srgb, var(--attn) 55%, transparent); }

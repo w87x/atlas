@@ -1,13 +1,13 @@
 <script>
   import Glyph from './ui/Glyph.svelte';
   import { displayValue } from './toolActivity.js';
-  let { call, agentName = '' } = $props();
+  let { call, agentName = '', compact = false } = $props();
   const fields = $derived(call.values ? Object.entries(call.values) : []);
   const duration = $derived(Number.isFinite(call.ms) ? (call.ms < 1000 ? `${call.ms} ms` : `${(call.ms / 1000).toFixed(1)} s`) : '');
   const label = $derived(({ running: 'running', done: 'done', failed: 'failed', denied: 'denied', skipped: 'skipped' })[call.status] || 'running');
 </script>
 
-<div class="tool-card" class:failed={call.status === 'failed' || call.status === 'denied'}>
+<div class="tool-card" class:compact class:failed={call.status === 'failed' || call.status === 'denied'}>
   <div class="head">
     <span class="icon"><Glyph name={call.agent} size={12} /></span>
     <span class="agent">{call.agent_display || agentName || call.agent}</span>
@@ -35,6 +35,8 @@
 
 <style>
   .tool-card { margin-left: 22px; max-width: 720px; min-width: 0; border: 1px solid var(--line-2); border-left: 2px solid var(--attn-dim); background: var(--bg-1); color: var(--fg-dim); font-size: var(--fs-sm); }
+  .tool-card.compact { margin: 3px 0; max-width: none; }
+  .compact .agent { display: none; } .compact .fields { max-height: 135px; }
   .tool-card.failed { border-left-color: var(--err, #e16d6d); }
   .head { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 5px 8px; background: var(--bg-2); }
   .icon { display: flex; color: var(--fg-mute); } .agent { color: var(--fg-mute); } .chevron { color: var(--fg-faint); }

@@ -4,6 +4,7 @@ import { FA } from './icons.js';
 import { connect, on, onOpen, onConnState, rpc, setRpcGuard, forceReconnect } from './ws.js';
 import { mergeChatHistory } from './chatHistory.js';
 import { recordToolActivity, toolSummary } from './toolActivity.js';
+import { timelineDelta, timelineTool, timelineNote } from './runTimeline.js';
 
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -129,10 +130,11 @@ function toolLines(r, e) {
 function replayTail(r, events) {
   for (const e of events || []) {
     if (e.type === 'run.delta') {
+      timelineDelta(r, e);
       if (e.kind === 'break') r.buf += '\n';
       else { r.buf = (r.buf + e.text).slice(-BUF); r.phase = e.kind === 'thinking' ? 'thinking' : 'acting'; }
-    } else if (e.type === 'run.tool') { toolLines(r, e); recordToolActivity(S.activity, e, r); if (e.phase === 'start') r.phase = 'acting'; else if (e.phase === 'end') r.phase = 'thinking'; }
-    else if (e.type === 'run.compacted') r.buf += '\n⟲ context compacted\n';
+    } else if (e.type === 'run.tool') { toolLines(r, e); timelineTool(r, e); recordToolActivity(S.activity, e, r); if (e.phase === 'start') r.phase = 'acting'; else if (e.phase === 'end') r.phase = 'thinking'; }
+    else if (e.type === 'run.compacted') { r.buf += '\n⟲ context compacted\n'; timelineNote(r, '⟲ context compacted'); }
   }
 }
 
@@ -142,7 +144,7 @@ export function activeRuns() {
 
 function newRun(e) {
   return { id: e.run, agent: e.agent, depth: e.depth || 0, task: e.task || 0, parent_run: e.parent_run || 0, kind: e.kind || '', title: e.title || '', task_text: '', plan: null,
-    tokens_in: 0, tokens_out: 0, context: 0, window: 0, buf: '', started: Date.now(), phase: 'thinking', done: false, calls: 0, live: false, liveMs: LIVE_MS_DEFAULT, kb: e.kb || 0, compactions: 0,
+    tokens_in: 0, tokens_out: 0, context: 0, window: 0, buf: '', timeline: [], started: Date.now(), phase: 'thinking', done: false, calls: 0, live: false, liveMs: LIVE_MS_DEFAULT, kb: e.kb || 0, compactions: 0,
     chat: e.is_chat ? (e.chat_topic || '') : S.runs[e.parent_run]?.chat, // which chat a run belongs to (sub-agents inherit it)
     _baseCtx: 0, _estChars: 0 }; // context/window as of the last real run.usage, plus a live char count streamed since — see estimateLiveContext
 }
@@ -211,6 +213,7 @@ function wire() {
   on('run.delta', (e) => {
     const r = S.runs[e.run];
     if (!r) return;
+    timelineDelta(r, e);
     if (e.kind === 'break') r.buf += '\n';
     else {
       r.buf = (r.buf + e.text).slice(-BUF);
@@ -224,12 +227,12 @@ function wire() {
     const r = S.runs[e.run];
     if (!r) return;
     toolLines(r, e);
+    timelineTool(r, e);
     recordToolActivity(S.activity, e, r);
     if (e.phase === 'start') {
       r.calls++;
       r.phase = 'acting';
       markLive(r);
-
     }
     else if (e.phase === 'end') r.phase = 'thinking';
   });
@@ -246,7 +249,7 @@ function wire() {
     const r = S.runs[e.run];
     if (r) r.plan = p;
   });
-  on('run.compacted', (e) => { const r = S.runs[e.run]; if (r) { r.buf += '\n⟲ context compacted\n'; r.compactions = (r.compactions || 0) + 1; } });
+  on('run.compacted', (e) => { const r = S.runs[e.run]; if (r) { r.buf += '\n⟲ context compacted\n'; timelineNote(r, '⟲ context compacted'); r.compactions = (r.compactions || 0) + 1; } });
   on('run.end', (e) => {
     const r = S.runs[e.run];
     if (r) { r.done = true; r.phase = e.status; }

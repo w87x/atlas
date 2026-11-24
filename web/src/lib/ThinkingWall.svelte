@@ -5,7 +5,7 @@
   import Button from './ui/Button.svelte';
   import Led from './ui/Led.svelte';
   import Glyph from './ui/Glyph.svelte';
-  import RunText from './RunText.svelte';
+  import RunTimeline from './RunTimeline.svelte';
   import EditorBadge from './EditorBadge.svelte';
   const standalone = new URLSearchParams(location.search).get('view') === 'wall';
   function popOut() { window.open(location.origin + '/?view=wall', 'assistant-wall', 'popup,width=1400,height=900'); S.wallOpen = false; }
@@ -42,7 +42,7 @@
             <span class="nm"><Led state={r.done ? 'off' : r.phase === 'thinking' ? 'standby' : 'ok'} live={r.live} liveMs={r.liveMs} size={7} /> <Glyph name={r.agent} /> {r.agent}</span>
             <span class="tk">{r.task || ''}{r.task ? ' · ' : ''}{fmtTokens(r.tokens_in)}↑ {fmtTokens(r.tokens_out)}↓</span>
           </div>
-          <div class="body" use:stick={r.buf}><div class="txt">{#if r.buf.trim()}<RunText text={r.buf} />{:else}{r.done ? '(finished)' : '…'}{/if}<span class="cur">▌</span></div></div>
+          <div class="body" use:stick={r.buf}><div class="txt"><RunTimeline run={r} /><span class="cur">▌</span></div></div>
         </div>
       {/each}
       {#each Array(blanks) as _, i (i)}<div class="tile empty"><span class="mute sm">idle</span></div>{/each}
@@ -66,7 +66,7 @@
   .tk { overflow: hidden; text-overflow: ellipsis; }
   .body { flex: 1; min-height: 0; overflow: auto; padding-top: 5px; scrollbar-width: none; }
   .body::-webkit-scrollbar { display: none; }
-  .txt { color: var(--fg); font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; text-shadow: 0 0 4px rgb(var(--rgb-fg) / 0.28); }
+  .txt { color: var(--fg); font-size: 12px; line-height: 1.5; word-break: break-word; text-shadow: 0 0 4px rgb(var(--rgb-fg) / 0.28); }
   .cur { color: var(--accent); animation: blink 1s step-start infinite; }
   .tile.done .cur { display: none; }
   @keyframes blink { 50% { opacity: 0; } }
