@@ -97,6 +97,52 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 			},
 		},
 		&tools.Tool{
+			Name: "web_archive_search", Category: "web", Risk: tools.RiskRead, Untrusted: true,
+			Description: "Find historical web captures. Search a known URL (Wayback, Arquivo or Common Crawl) or search archive full text (Arquivo only). Common Crawl checks at most three recent or date-matching indexes. Returns capture dates, original URLs and archive links; snapshots may be old. For the content use web_fetch with archive_source and archive_timestamp.",
+			Params:      tools.Obj("", tools.Str("url", "original URL to find captures for"), tools.Str("query", "historical full-text query (Arquivo only)"), tools.Enum("source", "archive: wayback for URL, arquivo for URL or text", "wayback", "arquivo", "commoncrawl"), tools.Str("collection", "optional Common Crawl collection ID, e.g. CC-MAIN-2026-30"), tools.Str("from", "start date YYYY, YYYY-MM-DD or YYYYMMDDhhmmss"), tools.Str("to", "end date YYYY, YYYY-MM-DD or YYYYMMDDhhmmss"), tools.Bool("prefix", "search a URL prefix (Wayback only)"), tools.Int("limit", "maximum results (default 20, max 100)")),
+			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
+				a, err := tools.Decode[struct {
+					URL        string `json:"url"`
+					Query      string `json:"query"`
+					Source     string `json:"source"`
+					Collection string `json:"collection"`
+					From       string `json:"from"`
+					To         string `json:"to"`
+					Prefix     bool   `json:"prefix"`
+					Limit      int    `json:"limit"`
+				}](raw)
+				if err != nil {
+					return "", err
+				}
+				note := ""
+				if a.Query != "" {
+					a.Query, note, err = s.Guard(ctx, env.RunID, a.Query)
+					if err != nil {
+						return "", err
+					}
+				}
+				out, err := s.Fetcher.SearchArchive(ctx, ArchiveQuery{URL: a.URL, Query: a.Query, Source: a.Source, Collection: a.Collection, From: a.From, To: a.To, Prefix: a.Prefix, Limit: a.Limit})
+				if err != nil {
+					return "", err
+				}
+				scope := ""
+				if a.Source == "commoncrawl" {
+					scope = "Common Crawl search is limited to at most three indexes; it is not a complete history.\n"
+				}
+				if len(out) == 0 {
+					return scope + "No archived captures found.", nil
+				}
+				b, err := json.MarshalIndent(out, "", "  ")
+				if err != nil {
+					return "", err
+				}
+				if note != "" {
+					note = "Note: " + note + "\n"
+				}
+				return note + scope + "Historical captures (not current pages):\n" + string(b), nil
+			},
+		},
+		&tools.Tool{
 			Name: "image_search", Category: "web", Risk: tools.RiskRead, Untrusted: true,
 			Description: "Search the web for PICTURES (like an image search): returns image file addresses with a title, size and the page each sits on. " +
 				"To show one to the user, pass its image address to image_fetch (with a short caption) and put the [image:N] marker it returns in your reply. " +
@@ -143,39 +189,57 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 		},
 		&tools.Tool{
 			Name: "web_fetch", Category: "web", Risk: tools.RiskRead, Untrusted: true,
-			Description: "Fetch a web page and return it as markdown (default), text, links, raw html, or a JSON DOM tree. Uses plain HTTP and escalates to a real browser / FlareSolverr for JS-heavy or protected pages (render=auto). Long pages are paged with offset. For structured data prefer web_structured (free, exact) then web_extract; for images, video and stream URLs use web_media.",
+			Description: "Fetch a web page and return it as markdown (default), text, links, raw html, or a JSON DOM tree. Uses plain HTTP and escalates to a real browser / FlareSolverr for JS-heavy or protected pages (render=auto). For historical pages set archive_source with archive_date or archive_timestamp. Common Crawl checks at most three indexes. Long pages are paged with offset. For structured data prefer web_structured (free, exact) then web_extract; for images, video and stream URLs use web_media.",
 			Params: tools.Obj("url",
 				tools.Str("url", "http(s) URL"),
 				tools.Enum("format", "output format", "markdown", "text", "links", "html", "dom"),
 				tools.Enum("render", "auto (default) | http | browser", "auto", "http", "browser"),
+				tools.Enum("archive_source", "explicitly fetch an archived snapshot", "wayback", "arquivo", "commoncrawl"),
+				tools.Str("archive_date", "nearest capture to YYYY, YYYY-MM-DD or YYYYMMDDhhmmss"),
+				tools.Str("archive_timestamp", "specific 14-digit capture timestamp"),
+				tools.Str("archive_collection", "Common Crawl collection ID from web_archive_search"),
 				tools.Str("wait_selector", "CSS selector to wait for when rendering in the browser"),
 				tools.Int("wait_ms", "extra wait after load in the browser (ms)"),
 				tools.Int("max_chars", "max characters to return (default 12000)"),
 				tools.Int("offset", "character offset for paging")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				a, err := tools.Decode[struct {
-					URL          string `json:"url"`
-					Format       string `json:"format"`
-					Render       string `json:"render"`
-					WaitSelector string `json:"wait_selector"`
-					WaitMS       int    `json:"wait_ms"`
-					MaxChars     int    `json:"max_chars"`
-					Offset       int    `json:"offset"`
+					URL               string `json:"url"`
+					ArchiveSource     string `json:"archive_source"`
+					ArchiveDate       string `json:"archive_date"`
+					ArchiveTimestamp  string `json:"archive_timestamp"`
+					ArchiveCollection string `json:"archive_collection"`
+					Format            string `json:"format"`
+					Render            string `json:"render"`
+					WaitSelector      string `json:"wait_selector"`
+					WaitMS            int    `json:"wait_ms"`
+					MaxChars          int    `json:"max_chars"`
+					Offset            int    `json:"offset"`
 				}](raw)
 				if err != nil {
 					return "", err
 				}
-				guardNote, gerr := s.fetchBefore(ctx, env, a.URL)
-				if gerr != nil {
-					return "", gerr
+				guardNote := ""
+				archived := a.ArchiveSource != "" || a.ArchiveDate != "" || a.ArchiveTimestamp != "" || a.ArchiveCollection != ""
+				var page *Page
+				if archived {
+					page, err = s.Fetcher.FetchArchiveCollection(ctx, a.URL, a.ArchiveSource, a.ArchiveDate, a.ArchiveTimestamp, a.ArchiveCollection)
+				} else {
+					var gerr error
+					guardNote, gerr = s.fetchBefore(ctx, env, a.URL)
+					if gerr != nil {
+						return "", gerr
+					}
+					page, err = s.Fetcher.Fetch(ctx, a.URL, a.Render, a.WaitSelector, time.Duration(a.WaitMS)*time.Millisecond)
 				}
-				page, err := s.Fetcher.Fetch(ctx, a.URL, a.Render, a.WaitSelector, time.Duration(a.WaitMS)*time.Millisecond)
 				status := 0
 				if page != nil {
 					status = page.Status
 				}
-				if n := s.fetchAfter(env.RunID, a.URL, status, err); n != "" {
-					guardNote = strings.TrimSpace(guardNote + " " + n)
+				if !archived {
+					if n := s.fetchAfter(env.RunID, a.URL, status, err); n != "" {
+						guardNote = strings.TrimSpace(guardNote + " " + n)
+					}
 				}
 				if err != nil {
 					return "", err
@@ -198,6 +262,9 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 					more = fmt.Sprintf("\n…[%d more chars; continue with offset=%d]", total-a.Offset-a.MaxChars, a.Offset+a.MaxChars)
 				}
 				head := fmt.Sprintf("URL: %s\nFetched at: %s\nStatus: %d%s\n", page.FinalURL, time.Now().UTC().Format(time.RFC3339), page.Status, map[bool]string{true: " (browser-rendered)", false: ""}[page.Rendered])
+				if page.Via == "archive" {
+					head += archiveProvenance(page)
+				}
 				if page.Learned {
 					head += "Note: fetched via " + page.Via + " because that worked for this site before.\n"
 				}
@@ -267,6 +334,9 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 					return "", err
 				}
 				b, _ := json.MarshalIndent(res, "", " ")
+				if page.Via == "archive" {
+					guardNote = strings.TrimSpace(guardNote + " " + archiveProvenance(page))
+				}
 				if guardNote != "" {
 					return "Note: " + guardNote + "\n" + string(b), nil
 				}
@@ -415,6 +485,16 @@ func renderStructured(st *Structured, capt *Capture, sections []string, budget i
 	if page.Via != "" {
 		out["fetched_via"] = page.Via
 	}
+	if page.Via == "archive" {
+		out["archive_source"] = page.ArchiveSource
+		out["archive_url"] = page.ArchiveURL
+		out["archive_timestamp"] = page.ArchiveTimestamp
+		if page.ArchiveCollection != "" {
+			out["archive_collection"] = page.ArchiveCollection
+		}
+		out["original_url"] = page.URL
+		out["warning"] = "Historical snapshot; content may be stale"
+	}
 	if st.Title != "" {
 		out["title"] = st.Title
 	}
@@ -498,3 +578,11 @@ func renderPage(p *Page, format string) (body, title string) {
 
 // RenderText renders a fetched page as plain readable text (used by watchers).
 func RenderText(p *Page) (string, string) { return renderPage(p, "text") }
+
+func archiveProvenance(page *Page) string {
+	stamp := page.ArchiveTimestamp
+	if stamp == "" {
+		stamp = "unknown"
+	}
+	return fmt.Sprintf("Archive: %s\nArchive URL: %s\nOriginal URL: %s\nCapture timestamp: %s\nArchive collection: %s\nNote: historical snapshot; content may be stale.\n", page.ArchiveSource, page.ArchiveURL, page.URL, stamp, page.ArchiveCollection)
+}

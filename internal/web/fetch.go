@@ -27,21 +27,28 @@ type Renderer interface {
 }
 
 type Page struct {
-	URL         string
-	FinalURL    string
-	Status      int
-	ContentType string
-	Body        string // raw body (HTML or text)
-	Rendered    bool   // came from the browser
-	Via         string // http | flare | browser | archive: how it was fetched
-	Learned     bool   // the method was chosen because it worked for this site before
+	URL               string
+	FinalURL          string
+	Status            int
+	ContentType       string
+	Body              string // raw body (HTML or text)
+	Rendered          bool   // came from the browser
+	Via               string // http | flare | browser | archive: how it was fetched
+	Learned           bool   // the method was chosen because it worked for this site before
+	ArchiveSource     string
+	ArchiveTimestamp  string
+	ArchiveCollection string
+	ArchiveURL        string
 }
 
 type Fetcher struct {
-	Settings     *settings.Store
-	Browser      Renderer
-	AllowPrivate bool   // tests / advanced users; also settings.Web.AllowPrivate
-	ArchiveBase  string // wayback mirror for the blocked-page fallback (tests override)
+	Settings             *settings.Store
+	Browser              Renderer
+	AllowPrivate         bool   // tests / advanced users; also settings.Web.AllowPrivate
+	ArchiveBase          string // wayback mirror for the blocked-page fallback (tests override)
+	ArquivoBase          string // Arquivo.pt base (tests override)
+	CommonCrawlIndexBase string // test overrides
+	CommonCrawlDataBase  string
 
 	prefMu sync.Mutex
 	prefs  map[string]hostPref // host -> the fetch method that worked (see learn)
@@ -104,11 +111,21 @@ func (f *Fetcher) Fetch(ctx context.Context, raw, mode, waitSel string, wait tim
 		return nil, err
 	}
 	if since, down := f.hostDownSince(u.Hostname()); down {
+		if mode != "http" && mode != "browser" {
+			if p, err := f.autoArchive(ctx, settings.Load(ctx, f.Settings, settings.KeyWeb, settings.Web{}), u); err == nil {
+				return p, nil
+			}
+		}
 		return nil, fmt.Errorf("%s was unreachable %s ago (DNS lookup failed) — not retrying yet to avoid hammering a dead host; try again later or with render=browser", u.Hostname(), time.Since(since).Round(time.Second))
 	}
 	cfg := settings.Load(ctx, f.Settings, settings.KeyWeb, settings.Web{})
 	if !f.allowPrivate(cfg) {
 		if err := netguard.CheckURL(ctx, u.String()); err != nil {
+			if isHostNotFound(err) && mode != "http" && mode != "browser" {
+				if p, aerr := f.autoArchive(ctx, cfg, u); aerr == nil {
+					return p, nil
+				}
+			}
 			return nil, err
 		}
 	}
@@ -133,7 +150,8 @@ func (f *Fetcher) Fetch(ctx context.Context, raw, mode, waitSel string, wait tim
 				p, err = f.viaBrowser(ctx, u.String(), waitSel, wait)
 			}
 		case "archive":
-			p, err = f.viaArchive(ctx, cfg, u)
+			// Old archive preferences must not hide a recovered live site.
+			f.learn(ctx, u.Hostname(), "")
 		}
 		if p != nil && err == nil && p.Status/100 == 2 && !looksLikeChallenge(p.Body) {
 			p.Learned = true
@@ -143,7 +161,7 @@ func (f *Fetcher) Fetch(ctx context.Context, raw, mode, waitSel string, wait tim
 	}
 	page, err := f.fetchAuto(ctx, u, cfg, waitSel, wait)
 	if err == nil && page != nil && page.Status/100 == 2 {
-		f.learn(ctx, u.Hostname(), map[string]string{"flare": "flare", "browser": "browser", "archive": "archive"}[page.Via])
+		f.learn(ctx, u.Hostname(), map[string]string{"flare": "flare", "browser": "browser"}[page.Via])
 	}
 	return page, err
 }
@@ -160,7 +178,7 @@ func (f *Fetcher) fetchAuto(ctx context.Context, u *url.URL, cfg settings.Web, w
 	}
 	needsJS := herr == nil && page.Status/100 == 2 && strings.Contains(page.ContentType, "html") && clientRendered(page.Body)
 	if (herr != nil || blocked || needsJS) && f.Browser != nil && f.Browser.Available() {
-		if p, err := f.viaBrowser(ctx, u.String(), waitSel, wait); err == nil {
+		if p, err := f.viaBrowser(ctx, u.String(), waitSel, wait); err == nil && p != nil && !looksLikeChallenge(p.Body) {
 			return p, nil
 		} else if herr == nil && !blocked && !needsJS {
 			return page, nil
@@ -170,10 +188,9 @@ func (f *Fetcher) fetchAuto(ctx context.Context, u *url.URL, cfg settings.Web, w
 	// instead — anti-bot walls deny the live site to us, not the memory of it. A bare 403/429/503
 	// counts here too: Akamai and friends often refuse with no challenge text at all (looksLikeChallenge
 	// misses those, and they are exactly the walls the flare/browser routes also die on).
-	stillBlocked := herr == nil && (blocked || page.Status == 403 || page.Status == 429 || page.Status == 503)
-	if stillBlocked {
-		if p, err := f.viaArchive(ctx, cfg, u); err == nil && p != nil {
-			f.learn(ctx, u.Hostname(), "archive") // next time this host: archive first, skip the doomed live attempts
+	stillBlocked := herr != nil || (page != nil && (blocked || page.Status == 403 || page.Status == 404 || page.Status == 410 || page.Status == 429 || page.Status >= 500))
+	if stillBlocked && ctx.Err() == nil {
+		if p, err := f.autoArchive(ctx, cfg, u); err == nil && p != nil {
 			return p, nil
 		}
 	}
@@ -233,13 +250,13 @@ func (f *Fetcher) viaBrowser(ctx context.Context, raw, waitSel string, wait time
 // (netguard re-checks the archive URL; its dial-time guard also re-checks each redirect hop). A missing
 // or unreachable snapshot returns an error — callers fall back to the blocked live page.
 func (f *Fetcher) viaArchive(ctx context.Context, cfg settings.Web, u *url.URL) (*Page, error) {
-	if f.isArchiveHost(u.Hostname()) {
+	if f.isArchiveHost(u) {
 		return nil, errors.New("archive fallback for an archive page makes no sense")
 	}
-	base := f.ArchiveBase
-	if base == "" {
-		base = "https://web.archive.org"
+	if _, err := f.publicArchiveTarget(ctx, u.String()); err != nil {
+		return nil, err
 	}
+	base := f.waybackBase()
 	au, err := url.Parse(strings.TrimRight(base, "/") + "/web/latest/" + u.String())
 	if err != nil {
 		return nil, err
@@ -249,23 +266,48 @@ func (f *Fetcher) viaArchive(ctx context.Context, cfg settings.Web, u *url.URL) 
 			return nil, err
 		}
 	}
-	p, err := f.viaHTTP(ctx, au, cfg)
+	p, err := f.archiveHTTP(ctx, au, cfg)
 	if err != nil {
 		return nil, err
 	}
-	if p.Status/100 != 2 || p.Body == "" {
+	final, parseErr := url.Parse(p.FinalURL)
+	if parseErr != nil || !sameAuthority(final, au) {
+		return nil, errors.New("archive redirected outside its host")
+	}
+	if p.Status/100 != 2 || p.Body == "" || looksLikeChallenge(p.Body) {
 		return nil, fmt.Errorf("no usable snapshot: archive returned HTTP %d", p.Status)
 	}
-	return &Page{URL: u.String(), FinalURL: p.FinalURL, Status: p.Status, ContentType: p.ContentType, Body: p.Body, Via: "archive"}, nil
+	stamp := archiveTimestamp(p.FinalURL)
+	return &Page{URL: u.String(), FinalURL: p.FinalURL, Status: p.Status, ContentType: p.ContentType, Body: p.Body, Via: "archive", ArchiveSource: "wayback", ArchiveTimestamp: stamp, ArchiveURL: p.FinalURL}, nil
 }
 
-func (f *Fetcher) isArchiveHost(host string) bool {
-	base := f.ArchiveBase
-	if base == "" {
-		base = "https://web.archive.org"
+func (f *Fetcher) isArchiveHost(u *url.URL) bool {
+	for _, base := range []string{f.waybackBase(), f.arquivoBase()} {
+		if bu, err := url.Parse(base); err == nil && sameAuthority(bu, u) {
+			return true
+		}
 	}
-	bu, err := url.Parse(base)
-	return err == nil && strings.EqualFold(bu.Hostname(), host)
+	return false
+}
+
+func archiveTimestamp(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	for i, p := range parts {
+		if (p == "web" || p == "replay" || p == "wayback") && i+1 < len(parts) {
+			v := parts[i+1]
+			if len(v) >= 14 {
+				v = v[:14]
+				if _, err := archiveDate(v); err == nil {
+					return v
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // viaFlare solves Cloudflare-style challenges through a FlareSolverr instance.

@@ -49,6 +49,7 @@ One agent, **152+ tools**, one context:
 * **Skills as tools** — SKILL.md procedures (imported from GitHub hubs and auto-adapted, or written from
   finished tasks) are matched to each task and loaded with `skill_load`.
 * **MCP servers** — stdio and streamable-HTTP mounts; their tools appear next to the built-ins.
+* **Web archives** — find and fetch dated Wayback, Arquivo.pt and Common Crawl captures; see [web archives](docs/web-archives.md).
 * **Scheduling** — cron-style jobs and recurring work, reported on Today.
 * **Briefings** — digests and questions from background analysis land in Briefings, where you can answer
   them inline.

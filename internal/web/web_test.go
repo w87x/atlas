@@ -134,8 +134,7 @@ func TestNonUTF8PagesAreDecoded(t *testing.T) {
 }
 
 // A hard-blocked page (bare 403, no challenge text — the Akamai shape) must fall through flare/browser
-// to its latest wayback snapshot, and the host must be learned so the next fetch skips the doomed live
-// attempts entirely.
+// to its latest wayback snapshot, and future fetches must still try the live site.
 func TestFetchFallsBackToArchiveAndLearnsIt(t *testing.T) {
 	st := settings.New(testutil.DB(t).Pool)
 	var live, archived atomic.Int32
@@ -168,19 +167,13 @@ func TestFetchFallsBackToArchiveAndLearnsIt(t *testing.T) {
 		t.Fatalf("first fetch: live=%d archived=%d, want 1/1", live.Load(), archived.Load())
 	}
 
-	// learned: the next fetch goes straight to the archive — the live site is not re-hammered
-	if got := f.learned(context.Background(), "127.0.0.1"); got != "archive" {
-		t.Fatalf("host should be learned as archive, got %q", got)
-	}
+	// A historical result must not make the entire host skip live requests.
 	p2, err := f.Fetch(context.Background(), site.URL+"/item", "auto", "", 0)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || p2.Via != "archive" || p2.Learned {
+		t.Fatalf("second fetch: %+v %v", p2, err)
 	}
-	if p2.Via != "archive" || !p2.Learned {
-		t.Fatalf("second fetch should ride the learned archive route: via=%s learned=%v", p2.Via, p2.Learned)
-	}
-	if live.Load() != 1 {
-		t.Fatalf("learned route must not touch the live site again, live=%d", live.Load())
+	if live.Load() != 2 || archived.Load() != 2 {
+		t.Fatalf("live=%d archive=%d; live must be retried", live.Load(), archived.Load())
 	}
 }
 

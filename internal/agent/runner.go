@@ -167,7 +167,7 @@ func (b *verificationBudget) allow(tool string) bool {
 	if b == nil {
 		return true
 	}
-	if tool == "web_search" || tool == "web_fetch" || tool == "web_extract" || tool == "web_structured" {
+	if tool == "web_search" || tool == "web_archive_search" || tool == "web_fetch" || tool == "web_extract" || tool == "web_structured" {
 		if b.web.Add(1) > 18 {
 			return false
 		}
