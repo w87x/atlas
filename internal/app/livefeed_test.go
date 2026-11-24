@@ -36,3 +36,15 @@ func TestLiveFeedTail(t *testing.T) {
 		t.Fatal("ended run must be dropped")
 	}
 }
+
+func TestLiveFeedBoundsStructuredToolPreviews(t *testing.T) {
+	var f liveFeed
+	f.observe("run.start", map[string]any{"run": int64(9)})
+	for i := 0; i < 20; i++ {
+		f.observe("run.tool", map[string]any{"run": int64(9), "tool": "example", "phase": "start", "args_view": map[string]any{"body": strings.Repeat("x", 1000)}})
+	}
+	r := f.runs[9]
+	if r.chars > liveMaxChars || len(r.events) >= 20 || len(r.events) == 0 {
+		t.Fatalf("tool preview tail not bounded: bytes=%d events=%d", r.chars, len(r.events))
+	}
+}

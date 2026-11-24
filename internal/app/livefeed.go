@@ -107,6 +107,9 @@ func (f *liveFeed) observe(typ string, data any) {
 			e[k] = v
 		}
 		r.events = append(r.events, e)
+		if b, err := json.Marshal(e); err == nil {
+			r.chars += len(b)
+		}
 	}
 	r.trim()
 }
@@ -121,10 +124,24 @@ func (r *liveRun) trim() {
 			r.chars -= over
 			break
 		}
-		r.chars -= len(t)
+		if r.events[0]["type"] == "run.delta" {
+			r.chars -= len(t)
+		} else if b, err := json.Marshal(r.events[0]); err == nil {
+			r.chars -= len(b)
+		}
 		r.events = r.events[1:]
 	}
 	if len(r.events) > liveMaxEvents {
+		removed := r.events[:len(r.events)-liveMaxEvents]
+		for _, e := range removed {
+			if e["type"] == "run.delta" {
+				if t, ok := e["text"].(string); ok {
+					r.chars -= len(t)
+				}
+			} else if b, err := json.Marshal(e); err == nil {
+				r.chars -= len(b)
+			}
+		}
 		r.events = r.events[len(r.events)-liveMaxEvents:]
 	}
 }

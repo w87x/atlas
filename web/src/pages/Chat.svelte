@@ -3,6 +3,7 @@
   import { S, call, toast, clock, stamp, setActivityMode, answerAsk } from '../lib/store.svelte.js';
   import ChatList from '../lib/ChatList.svelte';
   import ChatHeader from '../lib/ChatHeader.svelte';
+  import ToolCall from '../lib/ToolCall.svelte';
   import AskCard from '../lib/AskCard.svelte';
   import { artifactUrl } from '../lib/ws.js';
   import { prepareImage, imagesFrom, MAX_IMAGES } from '../lib/image.js';
@@ -261,7 +262,7 @@
           <div class="day"><span>{it.label}</span></div>
         {:else if it.k === 'act'}
           {@const a = it.a}
-          <div class="act" style="margin-left:22px"><Glyph name={a.agent} /> {a.agent_display || me} ▸ <b>{a.tool}</b> <span class="args">{a.text}</span></div>
+          <ToolCall call={a} agentName={me} />
         {:else}
           {@const m = it.m}
           {#if m.moved_from && it.first}<div class="mv">↳ from “{m.moved_title}”</div>{/if}
@@ -444,8 +445,6 @@
   .user .ts { color: var(--accent-dim, var(--fg-mute)); }
   .day { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; color: var(--fg-mute); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.1em; }
   .day::before, .day::after { content: ''; flex: 1; height: 1px; background: var(--line-2); }
-  .act { font-size: 11px; color: var(--fg-mute); line-height: 1.4; }
-  .act b { font-weight: 500; color: var(--fg-dim); } .act .args { color: var(--fg-faint); }
   .mv { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-faint); margin: 4px 0 -2px 22px; }
   .page.drag .log { outline: 2px dashed var(--accent); outline-offset: -4px; }
   .pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }

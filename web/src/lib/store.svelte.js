@@ -3,6 +3,7 @@ import { untrack } from 'svelte';
 import { FA } from './icons.js';
 import { connect, on, onOpen, onConnState, rpc, setRpcGuard, forceReconnect } from './ws.js';
 import { mergeChatHistory } from './chatHistory.js';
+import { recordToolActivity, toolSummary } from './toolActivity.js';
 
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -118,7 +119,7 @@ function short(s, n = 70) { s = String(s || '').replace(/\s+/g, ' '); return s.l
 
 // the lines a tool event adds to a run's thinking text — shared by live events and by the replay of a joined run's tail
 function toolLines(r, e) {
-  if (e.phase === 'start') r.buf = (r.buf + `\n▸ ${e.tool} ${short(e.args)}\n`).slice(-BUF);
+  if (e.phase === 'start') r.buf = (r.buf + `\n▸ ${e.tool} ${short(toolSummary(e), 140)}\n`).slice(-BUF);
   if (e.phase === 'denied') r.buf = (r.buf + `\n✗ ${e.tool} denied\n`).slice(-BUF);
   else if (e.phase === 'end' && e.ok === false) r.buf = (r.buf + `✗ ${e.tool} failed${e.error ? ': ' + e.error : ''}\n`).slice(-BUF);
 }
@@ -130,7 +131,7 @@ function replayTail(r, events) {
     if (e.type === 'run.delta') {
       if (e.kind === 'break') r.buf += '\n';
       else { r.buf = (r.buf + e.text).slice(-BUF); r.phase = e.kind === 'thinking' ? 'thinking' : 'acting'; }
-    } else if (e.type === 'run.tool') { toolLines(r, e); if (e.phase === 'start') r.phase = 'acting'; else if (e.phase === 'end') r.phase = 'thinking'; }
+    } else if (e.type === 'run.tool') { toolLines(r, e); recordToolActivity(S.activity, e, r); if (e.phase === 'start') r.phase = 'acting'; else if (e.phase === 'end') r.phase = 'thinking'; }
     else if (e.type === 'run.compacted') r.buf += '\n⟲ context compacted\n';
   }
 }
@@ -223,11 +224,12 @@ function wire() {
     const r = S.runs[e.run];
     if (!r) return;
     toolLines(r, e);
+    recordToolActivity(S.activity, e, r);
     if (e.phase === 'start') {
       r.calls++;
       r.phase = 'acting';
       markLive(r);
-      pushActivity({ kind: 'tool', agent: e.agent, run: e.run, runKind: r.kind, chat: r.chat, tool: e.tool, text: short(e.args, 120) });
+
     }
     else if (e.phase === 'end') r.phase = 'thinking';
   });

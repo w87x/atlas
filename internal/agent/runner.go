@@ -75,6 +75,7 @@ type Engine struct {
 	semMu   sync.Mutex
 	llmSem  chan struct{}
 	runSeq  atomic.Int64
+	toolSeq atomic.Uint64
 	askSeq  atomic.Int64
 	mu      sync.Mutex
 	routeMu sync.Mutex

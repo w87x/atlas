@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"atlas/internal/llm"
+	"atlas/internal/redact"
 	"atlas/internal/textutil"
 	"atlas/internal/tools"
+	"encoding/json"
 )
 
 // ── tools ───────────────────────────────────────────────────────────────────
@@ -104,15 +106,32 @@ func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc 
 	ar.touch()
 	defer ar.touch()
 	ar.calls.Add(1)
+	callID := e.toolSeq.Add(1)
 	var repaired bool // arguments were auto-repaired before execution: run.tool events carry the marker
 	emit := func(phase string, ok bool, why ...string) {
-		ev := map[string]any{"run": ar.Info.ID, "agent": env.Agent, "tool": tc.Name, "args": textutil.Brief(tc.Arguments, 140),
+		view, truncated := toolPreview(tc.Arguments)
+		safeArgs := "[arguments unavailable]"
+		if view != nil {
+			if b, err := json.Marshal(view); err == nil {
+				safeArgs = string(b)
+			}
+		}
+		ev := map[string]any{"run": ar.Info.ID, "agent": env.Agent, "tool": tc.Name, "call_id": callID, "args": textutil.Brief(safeArgs, 140),
 			"phase": phase, "ok": ok, "ms": time.Since(start).Milliseconds()}
+		if phase == "start" {
+			if view != nil {
+				ev["args_view"] = view
+				if truncated {
+					ev["args_truncated"] = true
+				}
+			}
+		}
 		if repaired {
 			ev["repaired"] = true
 		}
 		if len(why) > 0 && why[0] != "" {
-			ev["error"] = textutil.Brief(why[0], 200)
+			safeError, _ := redact.Secrets(why[0])
+			ev["error"] = textutil.Brief(safeError, 200)
 		}
 		e.Emit("run.tool", ev)
 	}
