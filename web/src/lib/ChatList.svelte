@@ -1,13 +1,19 @@
 <script>
-  import { S, call, selectChat, newChat, chatHasNew, confirmBox, ago } from './store.svelte.js';
+  import { S, call, selectChat, newChat, chatHasNew, confirmBox, ago, loadProjects } from './store.svelte.js';
+  import { onMount } from 'svelte';
   import Icon from './ui/Icon.svelte';
   import ChatMerge from './ChatMerge.svelte';
+  import ProjectManager from './ProjectManager.svelte';
+  import { groupChats } from './chatGroups.js';
 
   let { onpick } = $props();
+  onMount(() => { loadProjects(); });
   let showArchived = $state(false);
   let selecting = $state(false); // merge mode: rows get checkboxes
   let ticked = $state({});
   let mergeOpen = $state(false);
+  let projectsOpen = $state(false);
+  let collapsed = $state({});
   const tickedIds = $derived(Object.entries(ticked).filter(([, v]) => v).map(([k]) => Number(k)));
   function toggleSelect() { selecting = !selecting; ticked = {}; }
   // the hover card: where the row is, so the card sits beside it (fixed, so the scrolling list does not clip it)
@@ -21,9 +27,10 @@
   $effect(() => { if (showArchived) call('chats.list', { archived: true }, { quiet: true }).then((r) => (archived = (r || []).filter((c) => c.archived))); });
   const label = (c) => c.title || (c.topic ? 'New chat' : 'Main');
   const rows = $derived(showArchived ? archived : S.chats);
+  const grouped = $derived(groupChats(rows, S.projects));
   async function open(c) { if (selecting) { ticked[c.id] = !ticked[c.id]; return; } await selectChat(c.topic); onpick?.(); }
   async function undo(c, e) { e.stopPropagation(); if (await call('chats.unmerge', { id: c.id })) { showArchived = false; } }
-  async function create() { await newChat(''); onpick?.(); }
+  async function create(project = 0) { await newChat('', project); onpick?.(); }
   async function archiveRow(c, e) { e.stopPropagation(); await call('chats.update', { id: c.id, archived: true }); if (S.chatTopic === c.topic) selectChat(''); }
   async function deleteRow(c, e) {
     e.stopPropagation();
@@ -34,16 +41,17 @@
 
 <aside class="chats">
   <div class="head">
-    <button type="button" class="new" onclick={create} title="Start a new chat: its own conversation, same memory"><Icon name="plus" size={11} /> New chat</button>
+    <button type="button" class="new" onclick={() => create()} title="Start a new chat: its own conversation, same memory"><Icon name="plus" size={11} /> New chat</button>
     {#if S.chats.length >= 2 && !showArchived}
       {#if selecting}
         <div class="msel"><button type="button" class="mgo" disabled={tickedIds.length < 2} onclick={() => (mergeOpen = true)}>Merge {tickedIds.length || ''} chats…</button><button type="button" class="mx" onclick={toggleSelect}>cancel</button></div>
       {:else}<button type="button" class="mlink" onclick={toggleSelect} title="Combine several chats into one">merge chats…</button>{/if}
     {/if}
+    <button type="button" class="mlink manage" onclick={() => (projectsOpen = true)}>manage projects…</button>
   </div>
   <div class="list scroll" onscroll={() => (tip = null)}>
-    {#each rows as c (c.id)}
-      <div class="ci" class:on={!showArchived && !selecting && c.topic === S.chatTopic} class:busy={!!S.chatBusy[c.topic]} class:hasnew={chatHasNew(c)} role="button" tabindex="0"
+    {#snippet chatRow(c)}
+    <div class="ci" class:on={!showArchived && !selecting && c.topic === S.chatTopic} class:busy={!!S.chatBusy[c.topic]} class:hasnew={chatHasNew(c)} role="button" tabindex="0"
         onclick={() => { if (longPressed) { longPressed = false; return; } tip = null; showArchived ? restore(c) : open(c); }}
         onpointerdown={(e) => pressStart(c, e)} onpointerup={pressEnd} onpointercancel={pressEnd} onpointermove={pressEnd} oncontextmenu={(e) => { if (e.pointerType === 'touch' || longPressed) e.preventDefault(); }} onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (showArchived ? restore(c) : open(c))}
         onmouseenter={(e) => showTip(c, e)} onmouseleave={() => (tip = null)} onfocus={(e) => showTip(c, e)} onblur={() => (tip = null)}>
@@ -53,7 +61,20 @@
         {#if showArchived && c.merged_into}<button type="button" class="undo" onclick={(e) => undo(c, e)}>undo</button>
         {:else if c.topic && !showArchived}<span class="acts"><button type="button" class="ibtn sm danger" title="Archive" aria-label="archive" onclick={(e) => archiveRow(c, e)}>▭</button><button type="button" class="ibtn sm danger" title="Delete" aria-label="delete" onclick={(e) => deleteRow(c, e)}>×</button></span>{/if}
       </div>
-    {:else}<div class="sm mute pad">{showArchived ? 'no archived chats' : 'no chats'}</div>{/each}
+    {/snippet}
+    {#each grouped.main as c (c.id)}{@render chatRow(c)}{/each}
+    {#each grouped.groups as group (group.id)}
+      <div class="grouphead">
+        <button type="button" class="groupname" aria-expanded={!collapsed[group.id]} onclick={() => (collapsed[group.id] = !collapsed[group.id])} title={group.hidden ? 'Hidden project with chats' : group.name}><span class="arrow">{collapsed[group.id] ? '▸' : '▾'}</span><span class="ellipsis">{group.name}</span><span class="groupcount">{group.chats.length}</span></button>
+        {#if !showArchived && group.canCreate}<button type="button" class="groupadd" title="New chat in {group.name}" aria-label="New chat in {group.name}" onclick={() => create(group.id)}>+</button>{/if}
+      </div>
+      {#if !collapsed[group.id]}{#each group.chats as c (c.id)}{@render chatRow(c)}{/each}{/if}
+    {/each}
+    {#if grouped.ungrouped.length}
+      <div class="grouphead"><span class="unassigned">Unassigned</span><span class="groupcount">{grouped.ungrouped.length}</span></div>
+      {#each grouped.ungrouped as c (c.id)}{@render chatRow(c)}{/each}
+    {/if}
+    {#if rows.length === 0}<div class="sm mute pad">{showArchived ? 'no archived chats' : 'no chats'}</div>{/if}
   </div>
   {#if tip}
     <div class="tip" style="left:{tip.x}px; top:{tip.y}px">
@@ -66,8 +87,15 @@
 </aside>
 
 <ChatMerge bind:open={mergeOpen} ids={tickedIds} />
+<ProjectManager bind:open={projectsOpen} />
 
 <style>
+  .manage { display: block; }
+  .grouphead { display: flex; align-items: center; gap: 3px; min-width: 0; padding: 4px 6px; background: var(--bg-2); border-bottom: 1px solid var(--line-2); }
+  .groupname { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; background: none; border: 0; padding: 0; color: var(--fg-dim); text-align: left; font-size: var(--fs-sm); }
+  .groupname:hover { color: var(--fg-hi); } .arrow { color: var(--fg-mute); } .groupcount { margin-left: auto; color: var(--fg-faint); font-size: 10px; }
+  .groupadd { background: none; border: 0; color: var(--fg-mute); font-size: 15px; line-height: 1; } .groupadd:hover { color: var(--accent-hi); }
+  .unassigned { flex: 1; color: var(--fg-mute); font-size: var(--fs-sm); }
   .msel { display: flex; gap: 4px; margin-top: 4px; }
   .mgo { flex: 1; background: var(--accent-dim, var(--bg-3)); border: 1px solid var(--accent); color: var(--fg-hi); padding: 3px 6px; cursor: pointer; }
   .mgo:disabled { opacity: 0.5; cursor: default; }

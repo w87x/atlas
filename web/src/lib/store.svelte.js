@@ -9,6 +9,7 @@ import { timelineDelta, timelineTool, timelineNote } from './runTimeline.js';
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 let chatListRequest = 0;
+let projectListRequest = 0;
 let chatViewVersion = 0;
 
 export const S = $state({
@@ -24,6 +25,7 @@ export const S = $state({
   chat: [],
   runs: {}, // run id → live run
   chats: [], // the user's web chats (main first); see loadChats
+  projects: [], // project banks with chat visibility and usage counts
   chatTopic: lsGet('assistant.chatTopic', ''), // the chat shown on the Chat page ('' = main)
   chatBusy: {}, // topic -> an Atlas turn is running in that chat
   chatUnread: {}, // topic -> new messages seen while another chat was open
@@ -70,7 +72,7 @@ const READ_ONLY_OK = new Set(`app.state artifacts.list bookmarks.list briefings.
   lists.list llm.check logs.list mcp.list memory.banks memory.entity_facts memory.entity_graph memory.export memory.fact
   memory.facts memory.find memory.full_graph memory.graph memory.links memory.ops memory.review
   memory.stats models.list notifications.list obsidian.status ops.dashboard plugins.get
-  plugins.info plugins.list plugins.status processes.list processes.log providers.list roles.get runs.snapshot search.all settings.get
+  plugins.info plugins.list plugins.status processes.list processes.log projects.list providers.list roles.get runs.snapshot search.all settings.get
   setup.info shortcuts.list skills.get skills.hubs skills.list skills.usage tasks.get tasks.list
   telegram.status today.get tools.list tools.arm_suggestions trackers.list trackers.get todos.list llm.health codex.status breaker.list core.list`.split(/\s+/));
 setRpcGuard((method) => (S.editor.editor || READ_ONLY_OK.has(method) ? '' : 'This tab is view-only — another window is the master. Use the badge in the corner to make this one the master.'));
@@ -277,7 +279,8 @@ function wire() {
   });
   on('chat.cleared', (e) => { if (e.channel === 'web' && (e.topic || '') === S.chatTopic) S.chat = []; });
   on('chat.preparing', (e) => { S.chatBusy[e.topic || ''] = !!e.busy; });
-  on('chats.update', () => loadChats());
+  on('chats.update', () => { loadChats(); loadProjects(); });
+  on('projects.update', () => loadProjects());
   // the front door took a message to a project's chat: follow it, if the user is looking at the chat they typed it in
   on('chat.routed', async (e) => {
     await loadChats();
@@ -340,7 +343,7 @@ export async function refreshAll() {
   loadUserName();
   call('llm.health', {}, { quiet: true }).then((h) => { if (h) { S.llm.down = !!h.down; S.llm.reason = h.reason || ''; } });
   if (!st || st.setup || st.starting) return; // starting: the splash shows progress; a `startup` event brings us back here when ready
-  await loadChats();
+  await Promise.all([loadChats(), loadProjects()]);
   const snapshotAt = Date.now(); // live asks pushed while the snapshot request is in flight are newer than the server list
   const [, snap] = await Promise.all([loadChatHistory(S.chatTopic), call('runs.snapshot', {}, { quiet: true })]);
   if (snap) {
@@ -378,6 +381,11 @@ export async function loadChats() {
   S.chats = r;
   for (const c of r) if (c.busy) S.chatBusy[c.topic] = true;
   if (!r.find((c) => c.topic === S.chatTopic)) await selectChat(''); // the open chat was deleted
+}
+export async function loadProjects() {
+  const request = ++projectListRequest;
+  const projects = await call('projects.list', {}, { quiet: true });
+  if (projects && request === projectListRequest) S.projects = projects;
 }
 /** A chat other than the open one has something the user has not seen yet. */
 export function chatHasNew(c) {

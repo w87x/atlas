@@ -167,6 +167,31 @@ func (s *Server) registerCore() {
 		// knowledge-page writer), so a window opened mid-run starts mid-thought
 		return map[string]any{"runs": a.Engine.ActiveRuns(), "asks": a.Engine.PendingAsks(), "busy": a.Engine.ChatBusy("web"), "live": a.Live()}, nil
 	})
+	// Chat projects are memory banks; visibility only changes the chat organizer.
+	rpc(s, "projects.list", func(ctx context.Context, _ none) ([]agent.ChatProjectInfo, error) { return a.Engine.ChatProjects(ctx) })
+	rpc(s, "projects.create", func(ctx context.Context, r struct {
+		Name string `json:"name"`
+	}) (int64, error) {
+		return a.Engine.CreateChatProject(ctx, r.Name)
+	})
+	rpc(s, "projects.rename", func(ctx context.Context, r struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	}) (bool, error) {
+		return true, a.Engine.RenameChatProject(ctx, r.ID, r.Name)
+	})
+	rpc(s, "projects.visibility", func(ctx context.Context, r struct {
+		ID     int64 `json:"id"`
+		Hidden bool  `json:"hidden"`
+	}) (bool, error) {
+		return true, a.Engine.SetChatProjectHidden(ctx, r.ID, r.Hidden)
+	})
+	rpc(s, "projects.hide_unused", func(ctx context.Context, _ none) (int64, error) { return a.Engine.HideUnusedChatProjects(ctx) })
+	rpc(s, "projects.delete", func(ctx context.Context, r struct {
+		ID int64 `json:"id"`
+	}) (bool, error) {
+		return true, a.Engine.DeleteChatProject(ctx, r.ID)
+	})
 	// the user's web chats
 	rpc(s, "chats.list", func(ctx context.Context, r struct {
 		Archived bool `json:"archived"`

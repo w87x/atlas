@@ -12,9 +12,8 @@
 
   let { onlist } = $props();
   const chat = $derived(S.chats.find((c) => c.topic === S.chatTopic));
-  let banks = $state([]);
-  $effect(() => { S.chats; call('memory.banks', {}, { quiet: true }).then((b) => (banks = (b || []).filter((x) => x.kind === 'project' && x.status === 'active'))); });
-  const options = $derived([{ value: 0, label: 'no project' }, ...banks.map((b) => ({ value: b.id, label: b.name })), { value: -1, label: '+ New project…' }]);
+  const banks = $derived(S.projects.filter((p) => (p.status === 'active' && !p.hidden) || p.id === chat?.project_bank_id));
+  const options = $derived([{ value: 0, label: 'no project' }, ...banks.map((b) => ({ value: b.id, label: b.name + (b.hidden ? ' (hidden)' : '') })), { value: -1, label: '+ New project…' }]);
   let npOpen = $state(false);
   let npName = $state('');
   async function createProject() { const n = npName.trim(); if (!n) return; npOpen = false; if (await call('chats.update', { id: chat.id, new_project: n })) toast(`Project “${n}” created; this chat is focused on it`); }
