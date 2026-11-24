@@ -18,7 +18,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 	reg.Register(
 		&tools.Tool{
 			Name: "cron_create", Category: "autonomy", Risk: tools.RiskWrite,
-			Description: "Before creating, look at cron_list: if a similar job exists, change it with cron_update (or fold the new item into it) instead of adding another. For a list of things to watch (prices, listings, releases) prefer ONE job over one job per item. Each firing starts a fresh session with the standing prompt. Cron syntax 'min hour day month weekday' (e.g. '0 8 * * 1-5'), or @daily, @hourly, '@every 2h'; times are in the user's timezone; expr is optional when trigger is set, and a job may carry both. Prefer trigger to a schedule whenever what you wait for is a change a tracker already observes — a price crossing, an episode airing, a torrent appearing: the tracker's event fires the job the moment the change is seen, so no polling has to guess at a cadence. Never promise the user to watch for a change without binding the promise to a mechanism — a trigger here, or a schedule you also set.",
+			Description: "Before creating, look at cron_list: if a similar job exists, change it with cron_update (or fold the new item into it) instead of adding another. For a list of things to watch (prices, listings, releases) prefer ONE job over one job per item. Each firing starts a fresh session with the standing prompt. Cron syntax 'min hour day month weekday' (e.g. '0 8 * * 1-5'), or @daily, @hourly, '@every 2h'; times are in the user's timezone; expr is optional when trigger is set, and a job may carry both. For a time-only job omit trigger; a trigger must name an existing tracker. Prefer trigger to a schedule whenever what you wait for is a change a tracker already observes — a price crossing, an episode airing, a torrent appearing: the tracker's event fires the job the moment the change is seen, so no polling has to guess at a cadence. Never promise the user to watch for a change without binding the promise to a mechanism — a trigger here, or a schedule you also set.",
 			Params: tools.Obj("name,prompt", tools.Str("name", "short label"), tools.Str("expr", "cron expression (optional when trigger is set)"),
 				tools.Str("prompt", "self-contained standing request, including what to do and when the user wants a notification"),
 				triggerParam()),
@@ -29,6 +29,12 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 				}](raw)
 				if err != nil {
 					return "", err
+				}
+				// Some models emit the optional object with empty defaults even for a
+				// time-only job. Ignore only a completely empty trigger on creation;
+				// a partial event rule must still fail rather than silently changing intent.
+				if strings.TrimSpace(a.Expr) != "" && emptyTrigger(a.Trigger) {
+					a.Trigger = nil
 				}
 				if a.Expr != "" {
 					if err := checkDayFields(a.Expr); err != nil {
@@ -208,4 +214,20 @@ func triggerParam() tools.Prop {
 		&def)
 	def["description"] = "fires the job on events the tracker observed, instead of (or besides) a schedule"
 	return tools.Prop{Name: "trigger", Def: def}
+}
+
+// emptyTrigger distinguishes an unused optional object from a malformed event rule.
+func emptyTrigger(t *Trigger) bool {
+	if t == nil {
+		return false
+	}
+	if strings.TrimSpace(t.Tracker) != "" || strings.TrimSpace(t.Key) != "" || strings.TrimSpace(t.Column) != "" || strings.TrimSpace(t.Contains) != "" {
+		return false
+	}
+	for _, k := range t.Kinds {
+		if strings.TrimSpace(k) != "" {
+			return false
+		}
+	}
+	return true
 }
