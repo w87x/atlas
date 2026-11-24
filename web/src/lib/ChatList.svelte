@@ -63,6 +63,7 @@
       </div>
     {/snippet}
     {#each grouped.main as c (c.id)}{@render chatRow(c)}{/each}
+    {#if grouped.groups.length}<div class="section-label">Projects</div>{/if}
     {#each grouped.groups as group (group.id)}
       <div class="grouphead">
         <button type="button" class="groupname" aria-expanded={!collapsed[group.id]} onclick={() => (collapsed[group.id] = !collapsed[group.id])} title={group.hidden ? 'Hidden project with chats' : group.name}><span class="arrow">{collapsed[group.id] ? '▸' : '▾'}</span><span class="ellipsis">{group.name}</span><span class="groupcount">{group.chats.length}</span></button>
@@ -91,6 +92,7 @@
 
 <style>
   .manage { display: block; }
+  .section-label { padding: 6px 6px 3px; color: var(--fg-mute); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
   .grouphead { display: flex; align-items: center; gap: 3px; min-width: 0; padding: 4px 6px; background: var(--bg-2); border-bottom: 1px solid var(--line-2); }
   .groupname { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; background: none; border: 0; padding: 0; color: var(--fg-dim); text-align: left; font-size: var(--fs-sm); }
   .groupname:hover { color: var(--fg-hi); } .arrow { color: var(--fg-mute); } .groupcount { margin-left: auto; color: var(--fg-faint); font-size: 10px; }
