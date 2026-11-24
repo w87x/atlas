@@ -71,8 +71,8 @@
       {#if !collapsed[group.id]}{#each group.chats as c (c.id)}{@render chatRow(c)}{/each}{/if}
     {/each}
     {#if grouped.ungrouped.length}
-      <div class="grouphead"><span class="unassigned">Unassigned</span><span class="groupcount">{grouped.ungrouped.length}</span></div>
-      {#each grouped.ungrouped as c (c.id)}{@render chatRow(c)}{/each}
+      <div class="grouphead"><button type="button" class="groupname" aria-expanded={!collapsed.unassigned} onclick={() => (collapsed.unassigned = !collapsed.unassigned)} title="Chats that aren't assigned to a project"><span class="arrow">{collapsed.unassigned ? '▸' : '▾'}</span><span class="ellipsis">Unassigned</span><span class="groupcount">{grouped.ungrouped.length}</span></button></div>
+      {#if !collapsed.unassigned}{#each grouped.ungrouped as c (c.id)}{@render chatRow(c)}{/each}{/if}
     {/if}
     {#if rows.length === 0}<div class="sm mute pad">{showArchived ? 'no archived chats' : 'no chats'}</div>{/if}
   </div>
@@ -95,7 +95,6 @@
   .groupname { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; background: none; border: 0; padding: 0; color: var(--fg-dim); text-align: left; font-size: var(--fs-sm); }
   .groupname:hover { color: var(--fg-hi); } .arrow { color: var(--fg-mute); } .groupcount { margin-left: auto; color: var(--fg-faint); font-size: 10px; }
   .groupadd { background: none; border: 0; color: var(--fg-mute); font-size: 15px; line-height: 1; } .groupadd:hover { color: var(--accent-hi); }
-  .unassigned { flex: 1; color: var(--fg-mute); font-size: var(--fs-sm); }
   .msel { display: flex; gap: 4px; margin-top: 4px; }
   .mgo { flex: 1; background: var(--accent-dim, var(--bg-3)); border: 1px solid var(--accent); color: var(--fg-hi); padding: 3px 6px; cursor: pointer; }
   .mgo:disabled { opacity: 0.5; cursor: default; }
