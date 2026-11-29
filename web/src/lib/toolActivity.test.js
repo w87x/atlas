@@ -23,3 +23,11 @@ test('matches concurrent calls by id and replays without duplication', () => {
   assert.equal(activity[1].status, 'running');
   assert.equal(activity[0].chat, 'c2');
 });
+
+
+test('keeps the result preview with the matching tool call', () => {
+  const activity = [], run = { kind: '', chat: '' };
+  recordToolActivity(activity, { run: 5, call_id: 9, tool: 'search', phase: 'start' }, run);
+  recordToolActivity(activity, { run: 5, call_id: 9, tool: 'search', phase: 'end', ok: true, result_preview: 'Two results found' }, run);
+  assert.equal(activity[0].result, 'Two results found');
+});

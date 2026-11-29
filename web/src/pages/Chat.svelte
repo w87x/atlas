@@ -257,12 +257,12 @@
   <ChatHeader onlist={() => (listOpen = !listOpen)} />
   <div class="log-wrap">
     <div class="log scroll" role="log" bind:this={list} onscroll={onScroll} onpointerenter={() => (hover = true)} onpointerleave={() => { hover = false; if (unread > 0) toBottom(); }}>
-      {#each feed as it (it.k === 'msg' ? 'm' + it.m.id : it.k === 'day' ? 'd' + it.ts : 'a' + it.ts + it.a.run + (it.a.tool || it.a.kind))}
+      {#each feed as it (it.k === 'msg' ? 'm' + it.m.id : it.k === 'day' ? 'd' + it.ts : 'a' + it.a.run + ':' + (it.a.callId ?? it.ts) + ':' + (it.a.tool || it.a.kind))}
         {#if it.k === 'day'}
           <div class="day"><span>{it.label}</span></div>
         {:else if it.k === 'act'}
           {@const a = it.a}
-          <ToolCall call={a} agentName={me} />
+          <div data-tool-run={a.run} data-tool-call={a.callId}><ToolCall call={a} agentName={me} /></div>
         {:else}
           {@const m = it.m}
           {#if m.moved_from && it.first}<div class="mv">↳ from “{m.moved_title}”</div>{/if}

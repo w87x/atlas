@@ -32,6 +32,7 @@
     <div class="empty">No parameters</div>
   {/if}
   {#if call.truncated}<div class="hint">Preview shortened</div>{/if}
+  {#if call.result}<div class="result"><div class="result-label">Result</div><pre>{call.result}</pre></div>{/if}
   {#if call.error}<div class="error">{call.error}</div>{/if}
 </details>
 
@@ -53,6 +54,9 @@
   .field { display: grid; grid-template-columns: minmax(70px, 135px) minmax(0, 1fr); gap: 10px; padding: 2px 0; }
   dt { color: var(--fg-mute); overflow-wrap: anywhere; } dd { margin: 0; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
   dd.complex { font-family: var(--mono, monospace); font-size: 11px; color: var(--fg-dim); }
+  .result { border-top: 1px solid var(--line); padding: 4px 8px; }
+  .result-label { color: var(--fg-mute); font-size: 10px; text-transform: uppercase; }
+  .result pre { margin: 3px 0; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); font: inherit; }
   .fallback, .empty, .hint, .error { padding: 4px 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .empty, .hint { color: var(--fg-faint); } .error { color: var(--err, #e16d6d); border-top: 1px solid var(--line); }
   @media (max-width: 600px) { .tool-card { margin-left: 8px; } .agent { display: none; } .field { grid-template-columns: minmax(64px, 92px) minmax(0, 1fr); gap: 6px; } }

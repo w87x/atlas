@@ -56,7 +56,7 @@ func diagram(a diagramInput) ([]byte, []byte, error) {
 		}
 		nodes[n.ID] = n
 		a.Nodes[i] = n
-		width = math.Max(width, n.X+210)
+		width = math.Max(width, n.X+270)
 		height = math.Max(height, n.Y+120)
 	}
 	var svg, dx strings.Builder
@@ -76,12 +76,16 @@ func diagram(a diagramInput) ([]byte, []byte, error) {
 		}
 		x1, y1, x2, y2 := from.X+90, from.Y+40, to.X+90, to.Y+40
 		vx, vy := x2-x1, y2-y1
-		if vx == 0 && vy == 0 {
-			return nil, nil, fmt.Errorf("self-edges and overlapping node centers are not supported")
+		if e.From == e.To {
+			fmt.Fprintf(&svg, `<path d="M %.0f %.0f C %.0f %.0f %.0f %.0f %.0f %.0f" fill="none" stroke="#52677d" stroke-width="2" marker-end="url(#arrow)"/><text x="%.0f" y="%.0f" font-family="sans-serif" font-size="12" fill="#334155">%s</text>`, from.X+178, from.Y+20, from.X+250, from.Y-15, from.X+250, from.Y+95, from.X+178, from.Y+60, from.X+195, from.Y+12, xmlText(e.Label))
+		} else {
+			if vx == 0 && vy == 0 {
+				return nil, nil, fmt.Errorf("overlapping node centers are not supported")
+			}
+			scale := math.Min(90/math.Max(math.Abs(vx), 0.001), 40/math.Max(math.Abs(vy), 0.001))
+			x1, y1, x2, y2 = x1+vx*scale, y1+vy*scale, x2-vx*scale, y2-vy*scale
+			fmt.Fprintf(&svg, `<line x1="%.0f" y1="%.0f" x2="%.0f" y2="%.0f" stroke="#52677d" stroke-width="2" marker-end="url(#arrow)"/><text x="%.0f" y="%.0f" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#334155">%s</text>`, x1, y1, x2, y2, (x1+x2)/2, (y1+y2)/2-5, xmlText(e.Label))
 		}
-		scale := math.Min(90/math.Max(math.Abs(vx), 0.001), 40/math.Max(math.Abs(vy), 0.001))
-		x1, y1, x2, y2 = x1+vx*scale, y1+vy*scale, x2-vx*scale, y2-vy*scale
-		fmt.Fprintf(&svg, `<line x1="%.0f" y1="%.0f" x2="%.0f" y2="%.0f" stroke="#52677d" stroke-width="2" marker-end="url(#arrow)"/><text x="%.0f" y="%.0f" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#334155">%s</text>`, x1, y1, x2, y2, (x1+x2)/2, (y1+y2)/2-5, xmlText(e.Label))
 		fmt.Fprintf(&dx, `<mxCell id="e%d" value="%s" edge="1" parent="1" source="n%d" target="n%d" style="endArrow=block;html=0;"><mxGeometry relative="1" as="geometry"/></mxCell>`, i, xmlText(e.Label), nodeIndex(a.Nodes, e.From), nodeIndex(a.Nodes, e.To))
 	}
 	for i, n := range a.Nodes {
@@ -98,12 +102,64 @@ func diagram(a diagramInput) ([]byte, []byte, error) {
 		} else {
 			fmt.Fprintf(&svg, `<rect x="%.0f" y="%.0f" width="180" height="80" rx="12" fill="#e0edff" stroke="#3565a1" stroke-width="2"/>`, n.X, n.Y)
 		}
-		fmt.Fprintf(&svg, `<text x="%.0f" y="%.0f" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" font-size="14" fill="#172b47">%s</text>`, n.X+90, n.Y+40, xmlText(n.Label))
+		lines := diagramLabelLines(n.Label)
+		size, leading := 13.0, 15.0
+		if len(lines) > 3 {
+			size, leading = 9, 10
+		}
+		fmt.Fprintf(&svg, `<text x="%.0f" y="%.0f" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" font-size="%.0f" fill="#172b47">`, n.X+90, n.Y+40-float64(len(lines)-1)*leading/2, size)
+		for i, line := range lines {
+			dy := 0.0
+			if i > 0 {
+				dy = leading
+			}
+			fmt.Fprintf(&svg, `<tspan x="%.0f" dy="%.0f">%s</tspan>`, n.X+90, dy, xmlText(line))
+		}
+		svg.WriteString(`</text>`)
 		fmt.Fprintf(&dx, `<mxCell id="n%d" value="%s" vertex="1" parent="1" style="%shtml=0;whiteSpace=wrap;"><mxGeometry x="%.0f" y="%.0f" width="180" height="80" as="geometry"/></mxCell>`, i, xmlText(n.Label), shape, n.X, n.Y)
 	}
 	svg.WriteString(`</svg>`)
 	dx.WriteString(`</root></mxGraphModel></diagram></mxfile>`)
 	return []byte(svg.String()), []byte(dx.String()), nil
+}
+func diagramLabelLines(s string) []string {
+	words := strings.Fields(s)
+	var lines []string
+	line := ""
+	flush := func() {
+		if line != "" {
+			lines = append(lines, line)
+			line = ""
+		}
+	}
+	for _, word := range words {
+		r := []rune(word)
+		for len(r) > 22 {
+			flush()
+			lines = append(lines, string(r[:22]))
+			r = r[22:]
+		}
+		word = string(r)
+		if word == "" {
+			continue
+		}
+		if line != "" && len([]rune(line))+1+len(r) > 22 {
+			flush()
+		}
+		if line != "" {
+			line += " "
+		}
+		line += word
+	}
+	flush()
+	if len(lines) == 0 {
+		return []string{""}
+	}
+	if len(lines) > 7 {
+		lines = lines[:7]
+		lines[6] += "…"
+	}
+	return lines
 }
 func xmlText(s string) string {
 	return html.EscapeString(strings.Map(func(r rune) rune {

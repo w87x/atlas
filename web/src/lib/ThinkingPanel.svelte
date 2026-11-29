@@ -2,17 +2,25 @@
   // Old-CRT green-on-black view of what Atlas is thinking. Three lines high, newest at the
   // bottom with the cursor: older lines scroll off the top. A pending question takes the panel
   // over in the attention colour.
-  import { S, activeRuns, fmtTokens } from './store.svelte.js';
+  import { S, activeRuns, fmtTokens, setActivityMode, selectChat } from './store.svelte.js';
   import AskCard from './AskCard.svelte';
   import Led from './ui/Led.svelte';
   import Glyph from './ui/Glyph.svelte';
   import RunTimeline from './RunTimeline.svelte';
+  import { tick } from 'svelte';
 
   const runs = $derived(activeRuns());
   const run = $derived(runs[runs.length - 1]); // the single agent: the latest run
   // tool approvals stay here; a clarification question is shown in the chat itself (see Chat.svelte)
   const confirms = $derived(S.asks.filter((a) => a.kind === 'confirm'));
   const ask = $derived(confirms[0]);
+  async function inspect(item) {
+    if (item.chat !== S.chatTopic) await selectChat(item.chat);
+    setActivityMode('tools');
+    await tick();
+    const card = document.querySelector(`[data-tool-run="${item.run}"][data-tool-call="${item.callId}"] details`);
+    if (card) { card.open = true; card.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  }
   const stick = (node) => { const f = () => (node.scrollTop = node.scrollHeight); f(); return { update: f }; };
 </script>
 
@@ -27,7 +35,7 @@
         <span class="nm"><Led state={run.done ? 'off' : run.phase === 'thinking' ? 'standby' : 'ok'} live={run.live} liveMs={run.liveMs} size={6} /> <Glyph name={run.agent} /> {run.agent}</span>
         <span class="tk">{fmtTokens(run.tokens_in)}↑ {fmtTokens(run.tokens_out)}↓</span>
       </div>
-      <div class="body" class:with-tools={run.timeline?.some((item) => item.kind === 'tool')} use:stick={run.buf}><div class="txt"><RunTimeline {run} compact /></div></div>
+      <div class="body" use:stick={run.buf}><div class="txt"><RunTimeline {run} compact oninspect={inspect} /></div></div>
     </div>
   {/if}
 </div>
@@ -46,7 +54,6 @@
   .hd { display: flex; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--fg-mute); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
   .nm { color: var(--fg-dim); font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
   .body { height: calc(3 * 1.45 * 10.5px); overflow: auto; scrollbar-width: thin; }
-  .body.with-tools { height: 180px; max-height: 30vh; }
   .txt { color: var(--fg-dim); font-size: 10.5px; text-shadow: 0 0 4px rgb(var(--rgb-fg) / 0.28); word-break: break-word; line-height: 1.45; }
   .more { color: var(--fg-mute); font-size: 10.5px; text-align: right; }
   .askwrap { min-height: calc(3 * 1.45em + 12px); display: flex; flex-direction: column; justify-content: center; gap: 4px; }

@@ -35,7 +35,7 @@ export function recordToolActivity(activity, event, run, now = Date.now()) {
     activity.push(item);
     if (activity.length > 300) activity.splice(0, activity.length - 300);
   } else if (event.phase === 'start') Object.assign(item, toolArguments(event));
-  if (event.phase === 'end') { item.status = event.ok === false ? 'failed' : 'done'; item.error = event.error || ''; item.ms = event.ms; }
+  if (event.phase === 'end') { item.status = event.ok === false ? 'failed' : 'done'; item.error = event.error || ''; item.result = event.result_preview || ''; item.ms = event.ms; }
   if (event.phase === 'denied' || event.phase === 'skipped') { item.status = event.phase; item.error = event.error || ''; }
   if (event.repaired) item.repaired = true;
   return item;

@@ -54,3 +54,16 @@ func TestToolEventsCarryStructuredRepairedPreview(t *testing.T) {
 		t.Fatalf("call ids: %+v %+v", start, end)
 	}
 }
+
+func TestToolOutputPreviewRedactsAndBounds(t *testing.T) {
+	got := toolOutputPreview(`{"password":"short", "name":"hello"}`)
+	if strings.Contains(got, "short") || !strings.Contains(got, "[removed:") || !strings.Contains(got, "hello") {
+		t.Fatal(got)
+	}
+	if got := toolOutputPreview(`[{"password":"abc"}]`); strings.Contains(got, "abc") {
+		t.Fatal(got)
+	}
+	if got := toolOutputPreview(strings.Repeat("x", 5000)); len([]rune(got)) > 4001 {
+		t.Fatalf("preview too long: %d", len([]rune(got)))
+	}
+}

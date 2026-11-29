@@ -60,3 +60,13 @@ func TestPDFToolRoundTrip(t *testing.T) {
 		t.Fatalf("PDF read %q: %v", out, err)
 	}
 }
+
+func TestDiagramRendersSelfLoopAndWrapsLabels(t *testing.T) {
+	svg, source, err := diagram(diagramInput{Nodes: []diagramNode{{ID: "a", Label: "A very long agent loop label that should wrap across several lines"}}, Edges: []diagramEdge{{From: "a", To: "a", Label: "repeat"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(svg, []byte("<path d=\"M")) || !bytes.Contains(svg, []byte("<tspan")) || !bytes.Contains(source, []byte(`source="n0" target="n0"`)) {
+		t.Fatalf("loop or wrapped label missing: %s", svg)
+	}
+}

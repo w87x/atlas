@@ -100,3 +100,20 @@ func previewValue(v any, key string, depth int, budget *int, truncated *bool) an
 		return fmt.Sprint(x)
 	}
 }
+
+// toolOutputPreview is a small, redacted live view, never the tool result sent to the model.
+func toolOutputPreview(raw string) string {
+	if len(raw) > 1<<20 {
+		return "[Result too large to preview; consult the task transcript.]"
+	}
+	var v any
+	if len(raw) <= 128<<10 && json.Unmarshal([]byte(raw), &v) == nil {
+		budget, truncated := 4000, false
+		safe := previewValue(v, "", 0, &budget, &truncated)
+		if b, err := json.MarshalIndent(safe, "", "  "); err == nil {
+			raw = string(b)
+		}
+	}
+	raw, _ = redact.Secrets(raw)
+	return textutil.Cut(textutil.Clean(raw), 4000)
+}

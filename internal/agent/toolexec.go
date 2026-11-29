@@ -107,6 +107,7 @@ func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc 
 	defer ar.touch()
 	ar.calls.Add(1)
 	callID := e.toolSeq.Add(1)
+	var resultPreview string
 	var repaired bool // arguments were auto-repaired before execution: run.tool events carry the marker
 	emit := func(phase string, ok bool, why ...string) {
 		view, truncated := toolPreview(tc.Arguments)
@@ -128,6 +129,9 @@ func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc 
 		}
 		if repaired {
 			ev["repaired"] = true
+		}
+		if phase == "end" && resultPreview != "" {
+			ev["result_preview"] = resultPreview
 		}
 		if len(why) > 0 && why[0] != "" {
 			safeError, _ := redact.Secrets(why[0])
@@ -276,6 +280,7 @@ func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc 
 			warn = strings.TrimSpace(warn + "\n" + w)
 		}
 	default:
+		resultPreview = toolOutputPreview(out)
 		emit("end", true)
 		guard.succeeded(tc.Name)
 	}
