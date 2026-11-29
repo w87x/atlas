@@ -3,7 +3,7 @@
   // ("watch prices for GPUs in tracker 'gpu prices', key item, columns price (number) and stock (bool)").
   // The agent submits snapshots; rows missing from a complete one are kept dimmed, never deleted; alerts
   // are conditions that fire on a real transition. This page reads and deletes — everything else happens in chat.
-  import { S, call, confirmBox, ago, stamp, go, toast } from '../lib/store.svelte.js';
+  import { S, call, confirmBox, ago, stamp, go, toast, listen, selectChat } from '../lib/store.svelte.js';
   import { masonry } from '../lib/masonry.js';
   import Panel from '../lib/ui/Panel.svelte';
   import Button from '../lib/ui/Button.svelte';
@@ -21,9 +21,12 @@
   let pending = $state({}); // tracker id -> a trackers.get is in flight
   let missed = $state({}); // tracker id -> the detail load failed (Retry)
 
+  let loadVersion = 0;
   async function load() {
+    const version = ++loadVersion;
     busy = true;
     const r = await call('trackers.list', {}, { quiet: true });
+    if (version !== loadVersion) return;
     busy = false;
     if (!r) return;
     // cards start folded; a tracker already known keeps whatever its card was doing
@@ -34,13 +37,15 @@
     // full-width list, most recently refreshed on top: the thing the user last touched reads first
     list = r.slice().sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0) || String(a.name).localeCompare(b.name));
   }
-  $effect(() => { load(); });
+  $effect(() => { load(); return listen('trackers.update', () => load()); });
 
   async function loadDetail(t) {
     if (pending[t.id]) return;
     pending[t.id] = true;
+    const version = loadVersion;
     const d = await call('trackers.get', { id: t.id }, { quiet: true });
     pending[t.id] = false;
+    if (version !== loadVersion) return;
     if (d) details[t.id] = d;
     else missed[t.id] = true;
   }
@@ -60,18 +65,16 @@
   // (crons, watches, memory) and can ask before acting. The page just words the
   // request and walks over to the conversation.
   async function askRemove(t, r) {
-    if (!(await confirmBox({ title: 'Remove item', text: `Ask Wintermute to remove “${r.key}” from “${t.name}” for good? It weighs what depends on the item and may confirm before acting.`, ok: 'Remove', danger: true }))) return;
-    if (await call('chat.send', { text: `Remove the item “${r.key}” from the tracker “${t.name}” completely — not as a missing-mark — and update anything that would re-add it.`, topic: '' })) {
-      toast(`Asking Wintermute to remove ${r.key}`);
-      go('chat');
-    }
+    if (!(await confirmBox({ title: 'Remove item', text: `Ask the assistant to remove “${r.key}” from “${t.name}” for good? It weighs what depends on the item and may confirm before acting.`, ok: 'Remove', danger: true }))) return;
+    go('chat');
+    await selectChat('');
+    if (await call('chat.send', { text: `Remove the item “${r.key}” from the tracker “${t.name}” completely — not as a missing-mark — and update anything that would re-add it.`, topic: '' })) toast(`Asking the assistant to remove ${r.key}`);
   }
 
   async function askRefresh(t) {
-    if (await call('chat.send', { text: `Refresh the tracker “${t.name}” now: re-check its sources, submit one complete tracker_snapshot, and tell me what changed (nothing new is fine too).`, topic: '' })) {
-      toast(`Asking Wintermute to refresh ${t.name}`);
-      go('chat');
-    }
+    go('chat');
+    await selectChat('');
+    if (await call('chat.send', { text: `Refresh the tracker “${t.name}” now: read its schema and current rows, re-check its sources, then submit tracker_snapshot with complete=true only if you verified the full set of rows; use complete=false for partial or unavailable sources. Report what changed and what could not be checked.`, topic: '' })) toast(`Asking the assistant to refresh ${t.name}`);
   }
 
   // an image cell, opened full-size
@@ -192,7 +195,7 @@
               <Badge tone={missingCount(t) > 0 ? 'warn' : 'mute'} title="rows that vanished from a complete snapshot — kept dimmed, never deleted">{missingCount(t)} missing</Badge>
               <Badge tone={alertFired(t) ? 'attn' : 'mute'} title="alerts watching this tracker">{alertCount(t)} alert{alertCount(t) === 1 ? '' : 's'}</Badge>
               <span class="sm mute nowrap updstamp" title={stamp(t.updated_at)}>updated {ago(t.updated_at)}</span>
-              <Button size="sm" variant="ghost" title="Ask Wintermute to refresh this tracker now — it re-checks the sources and submits a fresh snapshot" onclick={() => askRefresh(t)}><Icon name="refresh" size={11} /></Button>
+              <Button size="sm" variant="ghost" title="Ask the assistant to refresh this tracker now — it re-checks the sources and submits a fresh snapshot" onclick={() => askRefresh(t)}><Icon name="refresh" size={11} /></Button>
               <Button size="sm" variant="ghost" title="Delete tracker" onclick={() => del(t)}><Icon name="trash" size={11} /></Button>
             {/snippet}
             {#if !details[t.id]}

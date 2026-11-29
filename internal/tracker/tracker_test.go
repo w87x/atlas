@@ -1215,3 +1215,64 @@ func TestRemoveRow(t *testing.T) {
 		t.Fatalf("events = %+v, want the removed event to persist in the log", evs)
 	}
 }
+
+// A no-change snapshot is still a refresh. It must advance the tracker timestamp
+// and tell clients to re-read, without inventing row events.
+func TestSnapshotRefreshTimestampAndLiveUpdate(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	tr := f.mustCreate("watch", "id", Column{Name: "id", Type: "text"}, Column{Name: "value", Type: "number"})
+	calls := 0
+	f.svc.OnChange = func(id int64) {
+		if id != tr.ID {
+			t.Errorf("wrong tracker: %d", id)
+		}
+		calls++
+	}
+	row := RowInput{Key: "x", Values: map[string]any{"value": 1}}
+	f.snap(tr, true, row)
+	if _, err := f.d.Pool.Exec(ctx, `UPDATE trackers SET updated_at='2001-01-01' WHERE id=$1`, tr.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Older installations failed to update tracker.updated_at; List recovers the
+	// most recent observed row time without rewriting the user's history.
+	views, err := f.svc.List(ctx)
+	if err != nil || len(views) != 1 || views[0].UpdatedAt.Year() < 2020 {
+		t.Fatalf("legacy timestamp: %+v %v", views, err)
+	}
+	r := f.snap(tr, true, row)
+	if r.Added+r.Changed+r.Back+r.Missing != 0 {
+		t.Fatalf("unchanged snapshot: %+v", r)
+	}
+	fresh, err := f.svc.ByID(ctx, tr.ID)
+	if err != nil || fresh.UpdatedAt.Year() < 2020 {
+		t.Fatalf("timestamp was not advanced: %+v %v", fresh, err)
+	}
+	if calls != 2 {
+		t.Fatalf("got %d change notifications, want two", calls)
+	}
+}
+
+func TestConcurrentSnapshotsSerializeEvenWhenTrackerIsEmpty(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("concurrent", "id", Column{Name: "id", Type: "text"}, Column{Name: "v", Type: "number"})
+	const workers = 8
+	start := make(chan struct{})
+	errs := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		go func(i int) {
+			<-start
+			_, err := f.svc.Snapshot(context.Background(), tr, []RowInput{{Key: "same", Values: map[string]any{"v": i}}}, false)
+			errs <- err
+		}(i)
+	}
+	close(start)
+	for i := 0; i < workers; i++ {
+		if err := <-errs; err != nil {
+			t.Fatalf("concurrent snapshot: %v", err)
+		}
+	}
+	if rows := f.rows(tr); len(rows) != 1 || rows[0].Key != "same" {
+		t.Fatalf("rows: %+v", rows)
+	}
+}

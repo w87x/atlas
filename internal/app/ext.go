@@ -211,6 +211,7 @@ func (a *App) buildExtensions(ctx context.Context) error {
 
 	// trackers: typed tables the assistant refreshes with snapshots; alerts fire on real transitions
 	x.Tracker = tracker.New(a.DB.Pool)
+	x.Tracker.OnChange = func(id int64) { a.Emit("trackers.update", map[string]any{"id": id}) }
 	x.Tracker.Notify = func(title, body string) { a.Notify("tracker", "info", title, body) }
 	x.Tracker.Brief = func(title, body string) {
 		_, _ = a.AddBriefing(context.Background(), a.DisplayName(context.Background()), title, body, 2)

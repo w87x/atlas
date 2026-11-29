@@ -125,6 +125,8 @@ type SnapResult struct {
 // for concurrent use: it holds no state beyond the pool.
 type Service struct {
 	DB *pgxpool.Pool
+	// OnChange tells clients to reload committed tracker state, even when a snapshot has no differences.
+	OnChange func(id int64)
 	// Notify and Brief receive one call per fired alert; title "Tracker <name>: <alert name>",
 	// body the one-line detail. Either may be nil: firing works regardless.
 	Notify func(title, body string)
@@ -250,7 +252,16 @@ func (s *Service) Create(ctx context.Context, name, description, keyCol string, 
 		}
 		return nil, err
 	}
+	s.changed(t.ID)
 	return t, nil
+}
+
+func (s *Service) changed(id int64) {
+	if s.OnChange == nil {
+		return
+	}
+	defer func() { _ = recover() }()
+	s.OnChange(id)
 }
 
 // validType guards the column types a tracker may declare; the list is one
@@ -289,6 +300,7 @@ func (s *Service) RemoveTracker(ctx context.Context, t *Tracker) error {
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("tracker id %d not found", t.ID)
 	}
+	s.changed(t.ID)
 	return nil
 }
 
@@ -671,6 +683,16 @@ func (s *Service) Snapshot(ctx context.Context, t *Tracker, rows []RowInput, com
 	}
 	defer tx.Rollback(ctx)
 
+	// Serialize snapshots even when no rows exist yet, and record every successful observation,
+	// including an unchanged or empty snapshot. The update rolls back if the snapshot fails.
+	tag, err := tx.Exec(ctx, `UPDATE trackers SET updated_at=clock_timestamp() WHERE id=$1`, t.ID)
+	if err != nil {
+		return res, err
+	}
+	if tag.RowsAffected() == 0 {
+		return res, fmt.Errorf("tracker id %d not found", t.ID)
+	}
+
 	// The state this run diffs against — and the state its alerts evaluate —
 	// must be the same thing, so the read takes the rows' locks and both
 	// passes work on this map, kept in step with the writes.
@@ -791,6 +813,7 @@ func (s *Service) Snapshot(ctx context.Context, t *Tracker, rows []RowInput, com
 	// and after it too, once, the whole batch — rows and alerts — for the
 	// app to dispatch intents off the run as it happened.
 	s.dispatchEvents(t, batch)
+	s.changed(t.ID)
 	return res, nil
 }
 
@@ -1022,6 +1045,7 @@ func (s *Service) AlertAdd(ctx context.Context, t *Tracker, name, key, column, o
 		}
 		return nil, err
 	}
+	s.changed(t.ID)
 	return &a, nil
 }
 
@@ -1036,13 +1060,15 @@ func validOp(typ, op string) bool {
 
 // RemoveAlert deletes one alert by id.
 func (s *Service) RemoveAlert(ctx context.Context, id int64) error {
-	tag, err := s.DB.Exec(ctx, `DELETE FROM tracker_alerts WHERE id = $1`, id)
+	var trackerID int64
+	err := s.DB.QueryRow(ctx, `DELETE FROM tracker_alerts WHERE id=$1 RETURNING tracker_id`, id).Scan(&trackerID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("alert id %d not found", id)
+	}
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return fmt.Errorf("alert id %d not found", id)
-	}
+	s.changed(trackerID)
 	return nil
 }
 
@@ -1063,6 +1089,11 @@ func (s *Service) RemoveRow(ctx context.Context, t *Tracker, key string) (*Event
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	// Keep lock order consistent with snapshots (tracker first, then rows).
+	var lockedID int64
+	if err := tx.QueryRow(ctx, `SELECT id FROM trackers WHERE id=$1 FOR UPDATE`, t.ID).Scan(&lockedID); err != nil {
+		return nil, err
+	}
 	var raw []byte
 	err = tx.QueryRow(ctx, `DELETE FROM tracker_rows WHERE tracker_id = $1 AND key = $2 RETURNING "values"`, t.ID, key).Scan(&raw)
 	if err != nil {
@@ -1086,6 +1117,7 @@ func (s *Service) RemoveRow(ctx context.Context, t *Tracker, key string) (*Event
 		return nil, err
 	}
 	s.dispatchEvents(t, []Event{*ev}) // after the commit, like the snapshot's batch
+	s.changed(t.ID)
 	return ev, nil
 }
 
@@ -1095,10 +1127,10 @@ func (s *Service) RemoveRow(ctx context.Context, t *Tracker, key string) (*Event
 // and last event time in one query.
 func (s *Service) List(ctx context.Context) ([]View, error) {
 	rows, err := s.DB.Query(ctx, `
-		SELECT `+trackerCols+`,
+		SELECT t.id, t.name, t.description, t.key_col, t.columns, GREATEST(t.updated_at, COALESCE(r.last_seen,t.updated_at)),
 			COALESCE(r.live, 0), COALESCE(r.gone, 0), COALESCE(a.n, 0), e.at
 		FROM trackers t
-		LEFT JOIN (SELECT tracker_id,
+		LEFT JOIN (SELECT tracker_id, max(last_seen) AS last_seen,
 				count(*) FILTER (WHERE NOT missing) AS live,
 				count(*) FILTER (WHERE missing)    AS gone
 			FROM tracker_rows GROUP BY tracker_id) r ON r.tracker_id = t.id
