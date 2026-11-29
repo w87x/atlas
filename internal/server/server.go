@@ -165,10 +165,11 @@ func (s *Server) serveArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	// artifacts are agent-authored: never render them inline as HTML in our origin
 	w.Header().Set("Content-Type", mime)
-	if strings.Contains(strings.ToLower(mime), "html") || strings.Contains(strings.ToLower(mime), "svg") {
+	if strings.Contains(strings.ToLower(mime), "html") {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	}
-	w.Header().Set("Content-Security-Policy", "sandbox")
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", name))
 	http.ServeFile(w, r, p)
 }

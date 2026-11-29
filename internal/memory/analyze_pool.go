@@ -186,11 +186,15 @@ func (s *Service) AnalyzePooled(ctx context.Context, bankIDs []int64, force bool
 				}
 				continue
 			}
-			if similarConclusion(text, concl) != nil {
+			if dup := similarConclusion(text, concl); dup != nil {
+				if typ != "hypothesis" && typ != "question" && s.addEvidence(ctx, dup.ID, ev, ch.Confidence) {
+					res.Strengthened++
+				}
 				continue
 			}
 			bid := home(ev)
-			if _, err := s.insertDerived(ctx, bid, text, ev, ch.Confidence, nil, "analysis", []string{"insight", typ}, capConf); err == nil {
+			if id, err := s.insertDerived(ctx, bid, text, ev, ch.Confidence, nil, "analysis", []string{"insight", typ}, capConf); err == nil {
+				ins = append(ins, conclusionRow{Fact: Fact{ID: id, Text: text, BankID: bid, Tags: []string{"insight", typ}}, evidence: ev})
 				res.Insights++
 				if typ == "question" && ch.Importance >= 4 && s.AskUser != nil {
 					_ = s.AskUser(ctx, labels[bid], text, text, ch.Importance)

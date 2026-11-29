@@ -50,6 +50,7 @@ type Request struct {
 	Temperature *float64
 	MaxTokens   int
 	JSON        bool // ask for a JSON object response
+	NoThinking  bool // request a direct answer on supported local models
 }
 
 type Usage struct {

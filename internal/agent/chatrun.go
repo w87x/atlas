@@ -70,7 +70,15 @@ func (e *Engine) UserMessage(ctx context.Context, m UserMsg) error {
 	}
 	var routedTitle string
 	if m.Channel == "web" && m.Topic == "" {
-		if dest, ok := e.routeMain(ctx, m.Text); ok {
+		routing := !e.ChatBusy(key) && !settings.Load(ctx, e.Settings, settings.KeyGeneral, settings.General{}).RoutingOff && strings.TrimSpace(m.Text) != ""
+		if routing {
+			e.Emit("chat.preparing", map[string]any{"topic": "", "busy": true})
+		}
+		dest, ok := e.routeMain(ctx, m.Text)
+		if routing {
+			e.Emit("chat.preparing", map[string]any{"topic": "", "busy": false})
+		}
+		if ok {
 			m.Topic = dest.Topic
 			key = ChatKey(m.Channel, m.Topic)
 			routedTitle = dest.Title

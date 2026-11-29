@@ -65,6 +65,7 @@ func Register(reg *tools.Registry, d Deps) (*Downloader, *ProcessManager) {
 	registerRSS(reg, d)
 	dl := registerDownloads(reg, d)
 	registerArtifacts(reg, d)
+	registerDiagramPDF(reg, d)
 	registerLexicon(reg, d)
 	pm := newProcessManager(d)
 	registerProcess(reg, pm)

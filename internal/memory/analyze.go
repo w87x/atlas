@@ -288,10 +288,14 @@ func (s *Service) analyzeWindow(ctx context.Context, bankID int64, force bool, m
 				}
 				continue
 			}
-			if similarConclusion(text, concl) != nil {
+			if dup := similarConclusion(text, concl); dup != nil {
+				if typ != "hypothesis" && typ != "question" && s.addEvidence(ctx, dup.ID, ev, ch.Confidence) {
+					res.Strengthened++
+				}
 				continue // reflection already says this
 			}
-			if _, err := s.insertDerived(ctx, bankID, text, ev, ch.Confidence, nil, "analysis", []string{"insight", typ}, capConf); err == nil {
+			if id, err := s.insertDerived(ctx, bankID, text, ev, ch.Confidence, nil, "analysis", []string{"insight", typ}, capConf); err == nil {
+				ins = append(ins, conclusionRow{Fact: Fact{ID: id, Text: text, BankID: bankID, Tags: []string{"insight", typ}}, evidence: ev})
 				res.Insights++
 				if typ == "question" && ch.Importance >= 4 && s.AskUser != nil {
 					var lines []string

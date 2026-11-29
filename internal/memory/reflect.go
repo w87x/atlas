@@ -84,7 +84,7 @@ func (s *Service) Reflect(ctx context.Context, bankID int64, force bool, minNew 
 	// Facts learned from untrusted content (confidence < 0.5) never serve as evidence: a poisoned fact must
 	// not be laundered into a confident conclusion.
 	frows, err := s.db.Query(ctx, `SELECT id,text,created_at FROM memory_facts
-		WHERE bank_id=$1 AND kind='fact' AND valid_to IS NULL AND status<>'proposed' AND confidence>=0.5 ORDER BY rank DESC, id DESC LIMIT $2`, bankID, maxReflectFacts)
+		WHERE bank_id=$1 AND kind='fact' AND valid_to IS NULL AND status<>'proposed' AND confidence>=0.5 ORDER BY (created_at > COALESCE($3, '-infinity'::timestamptz)) DESC, rank DESC, id DESC LIMIT $2`, bankID, maxReflectFacts, reflected)
 	if err != nil {
 		return res, err
 	}
@@ -181,7 +181,8 @@ func (s *Service) Reflect(ctx context.Context, bankID int64, force bool, minNew 
 				}
 				continue
 			}
-			if _, err := s.insertConclusion(ctx, bankID, text, ev, ch.Confidence, nil); err == nil {
+			if id, err := s.insertConclusion(ctx, bankID, text, ev, ch.Confidence, nil); err == nil {
+				concl = append(concl, conclusionRow{Fact: Fact{ID: id, Text: text, BankID: bankID}, evidence: ev})
 				res.Added++
 			}
 		case "strengthen":
@@ -302,7 +303,7 @@ func validEvidence(ids []int64, ok map[int64]bool) []int64 {
 
 func similarConclusion(text string, cs []conclusionRow) *conclusionRow {
 	for i := range cs {
-		if jaccard(text, cs[i].Text) >= 0.8 {
+		if strings.EqualFold(strings.Join(strings.Fields(text), " "), strings.Join(strings.Fields(cs[i].Text), " ")) {
 			return &cs[i]
 		}
 	}
@@ -373,7 +374,7 @@ func (s *Service) addEvidence(ctx context.Context, id int64, evidence []int64, l
 	var proof int
 	_ = s.db.QueryRow(ctx, `SELECT count(*) FROM memory_links e JOIN memory_facts x ON x.id=CASE WHEN e.a=$1 THEN e.b ELSE e.a END
 		WHERE (e.a=$1 OR e.b=$1) AND e.kind='evidence' AND x.kind='fact' AND x.valid_to IS NULL AND x.status<>'proposed'`, id).Scan(&proof)
-	_, _ = s.db.Exec(ctx, `UPDATE memory_facts SET confidence=GREATEST(confidence,$2), last_used=now() WHERE id=$1`, id, float32(conclusionConfidence(llmConf, proof)))
+	_, _ = s.db.Exec(ctx, `UPDATE memory_facts SET confidence=LEAST(CASE WHEN tags && ARRAY['hypothesis','question']::text[] THEN $3 ELSE $4 END, GREATEST(confidence,$2)), last_used=now() WHERE id=$1`, id, float32(conclusionConfidence(llmConf, proof)), maxHypothesisConf, maxConclusionConf)
 	return true
 }
 

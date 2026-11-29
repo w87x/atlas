@@ -17,7 +17,7 @@
   const quote = /^\s*>\s?(.*)$/;
   const rule = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
   const tdiv = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/;
-  const inlineRe = /(\[([^\]\n]+)\]\((https?:\/\/[^\s<>"'`)]+)\)|`([^`\n]+)`|\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*|(?<![\w])_([^_\n]+)_(?![\w])|(https?:\/\/[^\s<>"'`]+)|~~([^~\n]+)~~|\[(audio|image):(\d+)\])/g;
+  const inlineRe = /(\[([^\]\n]+)\]\((https?:\/\/[^\s<>"'`)]+)\)|`([^`\n]+)`|\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*|(?<![\w])_([^_\n]+)_(?![\w])|(https?:\/\/[^\s<>"'`]+)|~~([^~\n]+)~~|\[(audio|image|diagram|file):(\d+)\])/g;
 
   function row(line) { return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim()); }
 
@@ -125,7 +125,7 @@
   }
 </script>
 
-{#snippet inl(v)}{#each inline(v) as tk}{#if tk.t === 'text'}{tk.v}{:else if tk.t === 'link'}<a href={tk.href} target="_blank" rel="noopener noreferrer">{tk.label}</a>{:else if tk.t === 'code'}<code>{tk.v}</code>{:else if tk.t === 'strong'}<strong>{tk.v}</strong>{:else if tk.t === 'del'}<del>{tk.v}</del>{:else if tk.t === 'media'}{#if tk.kind === 'audio'}<audio class="media" controls preload="none" src={artifactUrl(tk.id)}></audio>{:else}<a href={artifactUrl(tk.id)} target="_blank" rel="noopener noreferrer"><img class="media" src={artifactUrl(tk.id)} alt="generated" loading="lazy" /></a><MediaKeep id={tk.id} />{/if}{:else}<em>{tk.v}</em>{/if}{/each}{/snippet}
+{#snippet inl(v)}{#each inline(v) as tk}{#if tk.t === 'text'}{tk.v}{:else if tk.t === 'link'}<a href={tk.href} target="_blank" rel="noopener noreferrer">{tk.label}</a>{:else if tk.t === 'code'}<code>{tk.v}</code>{:else if tk.t === 'strong'}<strong>{tk.v}</strong>{:else if tk.t === 'del'}<del>{tk.v}</del>{:else if tk.t === 'media'}{#if tk.kind === 'file'}<a href={artifactUrl(tk.id)} download>Download file</a>{:else if tk.kind === 'audio'}<audio class="media" controls preload="none" src={artifactUrl(tk.id)}></audio>{:else}<a href={artifactUrl(tk.id)} target="_blank" rel="noopener noreferrer"><img class="media" src={artifactUrl(tk.id)} alt="generated" loading="lazy" /></a><MediaKeep id={tk.id} />{#if tk.kind === 'diagram'}<a href={artifactUrl(tk.id)} download>Download SVG</a>{/if}{/if}{:else}<em>{tk.v}</em>{/if}{/each}{/snippet}
 
 {#snippet lst(items)}
   {#if items.length}

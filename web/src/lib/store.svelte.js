@@ -282,6 +282,7 @@ function wire() {
   on('chats.update', () => { loadChats(); loadProjects(); });
   on('projects.update', () => loadProjects());
   // the front door took a message to a project's chat: follow it, if the user is looking at the chat they typed it in
+  on('chat.routing', (e) => { if (e.outcome === 'failed') toast('Could not classify this message; kept it in Main', 'warn'); });
   on('chat.routed', async (e) => {
     await loadChats();
     if ((e.from || '') === S.chatTopic) { await selectChat(e.to); toast(`Taken to the “${e.project}” chat`, 'info'); }

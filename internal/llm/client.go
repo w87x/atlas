@@ -167,6 +167,9 @@ func (c *Client) Chat(ctx context.Context, ep Endpoint, r Request, onDelta func(
 		// ask for usage in the final chunk; servers that don't know it ignore it
 		"stream_options": map[string]any{"include_usage": true},
 	}
+	if r.NoThinking && ep.Kind == "lmstudio" && strings.Contains(strings.ToLower(ep.Model), "qwen3.5") {
+		body["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
+	}
 	if len(r.Tools) > 0 && ep.Tools {
 		tools := make([]map[string]any, 0, len(r.Tools))
 		for _, t := range r.Tools {

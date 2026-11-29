@@ -116,3 +116,47 @@ func TestPlannerCanBeDisabled(t *testing.T) {
 		t.Fatal("disabled planner emitted a plan")
 	}
 }
+
+func TestRoutingUsesRecentMainAndCreatesChatInExistingProject(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	project, err := h.e.CreateChatProject(ctx, "TV show tracking")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.e.logChat(ctx, "user", "", "Find SATC seasons on my NAS", "web", "", 0)
+	h.e.logChat(ctx, "agent", "Atlas", "Season 1 is missing.", "web", "", 0)
+	var prompt string
+	h.fake.Handler = func(req map[string]any, _ int) testutil.Reply {
+		_, _, _ = msgAt(req, 0)
+		_, prompt, _ = msgAt(req, 1)
+		return testutil.Reply{Content: fmt.Sprintf(`{"destination":"new","title":"TV show downloading","project_id":%d}`, project)}
+	}
+	c, ok := h.e.routeMain(ctx, "search for it on Jackett")
+	if !ok || c.ProjectBankID == nil || *c.ProjectBankID != project || c.Title != "TV show downloading" {
+		t.Fatalf("routing: %+v %v", c, ok)
+	}
+	for _, want := range []string{"TV show tracking", "Find SATC seasons", "Season 1 is missing", "search for it on Jackett"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("missing context %q: %s", want, prompt)
+		}
+	}
+}
+
+func TestRoutingRejectsUnknownOrHiddenProject(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	id, err := h.e.CreateChatProject(ctx, "Hidden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = h.e.SetChatProjectHidden(ctx, id, true); err != nil {
+		t.Fatal(err)
+	}
+	h.fake.Handler = func(req map[string]any, _ int) testutil.Reply {
+		return testutil.Reply{Content: fmt.Sprintf(`{"destination":"new","title":"Wrong","project_id":%d}`, id)}
+	}
+	if _, ok := h.e.routeMain(ctx, "do some work"); ok {
+		t.Fatal("hidden project should not be selected")
+	}
+}
