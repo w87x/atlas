@@ -537,7 +537,7 @@ func registerArtifacts(reg *tools.Registry, d Deps) {
 		&tools.Tool{
 			Name: "artifact_read", Category: "files", Base: true, Risk: tools.RiskRead,
 			Description: "Read an artifact by id (for example one a colleague pointed you to: 'see artifact #100'). Text is returned in pages (offset/limit in characters); " +
-				"for PDF or Office files the path is returned so you can use doc_read. Expired artifacts are gone.",
+				"for PDFs use pdf_read with the artifact id; binary Office files are not text-extracted. Expired artifacts are gone.",
 			Params: tools.Obj("id", tools.Int("id", "artifact id"), tools.Int("offset", "first character (default 0)"), tools.Int("limit", "max characters (default 20000)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				a, err := tools.Decode[struct {
@@ -562,8 +562,8 @@ func registerArtifacts(reg *tools.Registry, d Deps) {
 				if art.ExpiresAt != nil {
 					head += ", expires " + art.ExpiresAt.Format("15:04 on 2 Jan")
 				}
-				if !utf8.Valid(b) {
-					return head + "\nBinary content; file at " + art.Path + " (doc_read opens PDF and Office files).", nil
+				if strings.EqualFold(art.Mime, "application/pdf") || bytes.HasPrefix(b, []byte("%PDF-")) || !utf8.Valid(b) {
+					return head + "\nBinary content; file at " + art.Path + " (use pdf_read with the artifact id for PDFs; Office extraction is not supported).", nil
 				}
 				r := []rune(string(b))
 				if a.Limit <= 0 || a.Limit > 60000 {

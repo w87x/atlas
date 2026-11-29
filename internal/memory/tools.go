@@ -308,7 +308,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_project", Risk: tools.RiskWrite, Auto: true,
+			Name: "memory_project", Category: "memory", Risk: tools.RiskWrite, Auto: true,
 			Description: "Create (or reopen) a named project memory bank, e.g. 'Price check November'. Facts stored there stay separate from general memory.",
 			Params:      tools.Obj("name", tools.Str("name", "project name"), tools.Str("description", "what the project is about")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -324,7 +324,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_delete", Risk: tools.RiskWrite,
+			Name: "memory_delete", Category: "memory", Risk: tools.RiskWrite,
 			Description: "Delete a fact by id (memory maintenance / user asked to forget).",
 			Params:      tools.Obj("id", tools.Int("id", "fact id")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -336,7 +336,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_reclassify", Risk: tools.RiskWrite,
+			Name: "memory_reclassify", Category: "memory", Risk: tools.RiskWrite,
 			Description: "Move a fact to the bank it actually belongs in. Unlike memory_merge_banks/memory_split_bank (project/domain banks only), this works on ANY bank including user and profile — use it when memory_store filed something in the wrong place, e.g. a fact about a third party sitting in the user's own bank. Target bank is created if it doesn't exist yet, exactly like memory_store.",
 			Params:      tools.Obj("id,bank", tools.Int("id", "fact id"), tools.Str("bank", "target bank spec: user | profile:<agent> | project:<name> | domain:<name>"), tools.Str("reason", "one line on why the original bank was wrong (for the audit trail)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -366,7 +366,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_share", Risk: tools.RiskWrite,
+			Name: "memory_share", Category: "memory", Risk: tools.RiskWrite,
 			Description: "Make a fact visible in one more bank WITHOUT copying it (e.g. a fact about the user's NAS that also belongs to project:homelab). The fact keeps its home bank, evidence and history; searching either bank finds it. To take it out of an extra bank again, pass remove=true.",
 			Params:      tools.Obj("id,bank", tools.Int("id", "fact id"), tools.Str("bank", "bank spec to show it in: user | profile:<agent> | project:<name> | domain:<name>"), tools.Bool("remove", "take the fact out of that extra bank instead")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -391,7 +391,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_consolidate", Risk: tools.RiskWrite, Auto: true,
+			Name: "memory_consolidate", Category: "memory", Risk: tools.RiskWrite, Auto: true,
 			Description: "Run memory housekeeping now: distil pending raw messages into facts, archive long-unused low-rank facts, purge old history.",
 			Params:      tools.Obj(""),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -448,7 +448,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_link", Risk: tools.RiskWrite, Auto: true,
+			Name: "memory_link", Category: "memory", Risk: tools.RiskWrite, Auto: true,
 			Description: "Link two facts (by #id) that belong together, in any banks: kind related (default), supports or contradicts. Retrieval follows links, so a search that finds one fact also surfaces its linked facts. Set remove=true to delete a link.",
 			Params: tools.Obj("a,b", tools.Int("a", "first fact id"), tools.Int("b", "second fact id"),
 				tools.Str("kind", "related | supports | contradicts"), tools.Str("note", "why they belong together"), tools.Bool("remove", "delete the link instead")),
@@ -476,7 +476,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_reflect", Risk: tools.RiskWrite, Auto: true,
+			Name: "memory_reflect", Category: "memory", Risk: tools.RiskWrite, Auto: true,
 			Description: "Reflect on a bank: draw conclusions (durable generalisations that several facts support, each citing its evidence), strengthen ones that gained evidence, revise stale ones. Runs automatically when a bank has gathered enough new facts; call it to force a pass. bank omitted = every bank with something new.",
 			Params:      tools.Obj("", tools.Str("bank", "bank spec, e.g. user or project:Trip")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -509,7 +509,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_analyze", Risk: tools.RiskWrite, Auto: true,
+			Name: "memory_analyze", Category: "memory", Risk: tools.RiskWrite, Auto: true,
 			Description: "Deep analysis of a bank: derive patterns, deductions, hypotheses, trends, risks and open questions (each citing its evidence), flag contradicting facts for review, retire duplicate facts and refresh the bank's profile card. Runs automatically after enough new facts; call it to force a pass. bank omitted = every bank with something new.",
 			Params:      tools.Obj("", tools.Str("bank", "bank spec, e.g. user or project:Trip")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -542,7 +542,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_analyze_across", Risk: tools.RiskWrite, Auto: true,
+			Name: "memory_analyze_across", Category: "memory", Risk: tools.RiskWrite, Auto: true,
 			Description: "Cross-bank analysis: bank-by-bank analysis cannot see that two banks disagree or repeat each other. This takes the newest facts, finds the closest facts in OTHER banks and judges each pair — contradictions are flagged for review, duplicates merged (the kept fact becomes visible in both banks), agreement recorded — and names connections that only show across banks. Runs automatically after enough new facts; call it to force a pass.",
 			Params:      tools.Obj(""),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -554,7 +554,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_sweep", Risk: tools.RiskWrite, Auto: true,
+			Name: "memory_sweep", Category: "memory", Risk: tools.RiskWrite, Auto: true,
 			Description: "Duplicate sweep: finds pairs of live facts that read almost alike across the whole memory, has the main model judge each pair once, and retires the weaker of two that say the same thing (or the older of a changed value). Different names, places, numbers or dates are kept apart. Every merge can be undone. Runs automatically after analysis; dry_run=true only lists what it would merge.",
 			Params:      tools.Obj("", tools.Bool("dry_run", "list what would be merged without changing anything")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -572,7 +572,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_sweep_conclusions", Risk: tools.RiskWrite, Auto: true,
+			Name: "memory_sweep_conclusions", Category: "memory", Risk: tools.RiskWrite, Auto: true,
 			Description: "Find duplicate conclusions in the same memory bank. The model judges equivalence; safe merges retain evidence and can be undone. dry_run=true previews without changing anything.",
 			Params:      tools.Obj("", tools.Bool("dry_run", "preview without changing memory")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -590,7 +590,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_synthesize", Risk: tools.RiskWrite, Auto: true,
+			Name: "memory_synthesize", Category: "memory", Risk: tools.RiskWrite, Auto: true,
 			Description: "Higher levels of thinking. level 2 reads the conclusions and insights of every bank together and derives cross-domain syntheses (themes, causes, implications, tensions); level 3 distils standing principles, open tensions and gaps from level 2. Each cites the level below, so chains end in real facts. Runs automatically after enough new material; call it to force a pass. level omitted = both.",
 			Params:      tools.Obj("", tools.Int("level", "2 or 3 (default both)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -614,7 +614,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_merge_banks", Risk: tools.RiskWrite,
+			Name: "memory_merge_banks", Category: "memory", Risk: tools.RiskWrite,
 			Description: "Merge project (or domain) banks into one: all facts move into 'into' (an existing bank of the same kind, or a new bank created with that name) and the emptied banks are removed. Exact duplicates collapse. Use when several banks turned out to cover one topic.",
 			Params:      tools.Obj("banks,into", tools.StrList("banks", "bank specs to merge, e.g. project:Trip plan, project:Trip notes"), tools.Str("into", "target bank spec, e.g. project:Trip")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -649,7 +649,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_split_bank", Risk: tools.RiskWrite,
+			Name: "memory_split_bank", Category: "memory", Risk: tools.RiskWrite,
 			Description: "Split a project or domain bank: without fact_ids it only PROPOSES sub-topics (names with the fact ids of each); with name and fact_ids it moves those facts into a new bank of the same kind.",
 			Params: tools.Obj("bank", tools.Str("bank", "bank spec to split"), tools.Str("name", "name of the new bank"),
 				tools.Str("description", "what the new bank is about"), tools.IntList("fact_ids", "facts to move")),
@@ -690,7 +690,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_auto_merge_banks", Risk: tools.RiskWrite,
+			Name: "memory_auto_merge_banks", Category: "memory", Risk: tools.RiskWrite,
 			Description: "Find project/domain banks that are really the same topic (e.g. one bank per model version instead of one bank for the model family) and merge them. Runs automatically after new facts are distilled; call this to force a pass now.",
 			Params:      tools.Obj(""),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

@@ -225,7 +225,7 @@ func registerDiagramPDF(reg *tools.Registry, d Deps) {
 		return fmt.Sprintf("PDF document: [file:%d]", art.ID), nil
 	}})
 
-	reg.Register(&tools.Tool{Name: "pdf_read", Category: "files", Base: true, Risk: tools.RiskRead, Description: "Extract text from a PDF artifact by ID. This reads selectable text, not scanned images; use offset to page through long documents.", Params: tools.Obj("id", tools.Int("id", "PDF artifact ID"), tools.Int("offset", "Character offset")), Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (out string, err error) {
+	reg.Register(&tools.Tool{Name: "pdf_read", Category: "files", Base: true, Risk: tools.RiskRead, Description: "Extract selectable text from a PDF artifact by id or a local PDF file by path. Reads text, not scanned images; use offset to page through long documents.", Params: tools.Obj("", tools.Int("id", "PDF artifact ID"), tools.Str("path", "local PDF path, alternative to id"), tools.Int("offset", "Character offset")), Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (out string, err error) {
 		defer func() {
 			if recover() != nil {
 				out = ""
@@ -233,23 +233,44 @@ func registerDiagramPDF(reg *tools.Registry, d Deps) {
 			}
 		}()
 		a, err := tools.Decode[struct {
-			ID     int64 `json:"id"`
-			Offset int   `json:"offset"`
+			ID     int64  `json:"id"`
+			Path   string `json:"path"`
+			Offset int    `json:"offset"`
 		}](raw)
 		if err != nil {
 			return "", err
 		}
-		art, err := GetArtifact(ctx, d.DB, a.ID)
+		if (a.ID > 0) == (strings.TrimSpace(a.Path) != "") {
+			return "", fmt.Errorf("provide exactly one of id or path")
+		}
+		var path string
+		if a.ID > 0 {
+			art, err := GetArtifact(ctx, d.DB, a.ID)
+			if err != nil {
+				return "", err
+			}
+			if art.Tainted && env.Taint != nil {
+				env.Taint()
+			}
+			path = art.Path
+		} else {
+			var err error
+			path, err = d.resolve(ctx, a.Path)
+			if err != nil {
+				return "", err
+			}
+			if err = d.canReadTurn(ctx, env, "pdf_read", path); err != nil {
+				return "", err
+			}
+		}
+		info, err := os.Stat(path)
 		if err != nil {
 			return "", err
 		}
-		if art.Tainted && env.Taint != nil {
-			env.Taint()
-		}
-		if art.Size > 20<<20 {
+		if info.Size() > 20<<20 {
 			return "", fmt.Errorf("PDF exceeds 20 MB")
 		}
-		f, reader, err := pdfread.Open(art.Path)
+		f, reader, err := pdfread.Open(path)
 		if err != nil {
 			return "", err
 		}
@@ -261,9 +282,13 @@ func registerDiagramPDF(reg *tools.Registry, d Deps) {
 		if err != nil {
 			return "", err
 		}
-		data, err := io.ReadAll(io.LimitReader(text, 2<<20))
+		data, err := io.ReadAll(io.LimitReader(text, (2<<20)+1))
 		if err != nil {
 			return "", err
+		}
+		truncated := len(data) > 2<<20
+		if truncated {
+			data = data[:2<<20]
 		}
 		r := []rune(string(data))
 		if a.Offset < 0 || a.Offset > len(r) {
@@ -273,6 +298,8 @@ func registerDiagramPDF(reg *tools.Registry, d Deps) {
 		out = string(r[a.Offset:end])
 		if end < len(r) {
 			out += fmt.Sprintf("\n[continue with offset=%d]", end)
+		} else if truncated {
+			out += "\n[Text exceeds the 2 MB extraction limit.]"
 		}
 		if out == "" {
 			out = "No selectable text found; this may be a scanned PDF."

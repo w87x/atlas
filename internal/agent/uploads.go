@@ -73,5 +73,5 @@ func AttachNote(notes []string) string {
 	if len(notes) == 0 {
 		return ""
 	}
-	return "Attached (already on disk; open with file_list / file_read, or doc_read for PDF and Office files):\n" + strings.Join(notes, "\n")
+	return "Attached (already on disk; open with file_list / file_read, or pdf_read for PDFs; Office extraction is not supported):\n" + strings.Join(notes, "\n")
 }

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/xml"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -68,5 +70,42 @@ func TestDiagramRendersSelfLoopAndWrapsLabels(t *testing.T) {
 	}
 	if !bytes.Contains(svg, []byte("<path d=\"M")) || !bytes.Contains(svg, []byte("<tspan")) || !bytes.Contains(source, []byte(`source="n0" target="n0"`)) {
 		t.Fatalf("loop or wrapped label missing: %s", svg)
+	}
+}
+
+func TestPDFReadLocalFileUsesFilePolicy(t *testing.T) {
+	reg, deps, _, _ := setup(t)
+	data, err := makePDF("Test", "A local PDF test sentence.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(deps.DataDir, "work", "input.pdf")
+	if err = os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(p, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(t, reg, "pdf_read", map[string]any{"path": "input.pdf"})
+	if err != nil || !strings.Contains(out, "local PDF test") {
+		t.Fatalf("path: %q %v", out, err)
+	}
+	if _, err = run(t, reg, "pdf_read", map[string]any{"path": "/etc/passwd"}); err == nil {
+		t.Fatal("protected path accepted")
+	}
+	if _, err = run(t, reg, "pdf_read", map[string]any{"path": "input.pdf", "id": 1}); err == nil {
+		t.Fatal("ambiguous arguments accepted")
+	}
+}
+
+func TestArtifactReadDirectsPDFToPDFReader(t *testing.T) {
+	reg, _, _, _ := setup(t)
+	_, err := run(t, reg, "artifact_save", map[string]any{"name": "example.pdf", "mime": "application/pdf", "content": "%PDF-1.4\nplain ascii pdf"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(t, reg, "artifact_read", map[string]any{"id": 1})
+	if err != nil || !strings.Contains(out, "pdf_read") {
+		t.Fatalf("artifact read: %q %v", out, err)
 	}
 }
