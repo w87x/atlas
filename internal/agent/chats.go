@@ -70,6 +70,9 @@ func (e *Engine) GetChat(ctx context.Context, topic string) (Chat, error) {
 // CreateChat opens a new web chat, optionally focused on a project bank.
 func (e *Engine) CreateChat(ctx context.Context, title string, projectBankID int64) (Chat, error) {
 	title = strings.TrimSpace(title)
+	if err := e.validateChatProject(ctx, projectBankID); err != nil {
+		return Chat{}, err
+	}
 	var pb any
 	if projectBankID != 0 {
 		pb = projectBankID
@@ -87,6 +90,22 @@ func (e *Engine) CreateChat(ctx context.Context, title string, projectBankID int
 	return e.GetChat(ctx, topic)
 }
 
+// A chat project must really be an active project bank. Hidden projects can
+// retain existing chats, but cannot receive new assignments until shown again.
+func (e *Engine) validateChatProject(ctx context.Context, id int64) error {
+	if id == 0 {
+		return nil
+	}
+	var ok bool
+	if err := e.DB.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM memory_banks WHERE id=$1 AND kind='project' AND status='active' AND NOT chat_hidden)`, id).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("project is not active or visible")
+	}
+	return nil
+}
+
 // ChatPatch changes a chat; nil fields stay as they are. ProjectBankID 0 unbinds.
 type ChatPatch struct {
 	Title          *string `json:"title"`
@@ -102,6 +121,11 @@ func (e *Engine) UpdateChat(ctx context.Context, id int64, p ChatPatch) (Chat, e
 	var topic string
 	if err := e.DB.QueryRow(ctx, `SELECT topic FROM chats WHERE id=$1`, id).Scan(&topic); err != nil {
 		return Chat{}, errors.New("chat not found")
+	}
+	if p.ProjectBankID != nil {
+		if err := e.validateChatProject(ctx, *p.ProjectBankID); err != nil {
+			return Chat{}, err
+		}
 	}
 	if p.Title != nil {
 		if _, err := e.DB.Exec(ctx, `UPDATE chats SET title=$2, auto_title=false WHERE id=$1`, id, strings.TrimSpace(*p.Title)); err != nil {

@@ -130,3 +130,37 @@ func TestChatProjectDeletionRespectsRunningChats(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestChatProjectAssignmentRejectsOtherAndHiddenBanks(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	chat, err := h.e.CreateChat(ctx, "Chat", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	domain, err := h.e.Memory.EnsureBank(ctx, "domain", "Not a project", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	title := "must not be saved"
+	if _, err = h.e.UpdateChat(ctx, chat.ID, ChatPatch{Title: &title, ProjectBankID: &domain.ID}); err == nil {
+		t.Fatal("domain accepted as project")
+	}
+	c, err := h.e.GetChat(ctx, chat.Topic)
+	if err != nil || c.Title != "Chat" {
+		t.Fatalf("partial update: %+v %v", c, err)
+	}
+	id, err := h.e.CreateChatProject(ctx, "Hidden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = h.e.SetChatProjectHidden(ctx, id, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = h.e.CreateChat(ctx, "hidden chat", id); err == nil {
+		t.Fatal("created chat in hidden project")
+	}
+	if _, err = h.e.UpdateChat(ctx, chat.ID, ChatPatch{ProjectBankID: &id}); err == nil {
+		t.Fatal("assigned hidden project")
+	}
+}
