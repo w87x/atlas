@@ -95,6 +95,11 @@ func (s *Service) Undo(ctx context.Context, id int64) (string, error) {
 		if err = json.Unmarshal(payload, &op); err == nil {
 			msg, err = s.undoSplit(ctx, op)
 		}
+	case "conclusion_sweep":
+		var op conclusionMergeOp
+		if err = json.Unmarshal(payload, &op); err == nil {
+			msg, err = s.undoConclusionSweep(ctx, op)
+		}
 	case "sweep":
 		var op sweepOp
 		if err = json.Unmarshal(payload, &op); err == nil {

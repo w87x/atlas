@@ -313,6 +313,9 @@ func (s *Server) registerMemory() {
 		}
 		return res, err
 	})
+	rpc(s, "memory.sweep_conclusions", func(ctx context.Context, r struct {
+		Dry bool `json:"dry"`
+	}) (memory.SweepResult, error) { return a.Memory.SweepConclusions(ctx, r.Dry) })
 	// deep analysis over several banks read together (bank_ids empty = the user's bank and every project / domain bank)
 	rpc(s, "memory.analyze_pooled", func(ctx context.Context, r struct {
 		BankIDs []int64 `json:"bank_ids"`

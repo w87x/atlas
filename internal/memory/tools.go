@@ -572,6 +572,24 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
+			Name: "memory_sweep_conclusions", Risk: tools.RiskWrite, Auto: true,
+			Description: "Find duplicate conclusions in the same memory bank. The model judges equivalence; safe merges retain evidence and can be undone. dry_run=true previews without changing anything.",
+			Params:      tools.Obj("", tools.Bool("dry_run", "preview without changing memory")),
+			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
+				a, err := tools.Decode[struct {
+					DryRun bool `json:"dry_run"`
+				}](raw)
+				if err != nil {
+					return "", err
+				}
+				r, err := s.SweepConclusions(ctx, a.DryRun)
+				if err != nil {
+					return "", err
+				}
+				return r.String(), nil
+			},
+		},
+		&tools.Tool{
 			Name: "memory_synthesize", Risk: tools.RiskWrite, Auto: true,
 			Description: "Higher levels of thinking. level 2 reads the conclusions and insights of every bank together and derives cross-domain syntheses (themes, causes, implications, tensions); level 3 distils standing principles, open tensions and gaps from level 2. Each cites the level below, so chains end in real facts. Runs automatically after enough new material; call it to force a pass. level omitted = both.",
 			Params:      tools.Obj("", tools.Int("level", "2 or 3 (default both)")),

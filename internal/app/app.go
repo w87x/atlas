@@ -664,6 +664,11 @@ func (a *App) memoryLoop(ctx context.Context) {
 				a.Logf("info", "memory", "%s", sw)
 			}
 			a.memJob("duplicate sweep", fmt.Sprintf("%d pairs, %d merged", sw.Pairs, sw.Merged), sw.Changes() > 0, err)
+			cw, cerr := a.Memory.SweepConclusions(ctx, false)
+			if cerr != nil {
+				a.Logf("warn", "memory", "conclusion sweep failed: %v", cerr)
+			}
+			a.memJob("conclusion sweep", fmt.Sprintf("%d pairs, %d merged", cw.Pairs, cw.Merged), cw.Changes() > 0, cerr)
 			// neither storing nor the pair sweep ever shows a bank to the model as a whole; the cross-check
 			// sends batches of unchecked facts from one bank together, so duplicates and complementary
 			// fragments get folded even when they never looked alike enough to become a pair
