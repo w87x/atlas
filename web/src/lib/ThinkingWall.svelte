@@ -42,7 +42,7 @@
             <span class="nm"><Led state={r.done ? 'off' : r.phase === 'thinking' ? 'standby' : 'ok'} live={r.live} liveMs={r.liveMs} size={7} /> <Glyph name={r.agent} /> {r.agent}</span>
             <span class="tk">{r.task || ''}{r.task ? ' · ' : ''}{fmtTokens(r.tokens_in)}↑ {fmtTokens(r.tokens_out)}↓</span>
           </div>
-          <div class="body" use:stick={r.buf}><div class="txt"><RunTimeline run={r} /><span class="cur">▌</span></div></div>
+          <div class="body" use:stick={r.buf}><div class="txt"><RunTimeline run={r} compact /><span class="cur">▌</span></div></div>
         </div>
       {/each}
       {#each Array(blanks) as _, i (i)}<div class="tile empty"><span class="mute sm">idle</span></div>{/each}
