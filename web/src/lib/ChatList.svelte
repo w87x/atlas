@@ -7,7 +7,7 @@
   import Modal from './ui/Modal.svelte';
   import Button from './ui/Button.svelte';
   import Select from './ui/Select.svelte';
-  import { groupChats } from './chatGroups.js';
+  import { chatRows } from './chatGroups.js';
 
   let { onpick } = $props();
   onMount(() => { loadProjects(); });
@@ -16,9 +16,7 @@
   let ticked = $state({});
   let mergeOpen = $state(false);
   let projectsOpen = $state(false);
-  let collapsed = $state({});
   let search = $state('');
-  let includeEmpty = $state(false);
   let moving = $state(null);
   let moveProject = $state(0);
   const projectOptions = $derived([{ value: 0, label: 'No project' }, ...S.projects.filter((p) => p.status === 'active' && !p.hidden).map((p) => ({ value: p.id, label: p.name }))]);
@@ -37,7 +35,8 @@
   $effect(() => { if (showArchived) call('chats.list', { archived: true }, { quiet: true }).then((r) => (archived = (r || []).filter((c) => c.archived))); });
   const label = (c) => c.title || (c.topic ? 'New chat' : 'Main');
   const rows = $derived(showArchived ? archived : S.chats);
-  const grouped = $derived(groupChats(rows, S.projects, {search, includeEmpty: includeEmpty && !showArchived}));
+  const visible = $derived(chatRows(rows, S.projects, search));
+  const projectName = (c) => S.projects.find((p) => p.id === c.project_bank_id)?.name || (c.project || '').replace(/^project:/, '');
   async function open(c) { if (selecting) { ticked[c.id] = !ticked[c.id]; return; } await selectChat(c.topic); onpick?.(); }
   async function undo(c, e) { e.stopPropagation(); if (await call('chats.unmerge', { id: c.id })) { showArchived = false; } }
   async function create(project = 0) { await newChat('', project); onpick?.(); }
@@ -57,7 +56,7 @@
         <div class="msel"><button type="button" class="mgo" disabled={tickedIds.length < 2} onclick={() => (mergeOpen = true)}>Merge {tickedIds.length || ''} chats…</button><button type="button" class="mx" onclick={toggleSelect}>cancel</button></div>
       {:else}<button type="button" class="mlink" onclick={toggleSelect} title="Combine several chats into one">merge chats…</button>{/if}
     {/if}
-    <button type="button" class="mlink manage" onclick={() => (projectsOpen = true)}>manage projects…</button>
+    <button type="button" class="mlink manage" onclick={() => (projectsOpen = true)}>Projects…</button>
   </div>
   <div class="find"><input bind:value={search} aria-label="Search chats and projects" placeholder="Find chats or projects…" /></div>
   <div class="list scroll" onscroll={() => (tip = null)}>
@@ -69,27 +68,13 @@
         {#if selecting}<input type="checkbox" checked={!!ticked[c.id]} onclick={(e) => e.stopPropagation()} onchange={(e) => (ticked[c.id] = e.currentTarget.checked)} aria-label="select {label(c)}" />{/if}
         <i class="led"></i>
         <span class="t ellipsis" class:new={chatHasNew(c)}>{label(c)}</span>
+        {#if c.topic && c.project_bank_id && projectName(c)}<span class="project-tag" title={projectName(c)}>{projectName(c)}</span>{/if}
         {#if showArchived && c.merged_into}<button type="button" class="undo" onclick={(e) => undo(c, e)}>undo</button>
         {:else if c.topic && !showArchived}<span class="acts"><button type="button" class="ibtn sm" title="Move to project" aria-label="Move to project" onclick={(e) => moveDialog(c, e)}>↗</button><button type="button" class="ibtn sm danger" title="Archive" aria-label="archive" onclick={(e) => archiveRow(c, e)}>▭</button><button type="button" class="ibtn sm danger" title="Delete" aria-label="delete" onclick={(e) => deleteRow(c, e)}>×</button></span>{/if}
       </div>
     {/snippet}
-    {#each grouped.main as c (c.id)}{@render chatRow(c)}{/each}
-    {#if !showArchived || grouped.groups.length}
-      <div class="section-label">Projects {#if !showArchived}<button type="button" class="showempty" onclick={() => (includeEmpty = !includeEmpty)}>{includeEmpty ? 'hide empty' : 'show empty'}</button>{/if}</div>
-      {#if !grouped.groups.length}<div class="no-projects">No project chats yet</div>{/if}
-    {/if}
-    {#each grouped.groups as group (group.id)}
-      <div class="grouphead">
-        <button type="button" class="groupname" aria-expanded={!collapsed[group.id]} onclick={() => (collapsed[group.id] = !collapsed[group.id])} title={group.hidden ? 'Hidden project with chats' : group.name}><span class="arrow">{collapsed[group.id] ? '▸' : '▾'}</span><span class="ellipsis">{group.name}</span><span class="groupcount">{group.chats.length}</span></button>
-        {#if !showArchived && group.canCreate}<button type="button" class="groupadd" title="New chat in {group.name}" aria-label="New chat in {group.name}" onclick={() => create(group.id)}>+</button>{/if}
-      </div>
-      {#if !collapsed[group.id]}{#each group.chats as c (c.id)}{@render chatRow(c)}{/each}{/if}
-    {/each}
-    {#if grouped.ungrouped.length}
-      <div class="grouphead"><button type="button" class="groupname" aria-expanded={!collapsed.unassigned} onclick={() => (collapsed.unassigned = !collapsed.unassigned)} title="Chats that aren't assigned to a project"><span class="arrow">{collapsed.unassigned ? '▸' : '▾'}</span><span class="ellipsis">Unassigned</span><span class="groupcount">{grouped.ungrouped.length}</span></button></div>
-      {#if !collapsed.unassigned}{#each grouped.ungrouped as c (c.id)}{@render chatRow(c)}{/each}{/if}
-    {/if}
-    {#if search && !grouped.main.length && !grouped.groups.length && !grouped.ungrouped.length}<div class="sm mute pad">No matching chats or projects</div>{:else if rows.length === 0 && !grouped.groups.length}<div class="sm mute pad">{showArchived ? 'no archived chats' : 'no chats'}</div>{/if}
+    {#if !showArchived && !search}<div class="section-label">Chats</div>{/if}
+    {#each visible as c (c.id)}{@render chatRow(c)}{:else}<div class="sm mute pad">{search ? 'No matching chats' : showArchived ? 'No archived chats' : 'No chats yet'}</div>{/each}
   </div>
   {#if tip}
     <div class="tip" style="left:{tip.x}px; top:{tip.y}px">
@@ -113,21 +98,16 @@
   .manage { display: block; }
   .find { padding: 5px 6px; border-bottom: 1px solid var(--line); }
   .find input { width: 100%; box-sizing: border-box; background: var(--bg); color: var(--fg); border: 1px solid var(--line-2); padding: 4px; font: inherit; font-size: var(--fs-sm); }
-  .showempty { float: right; background: none; border: 0; padding: 0; color: var(--fg-mute); font: inherit; text-transform: none; letter-spacing: 0; cursor: pointer; }
-  .showempty:hover { color: var(--fg-hi); }
-  .section-label { padding: 6px 6px 3px; color: var(--fg-mute); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
-  .no-projects { padding: 2px 6px 5px; color: var(--fg-faint); font-size: var(--fs-sm); }
-  .grouphead { display: flex; align-items: center; gap: 3px; min-width: 0; padding: 4px 6px; background: var(--bg-2); border-bottom: 1px solid var(--line-2); }
-  .groupname { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; background: none; border: 0; padding: 0; color: var(--fg-dim); text-align: left; font-size: var(--fs-sm); }
-  .groupname:hover { color: var(--fg-hi); } .arrow { color: var(--fg-mute); } .groupcount { margin-left: auto; color: var(--fg-faint); font-size: 10px; }
-  .groupadd { background: none; border: 0; color: var(--fg-mute); font-size: 15px; line-height: 1; } .groupadd:hover { color: var(--accent-hi); }
+  .section-label { padding: 7px 8px 3px; color: var(--fg-mute); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
+  .project-tag { flex: 0 1 auto; min-width: 0; max-width: 66px; padding: 1px 4px; border: 1px solid var(--line-2); border-radius: 3px; color: var(--fg-mute); font-size: 9px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ci:hover .project-tag, .ci.on .project-tag { color: var(--accent-hi); border-color: var(--line-3); }
   .msel { display: flex; gap: 4px; margin-top: 4px; }
   .mgo { flex: 1; background: var(--accent-dim, var(--bg-3)); border: 1px solid var(--accent); color: var(--fg-hi); padding: 3px 6px; cursor: pointer; }
   .mgo:disabled { opacity: 0.5; cursor: default; }
   .mx, .mlink, .undo { background: none; border: 0; color: var(--fg-mute); font-size: var(--fs-sm); cursor: pointer; }
   .mlink { margin-top: 4px; padding: 0; } .mlink:hover, .mx:hover, .undo:hover { color: var(--fg); }
   .undo { border: 1px solid var(--line-2); padding: 0 4px; font-size: 10px; margin-left: auto; }
-  .chats { width: 190px; flex: none; display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); background: var(--panel-bg); }
+  .chats { width: 220px; flex: none; display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); background: var(--panel-bg); }
   .head { padding: 6px; border-bottom: 1px solid var(--line); }
   .new { width: 100%; background: var(--bg-2); border: 1px solid var(--line-3); color: var(--fg-hi); padding: 4px 8px; cursor: pointer; display: flex; align-items: center; gap: 6px; justify-content: center; }
   .new:hover { border-color: var(--accent); color: var(--accent-hi); }
@@ -145,7 +125,8 @@
   .ci:hover .t, .ci.on .t { color: var(--fg); }
   .t.new { color: var(--fg-hi); font-weight: 700; }
   .acts { display: none; gap: 3px; flex: none; }
-  .ci:hover .acts { display: inline-flex; }
+  .ci:hover .acts, .ci:focus-within .acts { display: inline-flex; }
+  .ci:hover .project-tag, .ci:focus-within .project-tag { display: none; }
   @media (hover: none) { .acts { display: inline-flex; } .ci { height: 34px; } }
   .ci input[type='checkbox'] { margin: 0 0 0 2px; }
   .tip { position: fixed; z-index: 60; width: 256px; pointer-events: none; background: var(--bg-1); border: 1px solid var(--line-3); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); padding: 7px 9px; display: flex; flex-direction: column; gap: 4px; }

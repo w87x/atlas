@@ -14,3 +14,13 @@ test('searches names and projects, sorts by recent activity, and can show empty 
  assert.deepEqual(groupChats(chats,projects,{includeEmpty:true,search:'camera'}).groups.map(g=>g.name),['Camera']);
  assert.equal(groupChats(chats,projects,{includeEmpty:true}).groups.some(g=>g.name==='Hidden'),false);
 });
+
+test('shows Main first and all other chats by recency across projects', async () => {
+ const { chatRows } = await import('./chatGroups.js');
+ const chats = [{id:1,topic:'',title:'Main'}, {id:2,topic:'c2',title:'Old',project_bank_id:7,last_at:'2026-01-01'}, {id:3,topic:'c3',title:'New',last_at:'2026-03-01'}, {id:4,topic:'c4',title:'Middle',project_bank_id:8,last_at:'2026-02-01'}];
+ const projects = [{id:7,name:'Trip'}, {id:8,name:'Home'}];
+ assert.deepEqual(chatRows(chats,projects).map(c=>c.id),[1,3,4,2]);
+ assert.deepEqual(chatRows(chats,projects,'trip').map(c=>c.id),[2]);
+ assert.deepEqual(chatRows(chats,projects,'main').map(c=>c.id),[1]);
+ assert.deepEqual(chatRows(chats,projects,'missing'),[]);
+});

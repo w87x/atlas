@@ -21,3 +21,18 @@ export function groupChats(chats, projects, options = {}) {
   const recent = (g) => Math.max(0, ...g.chats.map((c) => Date.parse(c.last_at) || 0));
   return { main, groups: [...groups.values()].sort((a, b) => recent(b) - recent(a) || a.name.localeCompare(b.name)), ungrouped };
 }
+
+// A single recent-chat list keeps every conversation in chronological order; project
+// labels remain visible on the rows and searchable without creating a second hierarchy.
+export function chatRows(chats, projects, search = '') {
+  const query = String(search).trim().toLocaleLowerCase();
+  const projectByID = new Map(projects.map((p) => [p.id, p]));
+  const matches = (value) => String(value || '').toLocaleLowerCase().includes(query);
+  return chats.filter((c) => {
+    const name = projectByID.get(c.project_bank_id)?.name || (c.project || '').replace(/^project:/, '');
+    return !query || matches(c.title || (!c.topic ? 'Main' : 'New chat')) || matches(name);
+  }).slice().sort((a, b) => {
+    if (!a.topic || !b.topic) return Number(!!a.topic) - Number(!!b.topic);
+    return (Date.parse(b.last_at) || 0) - (Date.parse(a.last_at) || 0) || b.id - a.id;
+  });
+}
