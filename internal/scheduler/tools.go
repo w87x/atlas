@@ -72,29 +72,42 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 		},
 		&tools.Tool{
 			Name: "cron_list", Category: "autonomy", Risk: tools.RiskRead,
-			Description: "List scheduled jobs with their prompts (look here before creating one: change a similar job instead of adding another). A job with a 'fires on' line is event-driven: it runs when its tracker observes a matching event, not (only) on the schedule.",
-			Params:      tools.Obj(""),
+			Description: "List scheduled jobs with short prompt previews. Before replacing a prompt, call cron_list with its id to read the complete prompt; long prompts are paged with offset. Shows enabled, finished and event-triggered jobs.",
+			Params:      tools.Obj("", tools.Int("id", "optional job id to inspect its full prompt"), tools.Int("offset", "prompt character offset when id is set"), tools.Int("limit", "prompt page size, default 12000, maximum 30000")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
+				a, err := tools.Decode[struct {
+					ID     int64 `json:"id"`
+					Offset int   `json:"offset"`
+					Limit  int   `json:"limit"`
+				}](raw)
+				if err != nil {
+					return "", err
+				}
+				if a.Offset < 0 {
+					return "", errors.New("offset cannot be negative")
+				}
+				if a.ID == 0 && a.Offset > 0 {
+					return "", errors.New("offset requires a job id")
+				}
 				cs, err := s.Crons(ctx)
 				if err != nil {
 					return "", err
 				}
 				var sb strings.Builder
 				for _, c := range cs {
+					if a.ID != 0 && c.ID != a.ID {
+						continue
+					}
 					nx := "-"
-					if c.NextRun != nil {
-						nx = c.NextRun.Format("2006-01-02 15:04")
+					if c.Enabled && c.NextRun != nil {
+						nx = c.NextRun.In(s.loc(ctx)).Format("2006-01-02 15:04 MST")
 					}
 					state := fmt.Sprintf("enabled=%v next=%s", c.Enabled, nx)
 					if c.FinishedAt != nil {
-						state = "FINISHED " + c.FinishedAt.Format("2006-01-02") + ": " + c.FinishedNote
+						state = "FINISHED " + c.FinishedAt.In(s.loc(ctx)).Format("2006-01-02") + ": " + c.FinishedNote
 					}
 					if c.System {
 						state += " (built-in)"
-					}
-					pr := []rune(strings.Join(strings.Fields(c.Prompt), " "))
-					if len(pr) > 220 {
-						pr = append(pr[:220], '…')
 					}
 					when := c.Expr
 					if c.Trigger != nil && when == "" {
@@ -104,7 +117,37 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 					if c.Trigger != nil {
 						fmt.Fprintf(&sb, "    fires on: %s\n", c.Trigger.describe())
 					}
-					fmt.Fprintf(&sb, "    prompt: %s\n", string(pr))
+					if a.ID == 0 {
+						pr := []rune(strings.Join(strings.Fields(c.Prompt), " "))
+						if len(pr) > 220 {
+							fmt.Fprintf(&sb, "    prompt: %s… [preview; use cron_list id=%d for the full prompt]\n", string(pr[:220]), c.ID)
+						} else {
+							fmt.Fprintf(&sb, "    prompt: %s\n", string(pr))
+						}
+						continue
+					}
+					text := []rune(c.Prompt)
+					if a.Offset > len(text) {
+						return "", fmt.Errorf("offset exceeds prompt length (%d characters)", len(text))
+					}
+					limit := a.Limit
+					if limit <= 0 {
+						limit = 12000
+					}
+					if limit > 30000 {
+						limit = 30000
+					}
+					end := min(len(text), a.Offset+limit)
+					fmt.Fprintf(&sb, "    prompt:\n%s\n", string(text[a.Offset:end]))
+					if end < len(text) {
+						fmt.Fprintf(&sb, "[continue with cron_list id=%d offset=%d]\n", c.ID, end)
+					}
+				}
+				if sb.Len() == 0 {
+					if a.ID != 0 {
+						return "", fmt.Errorf("cron #%d does not exist", a.ID)
+					}
+					return "No scheduled jobs.", nil
 				}
 				return sb.String(), nil
 			},
@@ -113,13 +156,14 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 			Name: "cron_update", Category: "autonomy", Risk: tools.RiskWrite,
 			Description: "Change a scheduled job in place: any of name, expr (cron expression), prompt, enabled, trigger (fire on tracker events — the same object cron_create takes). Only what you pass changes. Use it instead of creating a near-duplicate — e.g. add a new item to the prompt of the job that already checks the others. Built-in jobs are not changeable by agents.",
 			Params: tools.Obj("id", tools.Int("id", "cron id (cron_list)"), tools.Str("name", "new label"), tools.Str("expr", "new cron expression"),
-				tools.Str("prompt", "the complete new standing prompt (it replaces the old one)"), tools.Bool("enabled", "switch it on or off"),
+				tools.Str("prompt", "the complete new standing prompt (it replaces the old one; first read cron_list id)"), tools.Bool("enabled", "switch it on or off"), tools.Bool("clear_trigger", "remove the tracker trigger; requires a remaining schedule"),
 				triggerParam()),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				a, err := tools.Decode[struct {
 					ID                 int64
 					Name, Expr, Prompt *string
 					Enabled            *bool
+					ClearTrigger       bool `json:"clear_trigger"`
 					Trigger            *Trigger
 				}](raw)
 				if err != nil {
@@ -130,7 +174,10 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 						return "", err
 					}
 				}
-				c, err := s.UpdateCron(ctx, a.ID, CronPatch{Name: a.Name, Expr: a.Expr, Prompt: a.Prompt, Enabled: a.Enabled, Trigger: a.Trigger})
+				if a.ClearTrigger && a.Trigger != nil {
+					return "", errors.New("provide either trigger or clear_trigger, not both")
+				}
+				c, err := s.UpdateCron(ctx, a.ID, CronPatch{Name: a.Name, Expr: a.Expr, Prompt: a.Prompt, Enabled: a.Enabled, Trigger: a.Trigger, ClearTrigger: a.ClearTrigger})
 				if err != nil {
 					return "", err
 				}
@@ -206,7 +253,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 func triggerParam() tools.Prop {
 	var def map[string]any
 	_ = json.Unmarshal(tools.Obj("tracker",
-		tools.Str("tracker", "name of the tracker whose events fire the job, exactly as tracker_list shows it"),
+		tools.Str("tracker", "name of the tracker whose events fire the job, exactly as tracker_read without arguments shows it"),
 		tools.StrList("kinds", "only these event kinds fire it: added, changed, missing, back, removed, alert — omit for any"),
 		tools.Str("key", "only the row with this key"),
 		tools.Str("column", "only when this column is among the event's changed columns; an alert's data keys are 'value' and 'target'"),

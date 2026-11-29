@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"atlas/internal/cron"
@@ -198,6 +199,7 @@ type CronPatch struct {
 	Name, Expr, Prompt *string
 	Enabled            *bool
 	Trigger            *Trigger
+	ClearTrigger       bool
 }
 
 // UpdateCron edits a job in place (an agent that finds a similar job should change it, not create
@@ -231,7 +233,9 @@ func (s *Service) UpdateCron(ctx context.Context, id int64, p CronPatch) (Cron, 
 	if p.Enabled != nil {
 		c.Enabled = *p.Enabled
 	}
-	if p.Trigger != nil {
+	if p.ClearTrigger {
+		c.Trigger = nil
+	} else if p.Trigger != nil {
 		c.Trigger = p.Trigger
 	}
 	if _, err := s.SaveCronWhy(ctx, *c, "changed by an agent"); err != nil {
@@ -294,8 +298,12 @@ func (s *Service) SaveCronWhy(ctx context.Context, c Cron, why string) (int64, e
 		if _, herr := s.recordHistory(ctx, c.ID, why); herr != nil && !strings.Contains(herr.Error(), "no rows") {
 			s.logf("warn", "cron history: %v", herr)
 		}
-		_, err = s.DB.Exec(ctx, `UPDATE crons SET name=$2,agent=$3,expr=$4,prompt=$5,enabled=$6,next_run=$7, finished_at=CASE WHEN $6 THEN NULL ELSE finished_at END, trigger=$8 WHERE id=$1`,
+		var tag pgconn.CommandTag
+		tag, err = s.DB.Exec(ctx, `UPDATE crons SET name=$2,agent=$3,expr=$4,prompt=$5,enabled=$6,next_run=$7, finished_at=CASE WHEN $6 THEN NULL ELSE finished_at END, trigger=$8 WHERE id=$1`,
 			c.ID, c.Name, c.Agent, c.Expr, c.Prompt, c.Enabled, next, trig)
+		if err == nil && tag.RowsAffected() == 0 {
+			return 0, fmt.Errorf("cron #%d does not exist", c.ID)
+		}
 	}
 	return id, err
 }
@@ -303,6 +311,13 @@ func (s *Service) SaveCronWhy(ctx context.Context, c Cron, why string) (int64, e
 func (s *Service) DeleteCron(ctx context.Context, id int64) error {
 	tag, err := s.DB.Exec(ctx, `DELETE FROM crons WHERE id=$1 AND NOT system`, id)
 	if err == nil && tag.RowsAffected() == 0 {
+		var exists bool
+		if err := s.DB.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM crons WHERE id=$1)`, id).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return fmt.Errorf("cron #%d does not exist", id)
+		}
 		return errors.New("built-in schedules cannot be deleted (disable them instead)")
 	}
 	return err

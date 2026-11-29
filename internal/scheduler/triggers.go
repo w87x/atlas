@@ -33,7 +33,7 @@ func normalizeTrigger(t *Trigger) error {
 	}
 	t.Tracker = strings.TrimSpace(t.Tracker)
 	if t.Tracker == "" {
-		return errors.New("a trigger names the tracker whose events fire the job (see tracker_list)")
+		return errors.New("a trigger names the tracker whose events fire the job (see tracker_read)")
 	}
 	t.Key = strings.TrimSpace(t.Key)
 	t.Column = strings.TrimSpace(t.Column)
