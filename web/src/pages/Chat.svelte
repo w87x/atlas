@@ -1,16 +1,21 @@
 <script>
+  // The chat page, reworked around the overseer2/OpenCode part-list idea:
+  // the transcript is compact terminal rows — who: text timestamp — no boxes, no wasted space,
+  // and a running turn renders INLINE at its end as a slim left-bordered strip — status line,
+  // reasoning as a muted block, the streaming answer as plain text, tool calls as chips —
+  // instead of a separate CRT panel and an activity-mode merge.
   import { onMount, tick } from 'svelte';
-  import { S, call, toast, clock, stamp, setActivityMode, answerAsk } from '../lib/store.svelte.js';
+  import { S, call, toast, clock, stamp, setActivityMode, answerAsk, fmtTokens } from '../lib/store.svelte.js';
   import ChatList from '../lib/ChatList.svelte';
   import ChatHeader from '../lib/ChatHeader.svelte';
   import ToolCall from '../lib/ToolCall.svelte';
   import AskCard from '../lib/AskCard.svelte';
+  import Led from '../lib/ui/Led.svelte';
   import { artifactUrl } from '../lib/ws.js';
   import { prepareImage, imagesFrom, MAX_IMAGES } from '../lib/image.js';
   import { readFile, filesFrom, sizeText, MAX_FILES, MAX_TOTAL } from '../lib/attach.js';
   import PathPicker from '../lib/PathPicker.svelte';
   import RichMessage from '../lib/rich/RichMessage.svelte';
-  import ThinkingPanel from '../lib/ThinkingPanel.svelte';
   import Textarea from '../lib/ui/Textarea.svelte';
   import Button from '../lib/ui/Button.svelte';
   import Glyph from '../lib/ui/Glyph.svelte';
@@ -31,6 +36,7 @@
   let menuOff = $state(false);
   let moreBtns = $state(false);
   let listOpen = $state(false); // narrow screens: the chat list is a drawer
+  let now = $state(Date.now());
   const busy = $derived(!!S.chatBusy[S.chatTopic]);
   const topic = $derived(S.chatTopic);
   const me = $derived(S.status?.name || 'Atlas'); // the assistant's display name (Settings → personality)
@@ -48,6 +54,18 @@
     for (const r of Object.values(S.runs)) if (!r.done && r.chat === topic && r.plan?.kind === 'task') p = r.plan;
     return p;
   });
+
+  // ── the live turn: every run this chat owns (root first, sub-runs indented under it), rendered
+  // inline at the end of the transcript. Quick asks never appear here — they are not this conversation.
+  const liveRuns = $derived.by(() =>
+    Object.values(S.runs)
+      .filter((r) => r.chat === topic && r.kind !== 'quick')
+      .sort((a, b) => a.id - b.id)
+  );
+  const liveDetail = $derived(S.activityMode !== 'quiet');
+  const elapsed = (r) => (r.done ? r.liveMs : Math.max(0, Math.round((now - r.started) / 1000)));
+  const es = (s) => (s >= 90 ? Math.round(s / 60) + 'm' : s + 's');
+  const phaseWord = (r) => (r.done ? r.phase : r.phase === 'acting' ? 'working' : r.phase === 'thinking' ? 'thinking' : 'starting');
 
   // A question this chat owns opens as a modal, once per ask — the slim strip under it stays
   // as the handle to reopen. The modal closes itself the moment the ask is answered or expires.
@@ -107,25 +125,10 @@
     return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
   }
 
-  // the feed selector: quiet = final answers only (dimmed interim notes hidden), verbose = the dialog
-  // with its progress lines, tools = everything including live tool calls. fromOtherAgent is vestigial —
-  // the single agent's messages all stay in every mode.
-  const fromOtherAgent = () => false;
-
-  // ── feed: messages plus (optionally) tool activity, merged by time ──
+  // ── feed: the transcript's messages, day dividers between them (quiet hides interim notes) ──
   const feed = $derived.by(() => {
     const mode = S.activityMode;
-    const items = S.chat.filter((m) => mode !== 'quiet' || !fromOtherAgent(m)).filter((m) => mode !== 'quiet' || !m.interim).map((m) => ({ k: 'msg', ts: Date.parse(m.created_at) || 0, m }));
-    if (mode === 'tools') {
-      for (const a of S.activity) {
-        // activity from an unrelated run tree (e.g. a Quick Ask, possibly several hops deep)
-        // must never show up in this conversation — see runKind inheritance in register().
-        if (a.runKind === 'quick') continue;
-        if ((a.chat === undefined ? '' : a.chat) !== S.chatTopic) continue; // another chat's activity
-        if (a.kind !== 'tool') continue;
-        items.push({ k: 'act', ts: a.ts, a });
-      }
-    }
+    const items = S.chat.filter((m) => mode !== 'quiet' || !m.interim).map((m) => ({ k: 'msg', ts: Date.parse(m.created_at) || 0, m }));
     items.sort((x, y) => x.ts - y.ts);
     // a divider whenever the day changes (a chat that runs past midnight or resumes tomorrow), so times are never ambiguous
     const days = new Set(items.map((it) => new Date(it.ts).toDateString()));
@@ -149,7 +152,8 @@
   function onScroll() { stick = list.scrollHeight - list.scrollTop - list.clientHeight < 48; if (stick) unread = 0; }
   let seen = 0;
   $effect(() => {
-    const n = feed.length; S.chat.at(-1)?.text;
+    const n = feed.length + liveRuns.length;
+    S.chat.at(-1)?.text;
     queueMicrotask(() => {
       if (stick || !hover) toBottom();
       else if (n > seen) unread += n - seen;
@@ -162,7 +166,8 @@
     const wake = () => !hover && toBottom(); // coming back to the window/tab: catch up with the latest message
     window.addEventListener('focus', wake);
     document.addEventListener('visibilitychange', wake);
-    return () => { window.removeEventListener('focus', wake); document.removeEventListener('visibilitychange', wake); };
+    const tickClock = setInterval(() => (now = Date.now()), 1000); // the live header's elapsed counter
+    return () => { window.removeEventListener('focus', wake); document.removeEventListener('visibilitychange', wake); clearInterval(tickClock); };
   });
 
   // ── slash commands ──
@@ -227,7 +232,7 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  const modes = [{ value: 'quiet', label: 'quiet' }, { value: 'verbose', label: 'verbose' }, { value: 'tools', label: 'tools' }];
+  const modes = [{ value: 'quiet', label: 'quiet' }, { value: 'verbose', label: 'verbose' }];
 
   // Quick Ask: a small, self-contained request run outside the main conversation — its own fresh session,
   // no automatic memory recall — for something that doesn't need the full conversational history/context
@@ -257,12 +262,9 @@
   <ChatHeader onlist={() => (listOpen = !listOpen)} />
   <div class="log-wrap">
     <div class="log scroll" role="log" bind:this={list} onscroll={onScroll} onpointerenter={() => (hover = true)} onpointerleave={() => { hover = false; if (unread > 0) toBottom(); }}>
-      {#each feed as it (it.k === 'msg' ? 'm' + it.m.id : it.k === 'day' ? 'd' + it.ts : 'a' + it.a.run + ':' + (it.a.callId ?? it.ts) + ':' + (it.a.tool || it.a.kind))}
+      {#each feed as it (it.k === 'msg' ? 'm' + it.m.id : 'd' + it.ts)}
         {#if it.k === 'day'}
           <div class="day"><span>{it.label}</span></div>
-        {:else if it.k === 'act'}
-          {@const a = it.a}
-          <div data-tool-run={a.run} data-tool-call={a.callId}><ToolCall call={a} agentName={me} /></div>
         {:else}
           {@const m = it.m}
           {#if m.moved_from && it.first}<div class="mv">↳ from “{m.moved_title}”</div>{/if}
@@ -278,6 +280,41 @@
       {:else}
         <div class="m agent"><span class="who"><span class="gl"><Glyph name="Atlas" /></span>{me}:</span><span class="tx">Hi! I'm {me} — tell me what you need and I'll take it from there. Type <code>/</code> for commands.</span></div>
       {/each}
+
+      <!-- the live turn, inline: reasoning, streaming answer and tool chips in the order they happen -->
+      {#each liveRuns as r (r.id)}
+        <div class="live" class:sub={r.depth > 0} class:done={r.done}>
+          <div class="lhd">
+            <Led state={r.done ? 'off' : r.phase === 'thinking' ? 'standby' : 'ok'} live={r.live} liveMs={r.liveMs} size={6} />
+            <span class="lglyph"><Glyph name={r.agent} size={12} /></span>
+            <span class="lnm">{r.agent}</span>
+            <span class="phase">{phaseWord(r)}</span>
+            {#if r.depth > 0}<span class="subtag">subtask</span>{/if}
+            <span class="grow"></span>
+            {#if r.context && r.window}<span class="ctxbar" title={`context ${fmtTokens(r.context)} of a ${fmtTokens(r.window)} window`}><span class="fill" style={`width:${Math.min(100, Math.round((r.context / r.window) * 100))}%`}></span></span>{/if}
+            <span class="ts">{fmtTokens(r.tokens_in)}↑ {fmtTokens(r.tokens_out)}↓ · {es(elapsed(r))}</span>
+          </div>
+          {#if liveDetail}
+            <div class="tl">
+              {#each r.timeline as item, i}
+                {#if item.kind === 'tool'}
+                  <ToolCall call={item} agentName={r.agent} compact />
+                {:else if item.kind === 'note'}
+                  <div class="note">{item.text}</div>
+                {:else if item.think}
+                  <div class="think pre">{item.text}</div>
+                {:else if item.text.trim()}
+                  <div class="stream pre">{item.text}</div>
+                {/if}
+              {/each}
+              {#if !r.timeline.length && !r.done}
+                <div class="note">…</div>
+              {/if}
+            </div>
+          {/if}
+        </div>
+      {/each}
+
       <!-- clarification questions from an agent that really does not know what to do sit here, in the conversation, as one form -->
       {#each chatAsks as a (a.id)}
         <div class="m askrow"><span class="who"><span class="gl"><Glyph name={a.agent} /></span>{a.agent_display || a.agent} needs you:</span><div class="tx askbox"><AskCard ask={a} /></div></div>
@@ -296,8 +333,6 @@
       {/if}
     </div>
   {/if}
-
-  {#if !S.narrow}<ThinkingPanel />{/if}
 
   {#if pinnedAsks.length}
     <div class="pinasks">
@@ -368,7 +403,7 @@
       </div>
     </div>
     <div class="btns" class:hide={S.narrow && !moreBtns}>
-      <div class="mode" title="quiet: just the conversation · + tools: also every tool call">
+      <div class="mode" title="quiet: just the conversation · verbose: also the live reasoning and tool calls">
         <span>activity</span><Segmented size="sm" value={S.activityMode} options={modes} onchange={setActivityMode} />
       </div>
       <span class="vsep"></span>
@@ -424,9 +459,11 @@
   }
   .log-wrap { position: relative; flex: 1; min-height: 0; display: flex; }
   .log { flex: 1; border: 1px solid var(--line); background: var(--panel-bg); padding: 6px 10px 8px; display: flex; flex-direction: column; gap: 6px; }
+
+  /* ── messages: compact terminal rows — who: text ts — no boxes, no wasted space ── */
   .m { display: flex; gap: 8px; align-items: baseline; }
   .askrow { align-items: flex-start; }
-  .askbox { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--attn-dim); background: var(--attn-bg); }
+  .askbox { flex: 1; min-width: 0; padding: 4px 8px; border: 1px solid var(--attn-dim); background: var(--attn-bg); }
   .who { flex: none; font-weight: 600; }
   .agent .who { color: var(--fg-hi); }
   .agent .tx { color: var(--fg); }
@@ -451,6 +488,26 @@
   .steertag { flex: none; align-self: flex-start; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--attn); border: 1px solid var(--attn-dim); padding: 0 5px; margin-right: 6px; }
   .m.steer .tx { border-left: 2px solid var(--attn-dim); padding-left: 6px; }
   .pics img { max-width: 220px; max-height: 160px; border: 1px solid var(--line-2); display: block; }
+
+  /* ── the live turn, inline: a slim left-bordered strip, one status line + the timeline ── */
+  .live { border-left: 2px solid var(--info); padding-left: 8px; margin-left: 8px; min-width: 0; }
+  .live.sub { margin-left: 30px; border-left-color: var(--accent-dim); }
+  .live.done { opacity: 0.7; }
+  .lhd { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .lhd .ts { width: auto; padding-top: 0; align-self: center; }
+  .lglyph { display: inline-flex; color: var(--fg-mute); }
+  .lnm { color: var(--fg-dim); font-weight: 600; font-size: 11px; white-space: nowrap; }
+  .phase { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--info); }
+  .subtag { font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-faint); border: 1px solid var(--line-3); padding: 0 4px; }
+  .grow { flex: 1; }
+  .ctxbar { flex: none; width: 90px; height: 3px; background: var(--bg-3); align-self: center; }
+  .ctxbar .fill { display: block; height: 100%; background: var(--info); box-shadow: 0 0 5px var(--info); }
+  .tl { display: flex; flex-direction: column; gap: 3px; min-width: 0; margin: 2px 0 0 2px; }
+  .think { border-left: 1px solid var(--line-3); padding-left: 7px; color: var(--fg-mute); font-size: var(--fs-sm); line-height: 1.45; max-height: 170px; overflow-y: auto; }
+  .stream { color: var(--fg); line-height: 1.5; }
+  .note { color: var(--fg-mute); font-size: var(--fs-sm); font-style: italic; }
+  .tl :global(.tool-card) { margin-left: 14px; background: color-mix(in srgb, var(--bg-2) 55%, transparent); }
+
   .atts { display: flex; flex-wrap: wrap; gap: 6px; }
   .chips { display: flex; flex-wrap: wrap; gap: 5px; }
   .att { position: relative; }
@@ -468,7 +525,7 @@
   .ai:hover { background: var(--bg-3); color: var(--fg-hi); }
   .ai .hp { margin-left: auto; font-size: 9.5px; }
   .send { display: flex; gap: 4px; flex: none; }
-  .send :global(.btn) { height: 26px; }
+  .send :global(.btn) { height: 26px; text-transform: uppercase; letter-spacing: 0.05em; }
   /* the planner's outline while the turn it described is running (agent/plan.go) — gone with the run */
   .wplan { flex: none; border: 1px solid var(--line-3); background: var(--panel-bg); padding: 5px 10px 6px; }
   .wplan-hd { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -493,12 +550,11 @@
     .mode { flex-basis: 100%; }
     .ts { display: none; }
     .user { margin-left: 0; }
+    .live.sub { margin-left: 8px; }
     .log { padding: 6px 8px 8px; }
     .row { gap: 4px; }
     .row :global(.iconbtn) { width: 40px; height: 40px; }
     .send :global(.btn) { height: 40px; min-width: 44px; }
-    .m { gap: 6px; }
-    .who { font-size: 12px; }
   }
   .menu { position: absolute; left: 0; bottom: 100%; margin-bottom: 4px; min-width: min(380px, 92vw); max-width: 100%; background: var(--bg-1); border: 1px solid var(--line-3); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.7); z-index: 20; }
   .cm { display: flex; gap: 10px; align-items: baseline; padding: 3px 10px; cursor: pointer; }

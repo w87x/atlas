@@ -177,7 +177,10 @@ func toolSnapshot(s *Service) *tools.Tool {
 	return &tools.Tool{
 		Name: "tracker_snapshot", Category: "tracker", Risk: tools.RiskWrite, Auto: true, Untrusted: true,
 		Description: "Refresh a tracker with one snapshot of its rows, read from wherever they live (a page you just fetched, an API, " +
-			"a command's output). rows are FLAT objects — {\"<key column>\": <row's key>, \"<column>\": <value>, ...} — the key column's member " +
+			"a command's output). To fill and refresh rows, prefer the structured web tools over eyeballing web_fetch text: web_structured reads " +
+			"a page's own machine data for free (JSON-LD, OpenGraph, embedded JSON, tables), and when a needed field is missing there, web_extract " +
+			"pulls exactly the tracker's columns (schema-coerced numbers and absolute URLs, max_pages for multi-page listings). " +
+			"rows are FLAT objects — {\"<key column>\": <row's key>, \"<column>\": <value>, ...} — the key column's member " +
 			"names the row, the other members are that row's values; a column left out (or null) is unobserved and keeps its previous value. " +
 			"complete=true (default) says these rows ARE the whole world: rows you do not submit are marked missing — kept, never deleted, they " +
 			"come back when a later snapshot includes them. complete=false is a partial refresh: only the submitted rows are written, rows you " +

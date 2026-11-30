@@ -17,12 +17,16 @@ function trimTimeline(items) {
 }
 
 // Keep text and tool calls in the order they arrived, without turning arguments back into text.
+// Text items carry their modality: `think` marks reasoning deltas (rendered as a separate muted
+// part, the OpenCode/overseer2 way) — a change of modality starts a new item, a same-kind delta
+// appends to the current one.
 export function timelineDelta(run, event) {
   const text = event.kind === 'break' ? '\n' : String(event.text || '');
   if (!text) return;
+  const think = event.kind === 'thinking';
   const last = run.timeline.at(-1);
-  if (last?.kind === 'text') last.text += text;
-  else run.timeline.push({ kind: 'text', text });
+  if (last?.kind === 'text' && !!last.think === think) last.text += text;
+  else run.timeline.push({ kind: 'text', text, think });
   trimTimeline(run.timeline);
 }
 export function timelineTool(run, event) {

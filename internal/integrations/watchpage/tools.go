@@ -41,7 +41,9 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 				"extract is a regular expression matched against the page's plain text with tags and scripts removed — give it a capture group " +
 				"and the first group is the watched value (recommended: \"In stock for (\\$[0-9,]+)\"); leave it out and the whole page text is " +
 				"fingerprinted, so any edit of the page alerts. label names the watch in reports. " +
-				"Re-watching the same URL edits the existing watch: omitted fields keep their values, and changing extract records a new baseline.",
+				"Re-watching the same URL edits the existing watch: omitted fields keep their values, and changing extract records a new baseline. " +
+				"Never tell the user \"I'll keep an eye on it\" or \"I'll check back\" unless something that will really do it exists: for anything that takes " +
+				"time, start this watch (or a tracker alert / cron if those fit better), and name the mechanism that now watches. If nothing can watch it, say so plainly instead of promising.",
 			Params: tools.Obj("url",
 				tools.Str("url", "Full URL of the page to watch."),
 				tools.Str("extract", "Regex matched against the page's plain text (tags/scripts removed); first capture group if present, else the whole match. Default: watch the whole page."),

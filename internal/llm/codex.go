@@ -180,10 +180,14 @@ func (c *Client) codexChat(ctx context.Context, ep Endpoint, r Request, onDelta 
 	}
 
 	// reasoning effort: Codex otherwise uses whatever the user set for their own coding sessions (often "high"), which is slow and spends the
-	// plan on thinking; a judging call needs little, a conversation or a tool turn a moderate amount
-	effort := "medium"
-	if r.JSON && !withTools {
-		effort = "low"
+	// plan on thinking; a judging call needs little, a conversation or a tool turn a moderate amount. An explicit effort on the request
+	// (e.g. "low" for interactive turns) wins.
+	effort := r.ReasoningEffort
+	if effort == "" {
+		effort = "medium"
+		if r.JSON && !withTools {
+			effort = "low"
+		}
 	}
 	rq := codexapp.Request{Model: ep.Model, Instructions: instr, Input: transcript(r.Messages), Images: files, Effort: effort}
 	if onDelta != nil && !withTools {

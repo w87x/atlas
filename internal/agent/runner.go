@@ -371,6 +371,13 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 	if modelRef == "" && spec.Task != nil { // routine jobs (cron, standing intents) run on the cheaper model unless the agent pins its own
 		modelRef = e.routineModelRef(ctx, *spec.Task)
 	}
+	// Interactive turns are short and user-paced: low reasoning effort keeps a chat from spending
+	// minutes thinking before a brief reply. Background/autonomous runs keep the provider default
+	// (their budget allows deeper reasoning).
+	effort := ""
+	if spec.Interactive || spec.Kind == "quick" {
+		effort = "low"
+	}
 	if !llm.IsBackground(ctx) && (spec.Interactive || spec.Kind == "quick" || llm.IsInteractive(ctx)) && e.LLM != nil {
 		var finish func()
 		ctx, finish = e.LLM.BeginInteractive(ctx, modelRef, "role:fast")
@@ -562,7 +569,7 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 		e.Emit("run.usage", map[string]any{"run": ar.Info.ID, "agent": p.Name, "tokens_in": ar.tokensIn.Load(), "tokens_out": ar.tokensOut.Load(),
 			"context": ar.ctxTokens.Load(), "window": window, "breakdown": bd})
 
-		resp, err := e.chat(ctx, modelRef, sysPrompt, history, specs, ar, p.Name, &calib, func() {
+		resp, err := e.chat(ctx, modelRef, sysPrompt, history, specs, ar, p.Name, &calib, effort, func() {
 			// context overflow: compact hard and let the caller retry
 			if nh, cerr := e.compact(ctx, spec, sess, history, int(float64(window)*ctxCfg.Target), true); cerr == nil {
 				history = nh
@@ -665,7 +672,7 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 
 	// budget exhausted or aborted: ask for a final, tool-less summary of progress
 	_ = add(Msg{Message: llm.Message{Role: "user", Content: "[system] You cannot use more tools. Summarize what you accomplished, what is unfinished and any partial results, concisely."}, Provenance: "system"})
-	resp, err := e.chat(ctx, modelRef, e.buildSystem(ctx, spec, env, active), history, nil, ar, p.Name, &calib, nil)
+	resp, err := e.chat(ctx, modelRef, e.buildSystem(ctx, spec, env, active), history, nil, ar, p.Name, &calib, effort, nil)
 	if err != nil {
 		status, errMsg = "failed", err.Error()
 		return res, err

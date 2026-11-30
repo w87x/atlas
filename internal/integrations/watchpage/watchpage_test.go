@@ -68,7 +68,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{
 		t: t, body: productPage("In stock", "$649"), status: http.StatusOK,
-		at:   time.Now().UTC().Add(2 * time.Hour),
+		at:   time.Now().UTC().Add(2 * time.Hour).Truncate(time.Microsecond),
 		hits: map[string]int{},
 	}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

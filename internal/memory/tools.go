@@ -78,7 +78,8 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 		&tools.Tool{
 			Name: "memory_check", Category: "memory", Base: true, Risk: tools.RiskRead,
 			Description: "Check what memory can SUPPORT for a task: give the specific things you need (a price, a spec, a date) and get, per item, whether memory supports it, disputes it, only has a stale or unverified version, or has nothing in the searched banks — plus the list of gaps. " +
-				"Use it before relying on memory for facts a task depends on, instead of guessing from a few memory_find hits. A gap means 'not found here', not 'false': go and fetch or verify those items.",
+				"Use it before relying on memory for facts a task depends on, instead of guessing from a few memory_find hits. A gap means 'not found here', not 'false': go and fetch or verify those items. " +
+				"A support result is about the item as asked, not proof it answers your exact question: check the subject, value, date and source fit, and treat unverified, disputed, stale or inferred material as such — verify consequential or time-sensitive details.",
 			Params: tools.Obj("needs", tools.ObjList("needs", "the things you need", "item",
 				tools.Str("item", "what you need, as a short question or phrase, e.g. 'GMKtec EVO-X2 price'"),
 				tools.Int("max_age_days", "optional: evidence learned longer ago than this counts as stale (e.g. 14 for a price)")),
@@ -189,7 +190,9 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 		&tools.Tool{
 			Name: "memory_store", Category: "memory", Base: true, Risk: tools.RiskWrite, Auto: true,
 			Description: "Remember a durable fact for later tasks. Bank: 'profile' (lessons for you, default), 'user' (facts about the user), " +
-				"'project:<name>' (facts of an ongoing project — created on demand) or 'domain:<name>'. One self-contained sentence. " +
+				"'project:<name>' (facts of an ongoing project — created on demand) or 'domain:<name>'. Pick the bank by what the fact is ABOUT: " +
+				"'user' is only for facts about the user as a person (preferences, habits, identity); facts about a system, place, device or ongoing " +
+				"project (a media server's directories, a repo's conventions) belong in 'project:<name>' or 'domain:<name>'. One self-contained sentence. " +
 				"If it contradicts an older fact, the old one is retired automatically. Not for the current date/time itself (the clock tool answers that, and it would be stale tomorrow) or other transient state.",
 			Params: tools.Obj("text",
 				tools.Str("text", "the fact, one self-contained sentence"),

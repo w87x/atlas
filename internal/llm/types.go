@@ -51,6 +51,10 @@ type Request struct {
 	MaxTokens   int
 	JSON        bool // ask for a JSON object response
 	NoThinking  bool // request a direct answer on supported local models
+	// ReasoningEffort asks the model to bound its thinking: "low" | "medium" | "high"
+	// ("" = the provider's default). Interactive turns use "low" so a chat does not
+	// spend minutes reasoning before a short reply; background runs keep the default.
+	ReasoningEffort string
 }
 
 type Usage struct {

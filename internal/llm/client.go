@@ -196,6 +196,9 @@ func (c *Client) Chat(ctx context.Context, ep Endpoint, r Request, onDelta func(
 	} else if ep.MaxOut > 0 {
 		body["max_tokens"] = ep.MaxOut
 	}
+	if r.ReasoningEffort != "" {
+		body["reasoning_effort"] = r.ReasoningEffort
+	}
 	// JSON mode: LM Studio only accepts json_schema/text, so it relies on the prompt (+ ExtractJSON);
 	// other providers get json_object, retried without it if a compatible-but-picky server rejects it.
 	if r.JSON && ep.Kind != "lmstudio" {

@@ -54,7 +54,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 	reg.Register(
 		&tools.Tool{
 			Name: "web_search", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true,
-			Description: "Search the web. Checks the user's saved bookmarks first (a known link can answer this without spending a real search) then returns titles, URLs and snippets (providers tried in the configured order: Yandex, AnySearch, Tavily, DuckDuckGo). Follow up with web_fetch or web_extract on promising URLs.",
+			Description: "Search the web. Checks the user's saved bookmarks first (a known link can answer this without spending a real search) then returns titles, URLs and snippets (providers tried in the configured order: Yandex, AnySearch, Tavily, DuckDuckGo). Snippets are leads, not proof that a page was opened: fetch promising sources with web_fetch before relying on them, record source links and dates for important claims, and say when a claim is unverified. Follow up with web_fetch or web_extract on promising URLs.",
 			Params:      tools.Obj("query", tools.Str("query", "search query"), tools.Int("limit", "max results (default 8)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				a, err := tools.Decode[struct {
@@ -189,7 +189,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 		},
 		&tools.Tool{
 			Name: "web_fetch", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true,
-			Description: "Fetch a web page and return it as markdown (default), text, links, raw html, or a JSON DOM tree. Uses plain HTTP and escalates to a real browser / FlareSolverr for JS-heavy or protected pages (render=auto). For historical pages set archive_source with archive_date or archive_timestamp. Common Crawl checks at most three indexes. Long pages are paged with offset. For structured data prefer web_structured (free, exact) then web_extract; for images, video and stream URLs use web_media.",
+			Description: "Fetch a web page and return it as markdown (default), text, links, raw html, or a JSON DOM tree. Uses plain HTTP and escalates to a real browser / FlareSolverr for JS-heavy or protected pages (render=auto; render=browser forces the browser — Cloudflare-style challenges are solved for you, and the browser keeps its cookies, so a method that worked for a site keeps working). A site that still hard-blocks you (403 on every method) is a door to go around, not to pound: find an archived snapshot (web_archive_search or the archive options below), look for the site's RSS/JSON API surface, or try the same data at a friendlier source — and never retry a hard-blocked URL more than once. For research, record the page's link and fetch date when citing it. For historical pages set archive_source with archive_date or archive_timestamp. Common Crawl checks at most three indexes. Long pages are paged with offset. For structured data prefer web_structured (free, exact) then web_extract; for images, video and stream URLs use web_media.",
 			Params: tools.Obj("url",
 				tools.Str("url", "http(s) URL"),
 				tools.Enum("format", "output format", "markdown", "text", "links", "html", "dom"),

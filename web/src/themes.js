@@ -36,19 +36,21 @@ export function applyTheme(id, save = true) {
   return id;
 }
 
-// Texture: "mineral" (each theme's own pattern, the default), the plain "grid", or "none". Remembered per device.
-export const TEXTURES = [{ id: 'mineral', name: 'Mineral' }, { id: 'grid', name: 'Grid' }, { id: 'none', name: 'None' }];
+// Texture: the plain "grid" over a subtle colour wash (the default), or "none". Remembered per device.
+export const TEXTURES = [{ id: 'grid', name: 'Grid' }, { id: 'none', name: 'None' }];
 const TKEY = 'assistant.texture';
+const LEGACY_TEXTURE = { mineral: 'grid' }; // name used by earlier versions
 
 export function currentTexture() {
-  try { const t = JSON.parse(localStorage.getItem(TKEY)); if (TEXTURES.some((x) => x.id === t)) return t; } catch {}
-  return 'mineral';
+  try { let t = JSON.parse(localStorage.getItem(TKEY)); t = LEGACY_TEXTURE[t] || t; if (TEXTURES.some((x) => x.id === t)) return t; } catch {}
+  return 'grid';
 }
 
 export function applyTexture(id, save = true) {
-  if (!TEXTURES.some((x) => x.id === id)) id = 'mineral';
+  id = LEGACY_TEXTURE[id] || id;
+  if (!TEXTURES.some((x) => x.id === id)) id = 'grid';
   const root = document.documentElement;
-  if (id === 'mineral') delete root.dataset.texture; else root.dataset.texture = id;
+  root.dataset.texture = id;
   if (save) { try { localStorage.setItem(TKEY, JSON.stringify(id)); } catch {} }
   paintTexture(currentTheme(), id);
   return id;

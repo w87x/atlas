@@ -22,7 +22,7 @@ func TestBackgroundInferenceDoesNotOccupyForegroundSemaphore(t *testing.T) {
 	calib := 1.0
 	ctx, cancel := context.WithTimeout(llm.WithBackground(context.Background()), 2*time.Second)
 	defer cancel()
-	res, err := h.e.chat(ctx, "role:chat", "system", nil, nil, ar, "Background", &calib, func() {})
+	res, err := h.e.chat(ctx, "role:chat", "system", nil, nil, ar, "Background", &calib, "", func() {})
 	if err != nil || res.Content != "done" {
 		t.Fatalf("background call blocked on foreground semaphore: result=%+v err=%v", res, err)
 	}

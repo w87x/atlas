@@ -60,7 +60,8 @@ func (e *Engine) msgsForModel(ctx context.Context, ms []Msg, window int64) []llm
 
 // chat performs one model call with the concurrency semaphore, streaming
 // deltas to the UI. onOverflow is invoked once on a context-length error.
-func (e *Engine) chat(ctx context.Context, modelRef, system string, history []Msg, specs []llm.ToolSpec, ar *activeRun, agent string, calib *float64, onOverflow func()) (*llm.Response, error) {
+// effort is the reasoning effort to request ("" = provider default).
+func (e *Engine) chat(ctx context.Context, modelRef, system string, history []Msg, specs []llm.ToolSpec, ar *activeRun, agent string, calib *float64, effort string, onOverflow func()) (*llm.Response, error) {
 	var lastErr error
 	overflowed := false
 	ar.touch()
@@ -86,7 +87,7 @@ func (e *Engine) chat(ctx context.Context, modelRef, system string, history []Ms
 		}
 		meta := &llm.CallMeta{Agent: agent, WaitMS: int(time.Since(queued).Milliseconds()), TaskID: ar.Info.TaskID, RunID: ar.Info.ID, ParentRun: ar.Info.ParentRun}
 		est := llm.EstimateMessages(msgs) + llm.EstimateTools(specs)
-		resp, err := e.LLM.Chat(llm.WithMeta(ctx, meta), modelRef, llm.Request{Messages: msgs, Tools: specs}, func(d llm.Delta) {
+		resp, err := e.LLM.Chat(llm.WithMeta(ctx, meta), modelRef, llm.Request{Messages: msgs, Tools: specs, ReasoningEffort: effort}, func(d llm.Delta) {
 			if d.Reasoning != "" || d.Content != "" {
 				ar.touch()
 			}

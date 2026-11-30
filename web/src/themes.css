@@ -3,9 +3,9 @@
    the solid colours below re-colours the whole app. Semantic colours (attention orange, warning yellow, error red)
    stay readable in every theme. */
 
-/* ── Texture ─ each theme wears a mineral: a procedural noise pattern (textures.js — SVG feTurbulence, nothing pre-drawn) used as a
-   mask over a wash whose colour drifts between the theme's text, accent and attention colours — so the pattern is
-   neither one colour nor one flat grid. Settings → Theme can switch it to the plain grid or off. */
+/* ── Texture ─ the optional background grid (drawn by textures.js as an inline SVG data URL on --tex) used as a mask
+   over a wash whose colour drifts between the theme's text, accent and attention colours — so the grid is neither
+   one colour nor one flat overlay. Settings → Theme can switch it off. */
 body::after {
   content: '';
   position: fixed;
@@ -13,11 +13,11 @@ body::after {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 62% 56% at 10% 16%, rgb(var(--rgb-fg) / var(--tex-a, 0.2)), transparent 72%),
-    radial-gradient(ellipse 56% 56% at 90% 86%, rgb(var(--rgb-accent) / calc(var(--tex-a, 0.2) * 0.9)), transparent 72%),
-    radial-gradient(ellipse 46% 42% at 72% 10%, rgb(var(--rgb-attn) / calc(var(--tex-a, 0.2) * 0.55)), transparent 72%),
-    radial-gradient(ellipse 40% 40% at 28% 88%, rgb(var(--rgb-accent) / calc(var(--tex-a, 0.2) * 0.5)), transparent 72%),
-    rgb(var(--rgb-fg) / calc(var(--tex-a, 0.2) * 0.3));
+    radial-gradient(ellipse 62% 56% at 10% 16%, rgb(var(--rgb-fg) / 0.1), transparent 72%),
+    radial-gradient(ellipse 56% 56% at 90% 86%, rgb(var(--rgb-accent) / 0.09), transparent 72%),
+    radial-gradient(ellipse 46% 42% at 72% 10%, rgb(var(--rgb-attn) / 0.055), transparent 72%),
+    radial-gradient(ellipse 40% 40% at 28% 88%, rgb(var(--rgb-accent) / 0.05), transparent 72%),
+    rgb(var(--rgb-fg) / 0.03);
   -webkit-mask-image: var(--tex);
   mask-image: var(--tex);
   -webkit-mask-size: var(--tex-size);
@@ -27,9 +27,8 @@ body::after {
   -webkit-mask-position: center;
   mask-position: center;
 }
-/* the pattern itself (--tex, --tex-size) is set by textures.js; the plain grid is drawn lighter */
-:root[data-texture='grid'] { --tex-a: 0.1; }
-:root[data-texture='none'] body::after { display: none; }
+/* the pattern itself (--tex, --tex-size) is set by textures.js; show the wash only in grid mode */
+:root:not([data-texture='grid']) body::after { display: none; }
 
 /* ── Tanzanite ─ a blue-violet gemstone with flashes of sapphire, magenta and burgundy: "a galaxy in a pocket" ── */
 :root[data-theme='tanzanite'] {

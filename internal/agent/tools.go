@@ -33,7 +33,9 @@ func (e *Engine) RegisterTools(reg *tools.Registry) {
 func (e *Engine) toolAskUser() *tools.Tool {
 	return &tools.Tool{
 		Name: "ask_user", Category: "agents", Base: true, Risk: tools.RiskRead,
-		Description: "Ask the user when you really do not know what to do, or a real choice is theirs (never for things you can decide, look up or settle with a sensible default; check memory first). The question appears in the user's main chat. Put all your open questions into one call. " +
+		Description: "Ask the user when you really do not know what to do, or a real choice is theirs (never for things you can decide, look up or settle with a sensible default; check memory first). " +
+			"Ask only when a wrong guess would waste real work or do harm — never to confirm the obvious or to hand a decision back that is yours. " +
+			"The question appears in the user's main chat. Put all your open questions into one call. " +
 			"Either one question (question + optional options), or a form of up to 4 questions in one go (questions): each is type single (pick one), multi (pick several) or text (free answer). " +
 			"Offer 2–6 short options where the answers are predictable — put the recommended one first and add \" (Recommended)\"; an options entry may carry a one-line explanation after \" — \". " +
 			"The user can always type something else instead. Blocks until answered; the reply lists each answer.",
@@ -98,7 +100,10 @@ func (e *Engine) toolSleep() *tools.Tool {
 	return &tools.Tool{
 		Name: "sleep", Category: "agents", Base: true, Risk: tools.RiskRead, Timeout: inlineSleepMax + time.Minute,
 		Description: "Wait for a while, then continue the same task — use it when something needs time (a download or a build to finish, a page to update, a rate limit to pass) instead of polling in a loop or giving up. " +
-			"Say why you are waiting. Up to 10 minutes it just pauses; in a background task (cron, watch, standing task) you may sleep much longer (up to 24 hours): the task is put aside and resumed with everything you know. " +
+			"Say why you are waiting. Never claim you \"will do it later\": nothing happens later unless you do it, sleep for it here, or set up a watch or a cron that will. " +
+			"Pick the interval from what you saw — soon when a change is imminent, slack when it is far — and never chain such hops past a week; " +
+			"if a tracker alert, watch or event-triggered cron already covers the thing, use it and do not poll. " +
+			"Up to 10 minutes it just pauses; in a background task (cron, watch, standing task) you may sleep much longer (up to 24 hours): the task is put aside and resumed with everything you know. " +
 			"In a chat turn the wait is capped (2 minutes) — then finish with what you have, or schedule the follow-up (a watch or a cron) instead.",
 		Params: tools.Obj("seconds", tools.Int("seconds", "how long to sleep, in seconds"), tools.Str("reason", "what you are waiting for")),
 		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -316,9 +321,11 @@ func (e *Engine) toolToolSearch() *tools.Tool {
 				return "", err
 			}
 			if name := strings.TrimSpace(a.Load); name != "" {
-				if env.LoadAssignedTool == nil || env.ToolIsDeferred == nil || !env.ToolIsDeferred(name) {
-					return "", errors.New("that tool is already mounted or deferred tool loading is not enabled for this run")
+				if env.LoadAssignedTool == nil || env.ToolIsDeferred == nil {
+					return "", errors.New("deferred tool loading is not enabled for this run")
 				}
+				// one loader, one verdict: unknown names and non-deferred tools are
+				// refused by LoadAssignedTool with a message that names the problem
 				if err := env.LoadAssignedTool(name); err != nil {
 					return "", err
 				}

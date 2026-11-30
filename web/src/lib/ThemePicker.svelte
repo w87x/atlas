@@ -18,7 +18,7 @@
 </div>
 <div class="tex" role="radiogroup" aria-label="Background texture">
   <span class="sm mute">Background</span>
-  {#each TEXTURES as x (x.id)}<button type="button" role="radio" aria-checked={tex === x.id} class="chip" class:on={tex === x.id} onclick={() => pickTex(x.id)} title={x.id === 'mineral' ? 'a pattern drawn from the theme\'s own mineral' : x.id === 'grid' ? 'the plain fine grid' : 'no pattern'}>{x.name}</button>{/each}
+  {#each TEXTURES as x (x.id)}<button type="button" role="radio" aria-checked={tex === x.id} class="chip" class:on={tex === x.id} onclick={() => pickTex(x.id)} title={x.id === 'grid' ? 'the plain fine grid' : 'no pattern'}>{x.name}</button>{/each}
 </div>
 
 <style>
