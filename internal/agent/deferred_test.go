@@ -124,7 +124,7 @@ func TestDeferredMCPHidesSchemaUntilLoaded(t *testing.T) {
 	if mounted := toolNamesIn(rec[0].Tools); !strings.Contains(mounted, "tool_search") {
 		t.Fatalf("tool_search must stay mounted: %s", mounted)
 	}
-	if !strings.Contains(systemPrompt(rec[0]), "Deferred MCP tools") {
+	if !strings.Contains(systemPrompt(rec[0]), "Tool catalog") {
 		t.Fatal("the deferred-tools prompt hint is missing while deferred mode is on")
 	}
 	if txt := toolTexts(rec[1]); !strings.Contains(txt, "not mounted in this run yet") || !strings.Contains(txt, "load=mcp__t__get") {
@@ -166,7 +166,7 @@ func TestDeferredMCPOffMountsEverything(t *testing.T) {
 	if mounted := toolNamesIn(rec[0].Tools); !strings.Contains(mounted, "mcp__t__get") {
 		t.Fatalf("with DeferredMCP off the full schema must be mounted as before: %s", mounted)
 	}
-	if strings.Contains(systemPrompt(rec[0]), "Deferred MCP tools") {
+	if strings.Contains(systemPrompt(rec[0]), "Tool catalog") {
 		t.Fatal("the deferred-tools hint must not appear while deferred mode is off")
 	}
 	if n := d.execs(); n != 1 {
@@ -235,7 +235,7 @@ func TestDeferredMCPLoadRejectsUnknownTools(t *testing.T) {
 	var rejected int
 	rec := d.h.fake.Recorded()
 	for _, m := range rec[len(rec)-1].Messages {
-		if m.Role == "tool" && strings.Contains(m.Content, "not an available deferred MCP tool") {
+		if m.Role == "tool" && strings.Contains(m.Content, "not an available deferred tool") {
 			rejected++
 		}
 	}

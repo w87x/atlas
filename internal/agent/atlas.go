@@ -8,8 +8,8 @@ import (
 	"atlas/internal/settings"
 )
 
-// Atlas is the one agent this engine runs: name and persona are fixed, and its
-// toolset is the whole enabled registry (mounted statically at run start).
+// Atlas is the one agent this engine runs: name and persona are fixed. Interactive
+// turns start with the small base toolset and discover the rest as needed.
 const AtlasName = "Atlas"
 
 // Profile is the single agent the assistant runs as: its name, persona and the
@@ -23,7 +23,10 @@ type Profile struct {
 	MaxIterations int
 }
 
-var atlas = Profile{Name: AtlasName, Description: "the personal assistant", MaxIterations: 24}
+// Eight model turns are enough for a focused chat turn: a tool lookup, a few
+// tool/result rounds and a final reply. Longer unattended work keeps its own
+// budget in Run, where a user is not waiting on the conversation.
+var atlas = Profile{Name: AtlasName, Description: "the personal assistant", MaxIterations: 8}
 
 // soul renders the agent's persona: fixed duties under the user-configured name, graded
 // response-style traits and bounded freeform notes (settings key "personality"). The internal

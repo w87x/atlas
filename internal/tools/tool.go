@@ -112,6 +112,10 @@ type Env struct {
 	Restricted bool
 	// LoadAssignedTool reveals an already-authorized deferred tool for this run, when enabled.
 	LoadAssignedTool func(name string) error
+	// ToolIsDeferred reports whether a registered tool is intentionally absent
+	// from this run's initial schema set. tool_search uses it to show the precise
+	// load instruction instead of making the model guess.
+	ToolIsDeferred func(name string) bool
 	// Sources are the web sites seen in this run's untrusted output (see memory_store's source_url).
 	Sources *Sources
 }

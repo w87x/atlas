@@ -399,16 +399,23 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 		}
 	}
 
-	// Every enabled registry tool is mounted here, statically, with its full schema — unless deferred
-	// MCP is on: then MCP tools that registered themselves deferred keep only name+description in
-	// tool_search results, and are mounted per run on explicit request (see env.LoadAssignedTool).
+	// Interactive chats begin with their base tools only. Other enabled tools are
+	// discoverable through tool_search and their schemas are mounted only when the
+	// model explicitly asks. This keeps a broad installation from consuming most
+	// of a local model's context before the user has said anything useful.
 	active := e.initialTools(ctx, p, spec)
 	deferred := map[string]bool{}
-	if settings.Load(ctx, e.Settings, settings.KeyGeneral, settings.General{}).DeferredMCP && active["tool_search"] {
-		for name := range active {
-			if t, ok := e.Tools.Get(name); ok && t.Deferred && strings.HasPrefix(t.Source, "mcp:") {
-				deferred[name] = true
-				delete(active, name)
+	general := settings.Load(ctx, e.Settings, settings.KeyGeneral, settings.General{})
+	if active["tool_search"] {
+		for _, t := range e.Tools.All() {
+			if !e.Tools.State(t.Name).Enabled || !t.AllowedFor(p.Name) {
+				continue
+			}
+			// A chat catalogs every non-base tool. Existing DeferredMCP
+			// behaviour is retained for unattended runs.
+			if (spec.Interactive && !t.Base) || (!spec.Interactive && general.DeferredMCP && t.Deferred && strings.HasPrefix(t.Source, "mcp:")) {
+				deferred[t.Name] = true
+				delete(active, t.Name)
 			}
 		}
 	}
@@ -439,7 +446,7 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 		env.LoadAssignedTool = func(name string) error {
 			t, ok := e.Tools.Get(name)
 			if !deferred[name] || !ok || !e.Tools.State(name).Enabled || !t.AllowedFor(p.Name) {
-				return fmt.Errorf("%q is not an available deferred MCP tool; find exact tool names with tool_search", name)
+				return fmt.Errorf("%q is not an available deferred tool; find exact tool names with tool_search", name)
 			}
 			if !active[name] {
 				if loads.Add(1) > maxDeferredLoads {
@@ -449,6 +456,7 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 			}
 			return nil
 		}
+		env.ToolIsDeferred = func(name string) bool { return deferred[name] }
 	}
 
 	// Automatic bounded recall: a small, budgeted pack of the most relevant durable facts for this turn's
@@ -464,6 +472,12 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 	grCfg := settings.Load(ctx, e.Settings, settings.KeyGuardrails, settings.DefaultGuardrails())
 	maxIter := p.MaxIterations
 	if maxIter <= 0 {
+		maxIter = 8
+	}
+	// A user-facing chat should be short and decisive. A task that is not being
+	// watched can still use the historic background budget before its separate
+	// autonomous allowance is applied.
+	if !spec.Interactive && spec.Task != nil && maxIter < 24 {
 		maxIter = 24
 	}
 	// Autonomous work (a cron firing, a standing intent waking its owner) runs unattended: nobody is there
@@ -503,10 +517,11 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 			tokenWarned = true
 			_ = add(Msg{Message: llm.Message{Role: "user", Content: fmt.Sprintf("[system] This task has already read %dk tokens — far more than a task should need. Do not start anything new: finish what is in hand and give your best answer with what you have, saying plainly what is still unknown.", res.TokensIn/1000)}, Provenance: "system"})
 		}
+		canExtend := !spec.Interactive && extensions < grCfg.MaxExtensions && guard.progressing()
 		if iter >= maxIter {
 			// Nobody can guess the right budget up front, so a run that is still making visible progress is given
 			// more room (up to MaxExtensions times, 50% of its budget each); one that is looping is not.
-			if extensions < grCfg.MaxExtensions && guard.progressing() {
+			if canExtend {
 				extra := max(8, baseIter/2)
 				maxIter += extra
 				extensions++
@@ -517,7 +532,7 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 				break
 			}
 		}
-		if iter == maxIter-2 && maxIter > 4 && !(extensions < grCfg.MaxExtensions && guard.progressing()) { // a run about to be extended is not told to wrap up
+		if iter == maxIter-2 && maxIter > 4 && !canExtend { // a run about to be extended is not told to wrap up
 			_ = add(Msg{Message: llm.Message{Role: "user", Content: "[system] Two steps remain in your iteration budget. Wrap up now: give your best final answer with what you have."}, Provenance: "system"})
 		}
 

@@ -304,8 +304,8 @@ func (e *Engine) toolToolSearch() *tools.Tool {
 	serial := false
 	return &tools.Tool{
 		Name: "tool_search", Category: "agents", Base: true, Risk: tools.RiskRead, Concurrent: &serial,
-		Description: "Look up which tool does something (e.g. 'download file', 'obsidian note', 'telegram'): its name, what it does and its parameters. Every enabled tool is available to you. When a result is marked deferred, its schema is not sent to you until you mount it: call tool_search again with load set to its exact name.",
-		Params:      tools.Obj("query", tools.Str("query", "capability keywords"), tools.Int("limit", "max tools to show (default 5)"), tools.Str("load", "optional exact name of a deferred MCP tool to mount for this run")),
+		Description: "Look up which tool does something (e.g. 'download file', 'obsidian note', 'telegram'): its name, what it does and its parameters. When a result is marked deferred, its schema is not sent to you until you mount it: call tool_search again with load set to its exact name.",
+		Params:      tools.Obj("query", tools.Str("query", "capability keywords"), tools.Int("limit", "max tools to show (default 5)"), tools.Str("load", "optional exact name of a deferred tool to mount for this run")),
 		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 			a, err := tools.Decode[struct {
 				Query string
@@ -316,8 +316,8 @@ func (e *Engine) toolToolSearch() *tools.Tool {
 				return "", err
 			}
 			if name := strings.TrimSpace(a.Load); name != "" {
-				if env.LoadAssignedTool == nil {
-					return "", errors.New("deferred tool loading is not enabled for this run")
+				if env.LoadAssignedTool == nil || env.ToolIsDeferred == nil || !env.ToolIsDeferred(name) {
+					return "", errors.New("that tool is already mounted or deferred tool loading is not enabled for this run")
 				}
 				if err := env.LoadAssignedTool(name); err != nil {
 					return "", err
@@ -342,7 +342,7 @@ func (e *Engine) toolToolSearch() *tools.Tool {
 			var sb strings.Builder
 			for _, t := range found {
 				sb.WriteString(tools.Describe(t))
-				if env.LoadAssignedTool != nil && t.Deferred && strings.HasPrefix(t.Source, "mcp:") {
+				if env.ToolIsDeferred != nil && env.ToolIsDeferred(t.Name) {
 					sb.WriteString("\n  deferred: not mounted yet — call tool_search again with load:" + t.Name)
 				}
 				sb.WriteString("\n")

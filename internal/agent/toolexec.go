@@ -18,12 +18,18 @@ import (
 
 // ── tools ───────────────────────────────────────────────────────────────────
 
-// initialTools mounts every enabled registry tool (full schemas): the toolset of the one agent IS the
-// registry, minus what is disabled or reserved for someone else.
+// initialTools starts an interactive chat with only the stable base tools. The
+// registry can be large; sending every schema on every model call both wastes
+// context and encourages an agent to keep wandering. tool_search exposes the
+// rest on demand. Background runs retain the complete set unless DeferredMCP is
+// explicitly enabled for them.
 func (e *Engine) initialTools(ctx context.Context, p *Profile, spec RunSpec) map[string]bool {
 	active := map[string]bool{}
 	for _, t := range e.Tools.All() {
 		if !e.Tools.State(t.Name).Enabled || !t.AllowedFor(p.Name) {
+			continue
+		}
+		if spec.Interactive && !t.Base {
 			continue
 		}
 		active[t.Name] = true
@@ -149,8 +155,8 @@ func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc 
 		return toolResult{text: fmt.Sprintf("Error: %s is reserved and not available in this run.", tc.Name)}
 	}
 	if ar.tools != nil && !ar.tools[tc.Name] { // a tool outside this run's mounted toolset: never run it
-		if env.LoadAssignedTool != nil && tool.Deferred && strings.HasPrefix(tool.Source, "mcp:") && e.Tools.State(tc.Name).Enabled {
-			emit("denied", false, "deferred tool not mounted")
+		if env.ToolIsDeferred != nil && env.ToolIsDeferred(tc.Name) && e.Tools.State(tc.Name).Enabled {
+			emit("denied", false, "tool is not mounted")
 			return toolResult{text: fmt.Sprintf("Error: %s exists, but its parameter schema is not mounted in this run yet. Call tool_search with load set to its exact name (load=%s), then call it again.", tc.Name, tc.Name)}
 		}
 		emit("denied", false)

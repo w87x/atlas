@@ -42,7 +42,7 @@ func (e *Engine) buildSystem(ctx context.Context, spec RunSpec, env *tools.Env, 
 	sb.WriteString("\n\n")
 	fmt.Fprintf(&sb, commonRules, p.Name)
 	if env != nil && env.LoadAssignedTool != nil {
-		sb.WriteString("\n## Deferred MCP tools\nMCP tools stay unmounted — their parameters hidden — until you need one, to keep the context lean. Find a tool with tool_search (it shows parameters), and when a result is marked deferred, call tool_search again with load set to its exact name: the tool is mounted for this run and works like any other. Calling a deferred tool that is not mounted returns an error telling you how to mount it.\n")
+		sb.WriteString("\n## Tool catalog\nThis chat begins with a compact base toolset. Other enabled tools stay unmounted — their parameter schemas hidden — until needed, so each model call stays focused. Find a capability with tool_search (it shows parameters), then call tool_search again with load set to its exact name. The tool is mounted for this run and works normally afterwards.\n")
 	}
 	if spec.Preamble != "" {
 		sb.WriteString("\n" + strings.TrimSpace(spec.Preamble) + "\n")
