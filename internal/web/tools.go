@@ -53,7 +53,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 	}
 	reg.Register(
 		&tools.Tool{
-			Name: "web_search", Category: "web", Risk: tools.RiskRead, Untrusted: true,
+			Name: "web_search", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true,
 			Description: "Search the web. Checks the user's saved bookmarks first (a known link can answer this without spending a real search) then returns titles, URLs and snippets (providers tried in the configured order: Yandex, AnySearch, Tavily, DuckDuckGo). Follow up with web_fetch or web_extract on promising URLs.",
 			Params:      tools.Obj("query", tools.Str("query", "search query"), tools.Int("limit", "max results (default 8)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -97,7 +97,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 			},
 		},
 		&tools.Tool{
-			Name: "web_archive_search", Category: "web", Risk: tools.RiskRead, Untrusted: true,
+			Name: "web_archive_search", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true,
 			Description: "Find historical web captures. Search a known URL (Wayback, Arquivo or Common Crawl) or search archive full text (Arquivo only). Common Crawl checks at most three recent or date-matching indexes. Returns capture dates, original URLs and archive links; snapshots may be old. For the content use web_fetch with archive_source and archive_timestamp.",
 			Params:      tools.Obj("", tools.Str("url", "original URL to find captures for"), tools.Str("query", "historical full-text query (Arquivo only)"), tools.Enum("source", "archive: wayback for URL, arquivo for URL or text", "wayback", "arquivo", "commoncrawl"), tools.Str("collection", "optional Common Crawl collection ID, e.g. CC-MAIN-2026-30"), tools.Str("from", "start date YYYY, YYYY-MM-DD or YYYYMMDDhhmmss"), tools.Str("to", "end date YYYY, YYYY-MM-DD or YYYYMMDDhhmmss"), tools.Bool("prefix", "search a URL prefix (Wayback only)"), tools.Int("limit", "maximum results (default 20, max 100)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -188,7 +188,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 			},
 		},
 		&tools.Tool{
-			Name: "web_fetch", Category: "web", Risk: tools.RiskRead, Untrusted: true,
+			Name: "web_fetch", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true,
 			Description: "Fetch a web page and return it as markdown (default), text, links, raw html, or a JSON DOM tree. Uses plain HTTP and escalates to a real browser / FlareSolverr for JS-heavy or protected pages (render=auto). For historical pages set archive_source with archive_date or archive_timestamp. Common Crawl checks at most three indexes. Long pages are paged with offset. For structured data prefer web_structured (free, exact) then web_extract; for images, video and stream URLs use web_media.",
 			Params: tools.Obj("url",
 				tools.Str("url", "http(s) URL"),
@@ -281,7 +281,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 			},
 		},
 		&tools.Tool{
-			Name: "web_extract", Category: "web", Risk: tools.RiskRead, Untrusted: true,
+			Name: "web_extract", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true,
 			Description: "Extract structured JSON from a web page: describe what you want (e.g. 'all articles with title, link, description') and optionally the object shape. It reads the page's own structured data first (JSON-LD, embedded JSON, tables — cheap and exact) and only reads the visible text when that is not enough. Values are coerced to the schema's types (numbers from '1 299,90 €', absolute URLs). It can follow next-page links (max_pages) and include image / table listings. Costs model calls — use web_fetch when you only need to read a page, web_structured to see the raw structured data.",
 			Params: tools.Obj("url,instruction",
 				tools.Str("url", "http(s) URL"),
@@ -344,7 +344,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 			},
 		},
 		&tools.Tool{
-			Name: "web_structured", Category: "web", Risk: tools.RiskRead, Untrusted: true,
+			Name: "web_structured", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true,
 			Description: "Read what a page already says about itself in machine-readable form, without any model call: OpenGraph / meta tags, JSON-LD (products, articles, events, videos, recipes…), microdata, JSON embedded in the page (Next.js __NEXT_DATA__, Nuxt, window.__STATE__, script tags), tables, feed links and the main article text with author and date. Use it before web_extract: if the data you need is here, you have it exactly. sections limits the output.",
 			Params: tools.Obj("url",
 				tools.Str("url", "http(s) URL"),
@@ -390,7 +390,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 			},
 		},
 		&tools.Tool{
-			Name: "web_media", Category: "web", Risk: tools.RiskRead, Untrusted: true,
+			Name: "web_media", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true,
 			Description: "List the images, videos, audio, streams (HLS .m3u8 / DASH .mpd), embedded players and downloadable files of a page, with absolute URLs, sizes, alt text and where each was found. capture=true also records what the page's player requests over the network — often the only place a stream URL appears. Use download_start (or the shell with yt-dlp for video sites) to fetch what you pick.",
 			Params: tools.Obj("url",
 				tools.Str("url", "http(s) URL"),
