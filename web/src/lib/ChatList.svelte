@@ -37,6 +37,12 @@
   const rows = $derived(showArchived ? archived : S.chats);
   const visible = $derived(chatRows(rows, S.projects, search));
   const projectName = (c) => S.projects.find((p) => p.id === c.project_bank_id)?.name || (c.project || '').replace(/^project:/, '');
+  // A chat name can be much more useful than the few characters that fit in a
+  // compact row. The ticker keeps that density while making the selected (or
+  // hovered) caption readable without opening a card.
+  const tickerChat = $derived(tip?.c || rows.find((c) => c.topic === S.chatTopic) || rows[0]);
+  const tickerText = $derived(tickerChat ? `${label(tickerChat)}${projectName(tickerChat) ? ' · ' + projectName(tickerChat) : ''}` : '');
+  const tickerRolls = $derived(tickerText.length > 34);
   async function open(c) { if (selecting) { ticked[c.id] = !ticked[c.id]; return; } await selectChat(c.topic); onpick?.(); }
   async function undo(c, e) { e.stopPropagation(); if (await call('chats.unmerge', { id: c.id })) { showArchived = false; } }
   async function create(project = 0) { await newChat('', project); onpick?.(); }
@@ -59,6 +65,11 @@
     <button type="button" class="mlink manage" onclick={() => (projectsOpen = true)}>Projects…</button>
   </div>
   <div class="find"><input bind:value={search} aria-label="Search chats and projects" placeholder="Find chats or projects…" /></div>
+  {#if tickerText}
+    <div class="ticker" title={tickerText} aria-label={'Selected chat: ' + tickerText}>
+      <span class:roll={tickerRolls}><b>{tickerText}</b>{#if tickerRolls}<b aria-hidden="true">{tickerText}</b>{/if}</span>
+    </div>
+  {/if}
   <div class="list scroll" onscroll={() => (tip = null)}>
     {#snippet chatRow(c)}
     <div class="ci" class:on={!showArchived && !selecting && c.topic === S.chatTopic} class:busy={!!S.chatBusy[c.topic]} class:hasnew={chatHasNew(c)} role="button" tabindex="0"
@@ -98,6 +109,13 @@
   .manage { display: block; }
   .find { padding: 5px 6px; border-bottom: 1px solid var(--line); }
   .find input { width: 100%; box-sizing: border-box; background: var(--bg); color: var(--fg); border: 1px solid var(--line-2); padding: 4px; font: inherit; font-size: var(--fs-sm); }
+  .ticker { height: 19px; overflow: hidden; display: flex; align-items: center; border-bottom: 1px solid var(--line-2); background: color-mix(in srgb, var(--bg-2) 75%, transparent); color: var(--fg-mute); font-size: 10px; line-height: 1; white-space: nowrap; }
+  .ticker > span { display: inline-flex; align-items: center; min-width: 100%; padding: 0 7px; }
+  .ticker b { font-weight: 500; }
+  .ticker .roll { width: max-content; min-width: max-content; gap: 38px; padding-right: 38px; animation: ticker-roll 12s linear infinite; }
+  .ticker .roll b + b { color: var(--fg-dim); }
+  @keyframes ticker-roll { 0%, 12% { transform: translateX(0); } 88%, 100% { transform: translateX(calc(-50% - 19px)); } }
+  @media (prefers-reduced-motion: reduce) { .ticker .roll { animation: none; } }
   .section-label { padding: 7px 8px 3px; color: var(--fg-mute); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
   .project-tag { flex: 0 1 auto; min-width: 0; max-width: 66px; padding: 1px 4px; border: 1px solid var(--line-2); border-radius: 3px; color: var(--fg-mute); font-size: 9px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ci:hover .project-tag, .ci.on .project-tag { color: var(--accent-hi); border-color: var(--line-3); }
