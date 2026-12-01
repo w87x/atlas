@@ -41,7 +41,7 @@ if ! git fetch "$UPSTREAM" main; then
   print -u2 "Add a read-only deploy key or set ATLAS_GIT_UPSTREAM to an authenticated Git remote."
   exit 1
 fi
-git merge --ff-only origin/main
+git merge --ff-only FETCH_HEAD
 
 VERSION="$(sed -nE 's/.*Version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' internal/app/app.go | head -n 1)"
 if [[ -z "$VERSION" ]]; then
