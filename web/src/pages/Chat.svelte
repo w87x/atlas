@@ -125,11 +125,27 @@
     return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
   }
 
-  // ── feed: the transcript's messages, day dividers between them (quiet hides interim notes) ──
+  // ── feed: the transcript's messages, oldest first (quiet hides interim notes) ──
   const feed = $derived.by(() => {
     const mode = S.activityMode;
     const items = S.chat.filter((m) => mode !== 'quiet' || !m.interim).map((m) => ({ k: 'msg', ts: Date.parse(m.created_at) || 0, m }));
     items.sort((x, y) => x.ts - y.ts);
+    return items;
+  });
+
+  // ── windowing: a long chat must not put thousands of rows in the log, so only the newest
+  // CHUNK messages render. The pill pinned at the top of the log prepends another chunk
+  // (so does scrolling to the very top), and the unread counter keeps counting the FULL
+  // feed — anything that arrives live is newer than the window's cut, so it always renders.
+  const CHUNK = 400;
+  let visible = $state(CHUNK);
+  $effect(() => { topic; visible = CHUNK; }); // switching chats: a fresh window
+  const hidden = $derived(Math.max(0, feed.length - visible));
+  // what actually renders: the newest `visible` messages, with the day dividers and the
+  // moved-from markers computed from the RENDERED slice — not the full feed — so they stay
+  // correct at any window size (a slice that starts mid-day still gets its divider on top)
+  const view = $derived.by(() => {
+    const items = feed.slice(-visible);
     // a divider whenever the day changes (a chat that runs past midnight or resumes tomorrow), so times are never ambiguous
     const days = new Set(items.map((it) => new Date(it.ts).toDateString()));
     if (days.size > 1) {
@@ -149,7 +165,27 @@
   let askSeen = 0;
   $effect(() => { const n = chatAsks.length; if (n > askSeen) tick().then(() => toBottom()); askSeen = n; });
   const toBottom = () => { if (list) { list.scrollTop = list.scrollHeight; stick = true; unread = 0; } };
-  function onScroll() { stick = list.scrollHeight - list.scrollTop - list.clientHeight < 48; if (stick) unread = 0; }
+  // one more chunk of history, without moving what the reader is looking at: record the log's
+  // height and scroll offset, let the DOM grow, then re-pin the scroll by the height that was
+  // added above the viewport — the rows on screen stay exactly where they were
+  let loading = false; // one prepend in flight: bursts of wheel events at the top (or a click
+  // landing mid-load) must not stack a second chunk with a stale height baseline
+  async function earlier() {
+    if (loading || !list || !hidden) return;
+    loading = true;
+    const h = list.scrollHeight, top = list.scrollTop;
+    visible += CHUNK;
+    try { await tick(); if (list) list.scrollTop = top + (list.scrollHeight - h); }
+    finally { loading = false; }
+  }
+  // Auto-load on hitting the very top was chosen over click-only: earlier() pins the
+  // viewport by height delta, so the prepend doesn't fight the scroll (no jump to undo)
+  // and the log simply reads as growing upward while you keep scrolling.
+  function onScroll() {
+    stick = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+    if (stick) unread = 0;
+    if (hidden > 0 && list.scrollTop < 8) earlier();
+  }
   let seen = 0;
   $effect(() => {
     const n = feed.length + liveRuns.length;
@@ -262,7 +298,7 @@
   <ChatHeader onlist={() => (listOpen = !listOpen)} />
   <div class="log-wrap">
     <div class="log scroll" role="log" bind:this={list} onscroll={onScroll} onpointerenter={() => (hover = true)} onpointerleave={() => { hover = false; if (unread > 0) toBottom(); }}>
-      {#each feed as it (it.k === 'msg' ? 'm' + it.m.id : 'd' + it.ts)}
+      {#each view as it (it.k === 'msg' ? 'm' + it.m.id : 'd' + it.ts)}
         {#if it.k === 'day'}
           <div class="day"><span>{it.label}</span></div>
         {:else}
@@ -320,6 +356,7 @@
         <div class="m askrow"><span class="who"><span class="gl"><Glyph name={a.agent} /></span>{a.agent_display || a.agent} needs you:</span><div class="tx askbox"><AskCard ask={a} /></div></div>
       {/each}
     </div>
+    {#if hidden > 0}<button type="button" class="pill top" onclick={earlier} title="show earlier messages">↑ {hidden} earlier message{hidden === 1 ? '' : 's'}</button>{/if}
     {#if unread > 0}<button class="pill" onclick={toBottom}>↓ {unread} new</button>{/if}
   </div>
 
@@ -514,6 +551,7 @@
   .att img { height: 54px; max-width: 110px; object-fit: cover; border: 1px solid var(--line-2); display: block; }
   .att .rm { position: absolute; top: -6px; right: -6px; width: 16px; height: 16px; padding: 0; line-height: 14px; text-align: center; background: var(--bg-2); border: 1px solid var(--line-3); color: var(--fg-hi); border-radius: 50%; }
   .pill { position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); }
+  .pill.top { top: 8px; bottom: auto; }
   .mode { display: flex; align-items: center; gap: 6px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--fg-faint); }
   .row { display: flex; gap: 6px; align-items: flex-end; }
   /* the toolbar buttons match the textarea's single-line height (26px) and stay pinned to its bottom edge as it grows */
