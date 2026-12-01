@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"atlas/internal/app"
 	"atlas/internal/maint"
 	"atlas/internal/settings"
 )
@@ -51,6 +52,12 @@ func (s *Server) registerMaint() {
 			return false, err
 		}
 		return true, a.ResetData(ctx, scope)
+	})
+	// ops.doctor runs the one-shot self-diagnostic (App.Doctor): every subsystem checked, each
+	// failure reported as data instead of an error — the UI's Diagnostics panel renders it. The
+	// report cannot fail to arrive; a broken check is itself a finding.
+	rpc(s, "ops.doctor", func(ctx context.Context, _ none) (app.DoctorReport, error) {
+		return a.Doctor(ctx), nil
 	})
 }
 

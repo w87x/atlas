@@ -6,6 +6,7 @@
   import Segmented from '../lib/ui/Segmented.svelte';
   import Switch from '../lib/ui/Switch.svelte';
   import Button from '../lib/ui/Button.svelte';
+  import Led from '../lib/ui/Led.svelte';
   import Icon from '../lib/ui/Icon.svelte';
   import Empty from '../lib/ui/Empty.svelte';
   import FullscreenToggle from '../lib/FullscreenToggle.svelte';
@@ -34,6 +35,16 @@
   $effect(() => { try { localStorage.setItem('assistant.usageTables', JSON.stringify(tables)); } catch {} });
 
   const n = (v) => Math.round(v || 0).toLocaleString();
+  // diagnostics: one doctor run, on demand — it probes provider endpoints, so it is not part of the periodic load
+  let diag = $state(null);
+  let diagBusy = $state(false);
+  async function runDiag() {
+    diagBusy = true;
+    const r = await call('ops.doctor', {}, { quiet: true });
+    diagBusy = false;
+    if (r) diag = r;
+  }
+  const diagBad = $derived((diag?.checks || []).filter((c) => !c.ok));
   const secs = (ms) => (ms >= 10000 ? `${(ms / 1000).toFixed(0)} s` : ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms || 0)} ms`);
   const pct = (a, b) => (b ? `${((100 * a) / b).toFixed(a && a / b < 0.1 ? 1 : 0)}%` : '0%');
   const dayLabel = (l) => (l.includes('T') ? l.slice(11) : new Date(l + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' }));
@@ -61,6 +72,25 @@
   </div>
 
   <div class="body scroll">
+    <Panel title="Diagnostics">
+      {#snippet right()}
+        {#if diag}<span class="sm {diagBad.length ? 'err' : 'mute'}">{diag.checks.length - diagBad.length} ok{diagBad.length ? ` · ${diagBad.length} not ok` : ''}</span>{/if}
+        <Button size="sm" variant="ghost" onclick={runDiag} loading={diagBusy} title="Run every check">{#if diag}<Icon name="refresh" size={11} />{:else}run checks{/if}</Button>
+      {/snippet}
+      {#if !diag}
+        <Empty>run the checks to see whether everything is okay</Empty>
+      {:else}
+        <div class="diag">
+          {#each diag.checks as c (c.name)}
+            <div class="dc" class:bad={!c.ok}>
+              <Led state={c.ok ? 'ok' : 'error'} size={8} />
+              <span class="dn">{c.name}</span>
+              <span class="dd" title={c.detail}>{c.detail}</span>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </Panel>
     {#if !d}
       <Empty>loading…</Empty>
     {:else if empty}
@@ -145,4 +175,11 @@
   .tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr)); gap: 8px; align-items: start; }
   .r { text-align: right; }
   .err { color: var(--err); }
+  /* diagnostics: one flat line per check — dot, name, detail — no boxes */
+  .diag { display: flex; flex-direction: column; gap: 3px; }
+  .dc { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .dn { flex: none; color: var(--fg-hi); font-size: var(--fs-sm); }
+  .dc.bad .dn { color: var(--err); }
+  .dd { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-mute); font-size: var(--fs-sm); }
+  .dc.bad .dd { color: var(--err); }
 </style>
