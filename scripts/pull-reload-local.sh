@@ -14,6 +14,7 @@ LABEL="${ATLAS_LAUNCHD_LABEL:-com.atlas.agent}"
 PORT="${ATLAS_PORT:-7777}"
 DEPLOY_KEY="${ATLAS_GIT_DEPLOY_KEY:-$HOME/.ssh/atlas_github_deploy}"
 UPSTREAM="${ATLAS_GIT_UPSTREAM:-origin}"
+GO_BIN="${ATLAS_GO_BIN:-}"
 
 if [[ ! -d "$SOURCE_DIR/.git" ]]; then
   print -u2 "Atlas source checkout not found: $SOURCE_DIR"
@@ -48,8 +49,21 @@ mkdir -p "$INSTALL_DIR/bin"
 INCOMING="$INSTALL_DIR/bin/atlas.incoming"
 TARGET="$INSTALL_DIR/bin/atlas"
 
+if [[ -z "$GO_BIN" ]]; then
+  for candidate in "$(command -v go 2>/dev/null || true)" /opt/homebrew/bin/go /usr/local/go/bin/go; do
+    if [[ -n "$candidate" && -x "$candidate" ]]; then
+      GO_BIN="$candidate"
+      break
+    fi
+  done
+fi
+if [[ -z "$GO_BIN" ]]; then
+  print -u2 "Go is not installed or not on PATH. Set ATLAS_GO_BIN to the Go executable."
+  exit 1
+fi
+
 print "==> building Atlas v$VERSION"
-GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -ldflags "-X atlas/internal/app.Version=$VERSION" -o "$INCOMING" ./cmd/atlas
+GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 "$GO_BIN" build -ldflags "-X atlas/internal/app.Version=$VERSION" -o "$INCOMING" ./cmd/atlas
 chmod +x "$INCOMING"
 codesign -f -s - "$INCOMING" >/dev/null
 codesign --verify "$INCOMING"
