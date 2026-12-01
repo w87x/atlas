@@ -17,7 +17,7 @@ func RegisterHubTools(reg *tools.Registry, s *Store, adapt func(context.Context,
 	reg.Register(
 		&tools.Tool{
 			Name: "skill_hub_search", Category: "skills", Risk: tools.RiskRead, Untrusted: true,
-			Description: "Search the skill hubs the user marked as trusted for a skill you could install (name + description only). Install with skill_hub_install.",
+			Description: "Search the trusted skill hubs and the built-in ClawHub catalog for a skill you could install (name + description only). Install with skill_hub_install.",
 			Params:      tools.Obj("query", tools.Str("query", "what capability you need"), tools.Int("limit", "max results (default 6)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				a, err := tools.Decode[struct {
