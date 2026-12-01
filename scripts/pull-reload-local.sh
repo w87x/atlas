@@ -12,6 +12,8 @@ SOURCE_DIR="${ATLAS_SOURCE_DIR:-$HOME/AI/atlas-source}"
 INSTALL_DIR="${ATLAS_INSTALL_DIR:-$HOME/AI/atlas}"
 LABEL="${ATLAS_LAUNCHD_LABEL:-com.atlas.agent}"
 PORT="${ATLAS_PORT:-7777}"
+DEPLOY_KEY="${ATLAS_GIT_DEPLOY_KEY:-$HOME/.ssh/atlas_github_deploy}"
+UPSTREAM="${ATLAS_GIT_UPSTREAM:-origin}"
 
 if [[ ! -d "$SOURCE_DIR/.git" ]]; then
   print -u2 "Atlas source checkout not found: $SOURCE_DIR"
@@ -25,9 +27,13 @@ if [[ -n "$(git status --porcelain)" ]]; then
 fi
 
 print "==> updating Atlas source"
-if ! git fetch origin main; then
+if [[ -f "$DEPLOY_KEY" ]]; then
+  UPSTREAM="${ATLAS_GIT_SSH_UPSTREAM:-git@github.com:w87x/atlas.git}"
+  export GIT_SSH_COMMAND="ssh -i $DEPLOY_KEY -o IdentitiesOnly=yes -o BatchMode=yes"
+fi
+if ! git fetch "$UPSTREAM" main; then
   print -u2 "Could not fetch origin. This Mac needs GitHub read access for w87x/atlas."
-  print -u2 "Add $(cat "$HOME/.ssh/id_ed25519.pub" 2>/dev/null || print '<a deploy key>') as a read-only deploy key, then set origin to git@github.com:w87x/atlas.git."
+  print -u2 "Add a read-only deploy key or set ATLAS_GIT_UPSTREAM to an authenticated Git remote."
   exit 1
 fi
 git merge --ff-only origin/main
