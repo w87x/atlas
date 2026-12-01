@@ -14,7 +14,7 @@ func TestCloudPromptsCarryNoCredentials(t *testing.T) {
 	if !strings.Contains(ms[1].Content, "sk-proj") {
 		t.Fatal("the original messages must be left alone")
 	}
-	for kind, cloud := range map[string]bool{"openai": true, "codex": true, "openrouter": true, "lmstudio": false, "custom": false} {
+	for kind, cloud := range map[string]bool{"openai": true, "openrouter": true, "lmstudio": false, "custom": false} {
 		if cloudKind(kind) != cloud {
 			t.Errorf("%s: cloud=%v", kind, cloudKind(kind))
 		}

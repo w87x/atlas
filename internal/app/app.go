@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"atlas/internal/agent"
-	"atlas/internal/codexapp"
 	"atlas/internal/config"
 	"atlas/internal/db"
 	"atlas/internal/harvest"
@@ -795,7 +794,6 @@ func (a *App) Close() {
 	}
 	a.startupStage("Stopping extensions", "browser, MCP servers")
 	a.stopExtensions()
-	codexapp.Default.Close() // the Codex app-server, if models ran through it
 	if a.DB != nil {
 		// the asks still pending die with the process unless they are parked first: every one
 		// becomes durable here, BEFORE the database they must be written to closes — a restart

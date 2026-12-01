@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"atlas/internal/browser"
-	"atlas/internal/consult"
 	"atlas/internal/ingest"
 	"atlas/internal/integrations/elevenlabs"
 	"atlas/internal/integrations/jackett"
@@ -39,7 +38,6 @@ type Extensions struct {
 	Skills   *skills.Store
 	Web      *web.Service
 	Browser  *browser.Manager
-	Consult  *consult.Service
 	MCP      *mcp.Manager
 	Vault    *obsidian.Vault
 	Ingest   *ingest.Service
@@ -129,8 +127,6 @@ func (a *App) buildExtensions(ctx context.Context) error {
 			return out
 		}}
 	x.Web.RegisterTools(a.Tools)
-	x.Consult = &consult.Service{Settings: a.Settings, Browser: x.Browser, LLM: a.LLM, DataDir: a.Cfg.DataDir, Emit: a.Emit}
-	consult.RegisterTools(a.Tools, x.Consult)
 
 	// MCP
 	x.MCP = mcp.NewManager(a.DB.Pool, a.Tools)

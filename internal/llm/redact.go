@@ -6,7 +6,7 @@ import "atlas/internal/redact"
 // a key, token or password that happens to be in it must not travel to a third party (nor be stored in its logs).
 func cloudKind(kind string) bool {
 	switch kind {
-	case "openai", "gemini", "grok", "openrouter", KindCodex:
+	case "openai", "gemini", "grok", "openrouter":
 		return true
 	}
 	return false

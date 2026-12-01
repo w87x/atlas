@@ -74,7 +74,7 @@ const READ_ONLY_OK = new Set(`app.state artifacts.list bookmarks.list briefings.
   memory.stats models.list notifications.list obsidian.status ops.dashboard plugins.get
   plugins.info plugins.list plugins.status processes.list processes.log projects.list providers.list roles.get runs.snapshot search.all settings.get
   setup.info shortcuts.list skills.get skills.hubs skills.list skills.usage tasks.get tasks.list
-  telegram.status today.get tools.list tools.arm_suggestions trackers.list trackers.get todos.list llm.health codex.status breaker.list core.list`.split(/\s+/));
+  telegram.status today.get tools.list tools.arm_suggestions trackers.list trackers.get todos.list llm.health breaker.list core.list`.split(/\s+/));
 setRpcGuard((method) => (S.editor.editor || READ_ONLY_OK.has(method) ? '' : 'This tab is view-only — another window is the master. Use the badge in the corner to make this one the master.'));
 export function takeOver() { return rpc('editor.claim'); }
 // A keyboard shortcut that writes (e.g. quick chat) is a deliberate "I want to act from here" — same

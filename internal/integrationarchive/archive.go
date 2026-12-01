@@ -24,7 +24,7 @@ const iterations = 600000
 const maxSize = 32 << 20
 
 var tables = []string{"providers", "provider_keys", "models", "model_lists", "mcp_servers", "tool_settings"}
-var settingKeys = []string{"models.roles", "model_actions", "model_checks", "context", "browser", "web", "telegram", "obsidian", "elevenlabs", "consult", "guardrails", "tool_selector", "skills", "macos"}
+var settingKeys = []string{"models.roles", "model_actions", "model_checks", "context", "browser", "web", "telegram", "obsidian", "elevenlabs", "guardrails", "tool_selector", "skills", "macos"}
 
 type payload struct {
 	Version    int                        `json:"version"`
