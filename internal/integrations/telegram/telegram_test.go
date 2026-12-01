@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"atlas/internal/agent"
+	"atlas/internal/llm"
 	"atlas/internal/memory"
 	"atlas/internal/settings"
 	"atlas/internal/tasks"
@@ -362,6 +364,121 @@ func TestTelegramPhotoReachesAtlas(t *testing.T) {
 	nm["document"] = map[string]any{"file_id": "d", "file_name": "a.txt", "mime_type": "text/plain", "file_size": 3}
 	tg.push(nodir)
 	waitFor(t, "refusal", func() bool { return tg.sawSent("files are not enabled") })
+}
+
+// A voice note (.oga) is downloaded, transcribed by the "transcribe" action's provider, and enters the chat as
+// plain text — the same handling path as a typed message. A provider without the endpoint is explained to the
+// user as a reply, and a silent recording says so instead of vanishing.
+func TestTelegramVoiceNoteReachesAtlasAsText(t *testing.T) {
+	d := testutil.DB(t)
+	fakeLLM := testutil.NewFakeLLM(t)
+	r, st := testutil.Setup(t, d, fakeLLM)
+	e := agent.NewEngine(agent.Deps{DB: d.Pool, LLM: r, Tools: tools.NewRegistry(d.Pool), Sessions: agent.NewSessionStore(d.Pool),
+		Tasks: tasks.NewStore(d.Pool), Memory: memory.New(d.Pool, r, st), Settings: st})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// a speech-to-text provider: /audio/transcriptions answering with a transcript
+	ogg := []byte("OggS-fake-opus-bytes")
+	var mu sync.Mutex
+	var gotModel, gotFile, gotMime string
+	var gotBytes []byte
+	empty := false
+	stt := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if !strings.HasSuffix(req.URL.Path, "/v1/audio/transcriptions") {
+			http.NotFound(w, req)
+			return
+		}
+		_ = req.ParseMultipartForm(4 << 20)
+		fh := req.MultipartForm.File["file"][0]
+		f, _ := fh.Open()
+		b, _ := io.ReadAll(f)
+		_ = f.Close()
+		mu.Lock()
+		gotModel, gotFile, gotMime, gotBytes = req.FormValue("model"), fh.Filename, fh.Header.Get("Content-Type"), b
+		emptyReply := empty
+		mu.Unlock()
+		if emptyReply {
+			_ = json.NewEncoder(w).Encode(map[string]any{"text": "   "})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"text": "  remind me to water the plants  "})
+	}))
+	defer stt.Close()
+	pid, err := r.Store().SaveProvider(ctx, llm.Provider{Name: "stt", Kind: "custom", BaseURL: stt.URL + "/v1", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Store().SaveModel(ctx, llm.Model{Name: "whisper", ProviderID: pid, ModelID: "whisper-large-v3", Kind: "chat", ContextWindow: 8000}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Set(ctx, settings.KeyModelActions, settings.ModelActions{Choice: map[string]string{"transcribe": "whisper"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	fakeLLM.Handler = func(req map[string]any, call int) testutil.Reply {
+		for _, m := range req["messages"].([]any) {
+			if mm := m.(map[string]any); mm["role"] == "user" {
+				if c, _ := mm["content"].(string); strings.Contains(c, "remind me to water the plants") {
+					return testutil.Reply{Content: "On it — watering reminder set."}
+				}
+			}
+		}
+		return testutil.Reply{Content: "I never heard anything."}
+	}
+
+	tg := &fakeTG{file: ogg}
+	srv := httptest.NewServer(tg.handler())
+	defer srv.Close()
+	_ = st.Set(ctx, settings.KeyTelegram, settings.Telegram{Enabled: true, Token: "TOKEN", OwnerID: 5})
+	bot := &Bot{Settings: st, Engine: e, DB: d.Pool, APIBase: srv.URL}
+	go bot.Run(ctx)
+	waitFor(t, "connection", func() bool { s, _ := bot.State(); return s == "ok" })
+
+	voice := msg(1, 5, "private", 0, 5, "")
+	vm := voice["message"].(map[string]any)
+	delete(vm, "text")
+	vm["voice"] = map[string]any{"file_id": "v", "duration": 3, "mime_type": "audio/ogg", "file_size": len(ogg)}
+	tg.push(voice)
+	waitFor(t, "reply to the voice note", func() bool { return tg.sawSent("watering reminder set") })
+
+	mu.Lock()
+	model, name, mime, sent := gotModel, gotFile, gotMime, append([]byte(nil), gotBytes...)
+	mu.Unlock()
+	if model != "whisper-large-v3" || name != "voice.oga" || mime != "audio/ogg" || string(sent) != string(ogg) {
+		t.Fatalf("the STT request: model=%q filename=%q mime=%q bytes=%q", model, name, mime, sent)
+	}
+	hist, _ := e.ChatHistory(ctx, "telegram", "", 10)
+	if len(hist) == 0 || hist[0].Text != "remind me to water the plants" {
+		t.Fatalf("the transcript must be the user's message, chat log: %+v", hist)
+	}
+
+	// a recording with no words in it says so, instead of being dropped silently
+	mu.Lock()
+	empty = true
+	mu.Unlock()
+	silent := msg(2, 5, "private", 0, 5, "")
+	sm := silent["message"].(map[string]any)
+	delete(sm, "text")
+	sm["voice"] = map[string]any{"file_id": "v", "duration": 1, "mime_type": "audio/ogg", "file_size": 50}
+	tg.push(silent)
+	waitFor(t, "the empty transcript is reported", func() bool { return tg.sawSent("came back empty") })
+
+	// a provider without /audio/transcriptions: the failure reaches the user as a reply that names the fix
+	if err := st.Set(ctx, settings.KeyModelActions, settings.ModelActions{Choice: map[string]string{"transcribe": "chat"}}); err != nil {
+		t.Fatal(err)
+	}
+	broken := msg(3, 5, "private", 0, 5, "")
+	bm := broken["message"].(map[string]any)
+	delete(bm, "text")
+	bm["voice"] = map[string]any{"file_id": "v", "duration": 2, "mime_type": "audio/ogg", "file_size": 50}
+	tg.push(broken)
+	waitFor(t, "the transcription failure is explained", func() bool {
+		return tg.sawSent("could not transcribe that voice note") && tg.sawSent("whisper-1")
+	})
+	if tg.sawSent("I never heard anything") {
+		t.Fatal("a voice note that cannot be transcribed must not reach the chat")
+	}
 }
 
 // Generated audio/pictures (markers like [audio:12]) are sent as real attachments after the words.

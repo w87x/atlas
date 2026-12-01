@@ -23,6 +23,7 @@ var Actions = []Action{
 	{"chat_naming", "Name chats, suggest projects, summarise merged chats", "Chat", "aux"},
 	{"background_summary", "Summarise finished background work", "Chat", "aux"},
 	{"compaction", "Compact a long conversation", "Chat", "aux"},
+	{"transcribe", "Transcribe voice notes (STT)", "Chat", "aux"},
 	{"icons", "Choose agents' icons", "Agents", "aux"},
 	{"routine", "Routine jobs (cron, standing intents)", "Autonomy", "aux"},
 	{"escalate", "Answer an escalation from a routine job", "Autonomy", "main"},
@@ -55,14 +56,19 @@ var Actions = []Action{
 }
 
 // ActionRef is the model reference an action runs on: the user's choice for it (settings.ModelActions) or def ("chat" for the main
-// model, "fast" for the auxiliary one) when they made none.
+// model, "fast" for the auxiliary one). A choice that is neither "main" nor "aux" is taken literally — a model or
+// list name — so one action can run on a model the roles never use: "transcribe" wants a speech-to-text model
+// (whisper-1 on OpenAI, whisper-large-v3 on Groq), not the chat model the fast role points at.
 func (r *Router) ActionRef(ctx context.Context, id, def string) string {
 	choice := settings.Load(ctx, r.settings, settings.KeyModelActions, settings.ModelActions{}).Choice[id]
 	switch choice {
+	case "":
 	case "main":
 		def = "chat"
 	case "aux":
 		def = "fast"
+	default: // a model or list name chosen for this action alone
+		return "action:" + id + ":" + choice
 	}
 	return "action:" + id + ":role:" + def
 }

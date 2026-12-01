@@ -222,6 +222,27 @@ func (b *Bot) attachments(ctx context.Context, token string, m *message) (note s
 	return agent.AttachNote(notes), true, nil
 }
 
+// transcribeVoice downloads a Telegram voice note (.oga, opus) and returns its transcript, so a spoken message
+// enters the chat as the words it contains. The model is the "transcribe" action (Settings → Models), which the
+// user can point at any provider with an /audio/transcriptions endpoint; a provider without one explains itself.
+func (b *Bot) transcribeVoice(ctx context.Context, token string, m *message) (string, error) {
+	if b.Engine == nil || b.Engine.LLM == nil {
+		return "", errors.New("no model is configured to transcribe voice notes")
+	}
+	if m.Voice.FileSize > maxTelegramFile {
+		return "", fmt.Errorf("that voice note is larger than %d MB, which is all Telegram lets a bot download", maxTelegramFile>>20)
+	}
+	data, err := b.download(ctx, token, m.Voice.FileID, maxTelegramFile)
+	if err != nil {
+		return "", err
+	}
+	mime := m.Voice.MimeType // Telegram voice notes are audio/ogg (opus)
+	if mime == "" {
+		mime = "audio/ogg"
+	}
+	return b.Engine.LLM.Transcribe(ctx, b.Engine.LLM.ActionRef(ctx, "transcribe", "fast"), data, "voice.oga", mime)
+}
+
 // Test validates a token and returns the bot username.
 func (b *Bot) Test(ctx context.Context, token string) (string, error) {
 	var me struct {
@@ -313,6 +334,12 @@ type message struct {
 		MimeType string `json:"mime_type"`
 		FileSize int64  `json:"file_size"`
 	} `json:"document"`
+	Voice *struct { // a recorded voice note: .oga (opus)
+		FileID   string `json:"file_id"`
+		Duration int    `json:"duration"`
+		MimeType string `json:"mime_type"`
+		FileSize int64  `json:"file_size"`
+	} `json:"voice"`
 	ReplyTo *struct {
 		MessageID int64 `json:"message_id"`
 	} `json:"reply_to_message"`
@@ -604,6 +631,20 @@ func (b *Bot) handle(ctx context.Context, token string, u update) {
 	}
 	key := agent.ChatKey("telegram", channelTopic)
 
+	// a voice note becomes its words: transcribed once, then handled exactly like a typed message
+	if m.Voice != nil {
+		transcript, verr := b.transcribeVoice(ctx, token, m)
+		if verr != nil {
+			reply("⚠ I could not transcribe that voice note: " + verr.Error())
+			return
+		}
+		if transcript == "" {
+			reply("That voice note came back empty — I heard nothing in it.")
+			return
+		}
+		text = transcript
+	}
+
 	if out, ok := b.Engine.RunCommand(ctx, "telegram", channelTopic, text); ok {
 		reply(out)
 		return
@@ -625,7 +666,7 @@ func (b *Bot) handle(ctx context.Context, token string, u update) {
 		text += "\n\n" + note
 	}
 	if text == "" && len(ups) == 0 {
-		reply("I can read text messages, pictures and files.")
+		reply("I can read text messages, pictures, files and voice notes.")
 		return
 	}
 

@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"strconv"
 	"strings"
 	"time"
@@ -421,6 +423,81 @@ func (c *Client) Chat(ctx context.Context, ep Endpoint, r Request, onDelta func(
 		out.Usage.Completion = EstimateTokens(out.Content + out.Reasoning)
 	}
 	return out, nil
+}
+
+// DefaultTranscribeModel is the STT model sent when the endpoint carries no model of its own: "whisper-1" is
+// the classic Whisper name every OpenAI-compatible /audio/transcriptions endpoint understands.
+const DefaultTranscribeModel = "whisper-1"
+
+// Transcribe turns audio bytes into text by posting them to an OpenAI-compatible /audio/transcriptions
+// endpoint (Whisper and its siblings: OpenAI, Groq). A provider without the endpoint answers 404/405, which
+// becomes an error that names the fix instead of a bare status line.
+func (c *Client) Transcribe(ctx context.Context, ep Endpoint, audio []byte, filename, mime string) (string, error) {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	model := ep.Model
+	if model == "" {
+		model = DefaultTranscribeModel
+	}
+	_ = mw.WriteField("model", model)
+	if mime == "" {
+		mime = "application/octet-stream"
+	}
+	h := textproto.MIMEHeader{}
+	h.Set("Content-Disposition", fmt.Sprintf("form-data; name=\"file\"; filename=\"%s\"", strings.NewReplacer("\"", "", "\\", "", "\r", " ", "\n", " ").Replace(filename)))
+	h.Set("Content-Type", mime)
+	fw, err := mw.CreatePart(h)
+	if err != nil {
+		return "", err
+	}
+	if _, err := fw.Write(audio); err != nil {
+		return "", err
+	}
+	_ = mw.Close()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(ep.BaseURL, "/")+"/audio/transcriptions", &buf)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	if ep.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+ep.APIKey)
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		ae := apiError(resp).(*APIError)
+		if ae.Status == 404 || ae.Status == 405 { // the provider simply has no such endpoint
+			return "", &APIError{Status: ae.Status, Body: "no /audio/transcriptions endpoint here, so this provider cannot turn audio into text — point the “Transcribe voice notes (STT)” action at one that can (OpenAI “whisper-1”, Groq “whisper-large-v3”)"}
+		}
+		return "", ae
+	}
+	var r struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(r.Text), nil
+}
+
+// Transcribe runs speech-to-text for ref with the same key rotation and model fallback as Chat. Call sites
+// resolve the "transcribe" action with ActionRef, so the user can point it at any provider that offers
+// /audio/transcriptions. A provider that lacks the endpoint fails with the clear error from Client.Transcribe
+// (which the Telegram bot relays to the user as a reply).
+func (r *Router) Transcribe(ctx context.Context, ref string, audio []byte, filename, mime string) (string, error) {
+	var out string
+	err := r.each(ctx, ref, "chat", func(ep Endpoint, t target) error {
+		text, err := r.client.Transcribe(ctx, ep, audio, filename, mime)
+		if err != nil {
+			return err
+		}
+		out = text
+		return nil
+	})
+	return out, err
 }
 
 // Embed returns one vector per input.
