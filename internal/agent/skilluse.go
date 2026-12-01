@@ -13,8 +13,10 @@ import (
 )
 
 // Saved skills are only worth anything if they get used, and a busy model seldom goes looking: the skill that
-// fits a task is put in front of the agent with the task (the best one with its procedure), and a long
-// successful task that no skill covered is distilled into one.
+// fits a task is put in front of the agent with the task (the best one with its procedure), a long
+// successful task that no skill covered is distilled into one (maybeLearnSkill below, learnRecurringSkills
+// further down), and a task that had a skill and still went badly gets that skill revised in place
+// (skillrevise.go) instead of the library only ever growing new ones.
 const (
 	skillBodyMax     = 2200
 	skillAfterSteps  = 6 // a task needing this many model turns was worth writing down

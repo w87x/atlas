@@ -282,12 +282,14 @@ func (e *Engine) RunTask(ctx context.Context, t tasks.Task, o TaskOpts) tasks.Ta
 		_ = e.Tasks.Finish(ctx, t.ID, tasks.WaitingInput, res.Text, "", res.NeedsInput)
 	case res.Aborted != "": // budget exhausted or stopped by the loop guard: a partial result, not a real answer
 		_ = e.Tasks.Finish(ctx, t.ID, tasks.Partial, res.Text, res.Aborted, "")
+		e.maybeReviseSkill(ctx, t, res, skillCovered) // a skill this run was given gets a chance to learn from it
 		if t.Depth == 0 && (t.FromKind == "user" || t.FromKind == "telegram") {
 			e.NotifyHousekeeping(ctx, "error", p.Name+": stopped before finishing", Notice{Agent: p.Name, Level: "attention", Text: fmt.Sprintf("“%s” stopped before finishing (%s). Open Today → Needs your attention to review what happened and choose how to proceed.", textutil.Brief(t.Title, 60), res.Aborted)}, false)
 		}
 	default:
 		_ = e.Tasks.Finish(ctx, t.ID, tasks.Done, res.Text, "", "")
 		e.maybeLearnSkill(ctx, t, res, skillCovered)
+		e.maybeReviseSkill(ctx, t, res, skillCovered) // only when the answer itself says the skill did not work (skillrevise.go)
 	}
 	out, _ := e.Tasks.Get(ctx, t.ID)
 	if e.OnTaskDone != nil && out.Status == tasks.Done {
