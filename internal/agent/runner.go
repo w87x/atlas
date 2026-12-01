@@ -83,6 +83,9 @@ type Engine struct {
 	chatRun map[string]*activeRun // chat session key → active Atlas run (for steering)
 	asks    map[int64]*pendingAsk
 	cancels map[int64]context.CancelFunc // task id → cancel
+	// planSettled remembers tasks whose plan the user settled at the plan gate ("run without
+	// asking again"); a recovery rerun of the same task must not re-ask (see plangate.go).
+	planSettled map[int64]bool
 	// dispRuns is how many tasks the dispatcher runs at once (set by StartDispatcher; 0 → its default) —
 	// the subtask tool reads it to tell a saturated queue from one with room (see subtask.go)
 	dispRuns atomic.Int64
@@ -101,6 +104,7 @@ func NewEngine(d Deps) *Engine {
 	en.chatRun = map[string]*activeRun{}
 	en.asks = map[int64]*pendingAsk{}
 	en.cancels = map[int64]context.CancelFunc{}
+	en.planSettled = map[int64]bool{}
 	if en.Emit == nil {
 		en.Emit = func(string, any) {}
 	}
@@ -404,6 +408,18 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 			status, errMsg = "failed", err.Error()
 			return res, err
 		}
+	}
+
+	// ── the plan gate (see plangate.go): an unattended root run shows its plan to the user and
+	// waits — approved (possibly revised), declined, or parked as a waiting_input question ──
+	if needs, gerr := e.gatePlan(ctx, spec, ar, add); gerr != nil || needs != nil {
+		if gerr != nil {
+			status, errMsg = "cancelled", gerr.Error()
+			res.Aborted = gerr.Error()
+			return res, gerr
+		}
+		res.NeedsInput = needs.Question
+		return res, nil
 	}
 
 	// Interactive chats begin with their base tools only. Other enabled tools are
