@@ -123,7 +123,7 @@ func (a *App) GetToday(ctx context.Context) Today {
 			// unread ones, and ones that really ask (a question briefing or a form of questions) nobody answered yet; reading (or
 			// answering) clears the rest. A stray "?" in an ordinary briefing's text no longer keeps it here for ever.
 			asks := b.Kind == "question" || len(b.Questions) > 0
-			if b.Status == "dismissed" || (b.Status != "new" && !(b.Reply == "" && asks)) {
+			if b.Status == "dismissed" || b.Status == "superseded" || (b.Status != "new" && !(b.Reply == "" && asks)) {
 				continue
 			}
 			t.NeedsAttention = append(t.NeedsAttention, TodayItem{Kind: "briefing", Title: b.Title, Sub: textutil.Cut(b.Body, 140), Ref: fmt.Sprintf("briefing:%d", b.ID), At: b.CreatedAt})

@@ -21,23 +21,30 @@ type Briefing struct {
 	Title      string        `json:"title"`
 	Body       string        `json:"body"`
 	Importance int           `json:"importance"`
-	Status     string        `json:"status"` // new | delivered | dismissed
+	Status     string        `json:"status"` // new | delivered | dismissed | superseded
 	Kind       string        `json:"kind"`
 	Reply      string        `json:"reply"`
 	RepliedAt  *time.Time    `json:"replied_at,omitempty"`
 	CreatedAt  time.Time     `json:"created_at"`
 	Questions  []tools.QItem `json:"questions"`
+	// Subject is what this briefing reports on (a watch, a tracker alert) as a stable key: filing a
+	// new briefing with the same subject supersedes the still-unread older ones, so a change reported
+	// again never nags twice. Empty means it never takes part in supersession.
+	Subject string `json:"subject"`
+	// SupersededBy names the newer briefing that replaced this one, when Status is 'superseded'.
+	SupersededBy int64 `json:"superseded_by,omitempty"`
 	// ParentCronID links a briefing to the schedule whose run produced it (the scheduler's sweep,
 	// internal/scheduler/jobs.go): its reply is an instruction to act, so the UI offers a "go".
 	ParentCronID int64 `json:"parent_cron_id"`
-	Runnable     bool  `json:"runnable"`
+	Runnable      bool  `json:"runnable"`
 }
+
+const briefingsCols = `id, agent, title, body, importance, status, kind, reply, replied_at, created_at, questions, COALESCE(parent_cron_id,0), subject, COALESCE(superseded_by,0)`
 
 // ListBriefings returns briefings ordered oldest first, optionally filtered by status.
 func (a *App) ListBriefings(ctx context.Context, status string) ([]Briefing, error) {
 	a.closeSettledQuestions(ctx)
-	q := `SELECT id, agent, title, body, importance, status, kind, reply, replied_at, created_at, questions, COALESCE(parent_cron_id,0)
-		FROM briefings`
+	q := `SELECT ` + briefingsCols + ` FROM briefings`
 	args := []any{}
 	if status != "" {
 		q += ` WHERE status=$1`
@@ -62,8 +69,7 @@ func (a *App) ListBriefings(ctx context.Context, status string) ([]Briefing, err
 
 // GetBriefing returns one briefing.
 func (a *App) GetBriefing(ctx context.Context, id int64) (Briefing, error) {
-	rows, err := a.DB.Query(ctx, `SELECT id, agent, title, body, importance, status, kind, reply, replied_at, created_at, questions, COALESCE(parent_cron_id,0)
-		FROM briefings WHERE id=$1`, id)
+	rows, err := a.DB.Query(ctx, `SELECT `+briefingsCols+` FROM briefings WHERE id=$1`, id)
 	if err != nil {
 		return Briefing{}, err
 	}
@@ -80,7 +86,7 @@ func scanBriefing(row rowScanner) (Briefing, error) {
 	var b Briefing
 	var repliedAt *time.Time
 	var questions []byte
-	if err := row.Scan(&b.ID, &b.Agent, &b.Title, &b.Body, &b.Importance, &b.Status, &b.Kind, &b.Reply, &repliedAt, &b.CreatedAt, &questions, &b.ParentCronID); err != nil {
+	if err := row.Scan(&b.ID, &b.Agent, &b.Title, &b.Body, &b.Importance, &b.Status, &b.Kind, &b.Reply, &repliedAt, &b.CreatedAt, &questions, &b.ParentCronID, &b.Subject, &b.SupersededBy); err != nil {
 		return Briefing{}, err
 	}
 	b.RepliedAt = repliedAt
@@ -91,15 +97,30 @@ func scanBriefing(row rowScanner) (Briefing, error) {
 	return b, nil
 }
 
-// AddBriefing files a briefing for the user to read.
-func (a *App) AddBriefing(ctx context.Context, agent, title, body string, importance int) (Briefing, error) {
+// AddBriefing files a briefing for the user to read. A subject (optional, variadic so existing
+// callers read unchanged) is what the briefing reports on as a stable key — "watch:12",
+// "tracker:3:price-drop": filing it supersedes the still-UNREAD briefings of the same subject,
+// because the new report replaces what they had to say. Already-read ('delivered') and dismissed
+// ones keep their place in history: only what still nags is retired.
+func (a *App) AddBriefing(ctx context.Context, agent, title, body string, importance int, subject ...string) (Briefing, error) {
+	subj := ""
+	if len(subject) > 0 {
+		subj = subject[0]
+	}
 	qs, _ := json.Marshal([]tools.QItem{})
 	var id int64
 	err := a.DB.QueryRow(ctx,
-		`INSERT INTO briefings(agent, title, body, importance, questions) VALUES($1,$2,$3,$4,$5) RETURNING id`,
-		agent, title, body, importance, qs).Scan(&id)
+		`INSERT INTO briefings(agent, title, body, importance, subject, questions) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
+		agent, title, body, importance, subj, qs).Scan(&id)
 	if err != nil {
 		return Briefing{}, err
+	}
+	if subj != "" {
+		if tag, err := a.DB.Exec(ctx,
+			`UPDATE briefings SET status='superseded', superseded_by=$1 WHERE subject=$2 AND status='new' AND id<>$1`,
+			id, subj); err == nil && tag.RowsAffected() > 0 {
+			a.Emit("briefings.changed", nil) // something that was nagging no longer is
+		}
 	}
 	a.Emit("briefing.new", nil)
 	return a.GetBriefing(ctx, id)

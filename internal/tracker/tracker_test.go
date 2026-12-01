@@ -21,7 +21,7 @@ type fixture struct {
 	svc *Service
 
 	notify []string // "title | body" per Notify call
-	brief  []string // "title | body" per Brief call
+	brief  []string // "subject | title | body" per Brief call
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -29,7 +29,7 @@ func newFixture(t *testing.T) *fixture {
 	d := testutil.DB(t)
 	f := &fixture{t: t, d: d, svc: New(d.Pool)}
 	f.svc.Notify = func(title, body string) { f.notify = append(f.notify, title+" | "+body) }
-	f.svc.Brief = func(title, body string) { f.brief = append(f.brief, title+" | "+body) }
+	f.svc.Brief = func(subject, title, body string) { f.brief = append(f.brief, subject+" | "+title+" | "+body) }
 	return f
 }
 
@@ -538,8 +538,8 @@ func TestAlertUnknownToTrueFires(t *testing.T) {
 	if n := len(f.notify); n != 2 || f.notify[0] != `Tracker Notes: sale | cam: note contains "sale"` {
 		t.Fatalf("notify = %q, want two titled calls", f.notify)
 	}
-	if n := len(f.brief); n != 2 || f.brief[1] != `Tracker Notes: cam-sale | cam: note contains "sale"` {
-		t.Fatalf("brief = %q, want two titled calls", f.brief)
+	if n := len(f.brief); n != 2 || !strings.HasSuffix(f.brief[1], ` | Tracker Notes: cam-sale | cam: note contains "sale"`) {
+		t.Fatalf("brief = %q, want two titled calls with their alert subject", f.brief)
 	}
 	byID := f.alerts(tr)
 	if byID[0].Name != "sale" || byID[0].State != "true" || byID[1].State != "true" {

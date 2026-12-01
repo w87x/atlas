@@ -21,7 +21,9 @@
   let started = false;
 
   const cur = $derived(briefs[queue[pos]]);
-  const live = (b) => b.status !== 'dismissed';
+  // a superseded briefing was replaced by a newer report of the same thing (see briefing.subject):
+  // it is neither unread nor readable history — it had its say in the briefing that replaced it
+  const live = (b) => b.status !== 'dismissed' && b.status !== 'superseded';
 
   async function fetchAll() {
     const r = (await call('briefings.list', {}, { quiet: true })) || [];

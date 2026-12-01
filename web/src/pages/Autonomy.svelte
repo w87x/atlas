@@ -42,7 +42,7 @@
   arrive();
   $effect(() => { loadB(); return listen('briefing.new', loadB); });
   $effect(() => { S.briefRev; if (S.briefRev) loadB(); }); // the full-screen reader changed one
-  const shown = $derived(briefs.filter((b) => showDismissed || b.status !== 'dismissed'));
+  const shown = $derived(briefs.filter((b) => showDismissed || (b.status !== 'dismissed' && b.status !== 'superseded')));
   // cards (as before) or a compact grouped list — by day or by agent – remembered per browser
   const lsg = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
   let bView = $state(lsg('assistant.briefView', 'cards'));
@@ -149,7 +149,7 @@
 
   {#if tab === 'brief'}
     <div class="bar"><span class="sm mute">Briefings distilled from everything known about you land here; importance 4+ is pushed to you immediately. Genuine open questions from memory analysis (e.g. an unresolved preference between two named options) land here too, marked "question", in their own Telegram topic.</span><span class="grow"></span>
-      {#if briefs.some((b) => b.status === 'dismissed')}<Checkbox bind:checked={showDismissed} label="show dismissed ({briefs.filter((b) => b.status === 'dismissed').length})" />{/if}
+      {#if briefs.some((b) => b.status === 'dismissed' || b.status === 'superseded')}<Checkbox bind:checked={showDismissed} label="show dismissed &amp; superseded ({briefs.filter((b) => b.status === 'dismissed' || b.status === 'superseded').length})" />{/if}
       <Segmented size="sm" bind:value={bView} options={[{ value: 'cards', label: 'cards' }, { value: 'list', label: 'list' }]} />
       {#if bView === 'list'}<Segmented size="sm" bind:value={bGroup} options={[{ value: 'day', label: 'by day' }, { value: 'agent', label: 'by agent' }]} />{/if}
       <Button size="sm" onclick={() => { S.reader.id = null; S.reader.open = true; }} title="Read them one at a time, full screen"><Icon name="edit" size={11} /> Reader</Button>
@@ -160,8 +160,9 @@
           {#each bGroups as g (g.label)}
             <div class="bgh">{g.label} <span class="mute">{g.items.length}</span></div>
             {#each g.items as b (b.id)}
-              <button type="button" class="brow" class:unread={b.status === 'new'} class:gone={b.status === 'dismissed'} onclick={() => openRead(b)}>
+              <button type="button" class="brow" class:unread={b.status === 'new'} class:gone={b.status === 'dismissed' || b.status === 'superseded'} onclick={() => openRead(b)}>
                 <Badge tone={b.importance >= 4 ? 'attn' : 'mute'}>P{b.importance}</Badge>
+                {#if b.status === 'superseded'}<Badge tone="mute" title={`replaced by a newer report of the same ${b.subject?.startsWith('watch:') ? 'watch' : 'thing'}`}>superseded</Badge>{/if}
                 {#if asks(b)}<Badge tone="attn" title="this briefing asks you something">?</Badge>{/if}
                 {#if runnable(b)}<Badge tone="ok" title="this briefing came from a schedule — reply to make it run">run</Badge>{/if}
                 <span class="hi grow ellipsis">{b.title}</span>
@@ -175,10 +176,11 @@
     {:else}
     <div class="cards scroll">
       {#each shown as b (b.id)}
-        <div class="card" class:unread={b.status === 'new'} class:gone={b.status === 'dismissed'}>
+        <div class="card" class:unread={b.status === 'new'} class:gone={b.status === 'dismissed' || b.status === 'superseded'}>
           <Panel title={b.title} tone={b.importance >= 4 ? 'attn' : ''}>
             {#snippet right()}
               {#if asks(b)}<Badge tone="attn" title="this briefing asks you something">question</Badge>{:else if b.reply}<Badge tone="ok">answered</Badge>{/if}
+              {#if b.status === 'superseded'}<Badge tone="mute" title="replaced by a newer report of the same thing">superseded</Badge>{/if}
               {#if runnable(b)}<Badge tone="ok" title="this briefing came from a schedule — reply to make it run">run</Badge>{/if}
               {#if b.status === 'new'}<Badge tone="accent">unread</Badge>{/if}
               <span class="sm mute">{b.agent} · {ago(b.created_at)}</span><Badge tone={b.importance >= 4 ? 'attn' : 'mute'}>P{b.importance}</Badge>

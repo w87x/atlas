@@ -200,8 +200,8 @@ func (a *App) buildExtensions(ctx context.Context) error {
 	// page watches: poll watched URLs, alert on change
 	x.WatchPage = watchpage.New(a.DB.Pool)
 	x.WatchPage.Notify = func(title, body string) { a.Notify("watchpage", "info", title, body) }
-	x.WatchPage.Brief = func(title, body string) {
-		_, _ = a.AddBriefing(context.Background(), "Atlas", title, body, 2)
+	x.WatchPage.Brief = func(subject, title, body string) {
+		_, _ = a.AddBriefing(context.Background(), "Atlas", title, body, 2, subject)
 	}
 	watchpage.RegisterTools(a.Tools, x.WatchPage)
 
@@ -209,8 +209,8 @@ func (a *App) buildExtensions(ctx context.Context) error {
 	x.Tracker = tracker.New(a.DB.Pool)
 	x.Tracker.OnChange = func(id int64) { a.Emit("trackers.update", map[string]any{"id": id}) }
 	x.Tracker.Notify = func(title, body string) { a.Notify("tracker", "info", title, body) }
-	x.Tracker.Brief = func(title, body string) {
-		_, _ = a.AddBriefing(context.Background(), a.DisplayName(context.Background()), title, body, 2)
+	x.Tracker.Brief = func(subject, title, body string) {
+		_, _ = a.AddBriefing(context.Background(), a.DisplayName(context.Background()), title, body, 2, subject)
 	}
 	x.Tracker.OnEvents = func(t *tracker.Tracker, evs []tracker.Event) {
 		sched := x.Sched

@@ -149,3 +149,70 @@ func TestReplyToPlainBriefingStillGoesToTheAgent(t *testing.T) {
 		t.Fatalf("a plain briefing's reply is not dispatched as a schedule run: %+v", x)
 	}
 }
+
+// A briefing with a subject replaces what its still-unread predecessor on the same subject had to
+// say: a watch that alerts again, an alert that fires again — one nagging line, not a pile. An
+// already-read briefing keeps its place in history, and briefings without a subject (digests,
+// questions) never take part.
+func TestBriefingSupersession(t *testing.T) {
+	a := setupBriefings(t)
+	ctx := context.Background()
+
+	first, err := a.AddBriefing(ctx, "Atlas", "Page watch: price", "$649 → $589 (-$60)", 2, "watch:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, err := a.AddBriefing(ctx, "Atlas", "Tracker Price: drop", "price is now 589", 2, "tracker:2:drop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetBriefingStatus(ctx, read.ID, "delivered"); err != nil { // the user got to this one
+		t.Fatal(err)
+	}
+	other, err := a.AddBriefing(ctx, "Atlas", "Page watch: stock", "out → in stock", 2, "watch:7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := a.AddBriefing(ctx, "Memory", "Memory digest — 1 Jan", "You read two chapters.", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// the same watch reports again: its unread briefing is superseded, pointing at the replacement
+	again, err := a.AddBriefing(ctx, "Atlas", "Page watch: price", "$589 → $549 (-$40)", 2, "watch:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Status != "new" || again.SupersededBy != 0 {
+		t.Fatalf("the replacement is a fresh briefing: %+v", again)
+	}
+	got, err := a.GetBriefing(ctx, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "superseded" || got.SupersededBy != again.ID {
+		t.Fatalf("the unread predecessor must point at its replacement: %+v", got)
+	}
+
+	// a read briefing of a subject that fires again keeps its place…
+	if err := a.SetBriefingStatus(ctx, again.ID, "delivered"); err != nil {
+		t.Fatal(err)
+	}
+	third, err := a.AddBriefing(ctx, "Atlas", "Tracker Price: drop", "price is now 549", 2, "tracker:2:drop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := a.GetBriefing(ctx, read.ID); got.Status != "delivered" {
+		t.Fatalf("read briefings are never superseded: %+v", got)
+	}
+	if got, _ := a.GetBriefing(ctx, third.ID); got.Status != "new" {
+		t.Fatalf("the new firing is its own fresh briefing: %+v", got)
+	}
+
+	// …and subjects never bleed into each other, nor into subject-less briefings
+	for _, id := range []int64{other.ID, plain.ID} {
+		if got, _ := a.GetBriefing(ctx, id); got.Status != "new" {
+			t.Fatalf("an unrelated briefing must stay untouched: %+v", got)
+		}
+	}
+}

@@ -20,6 +20,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,10 +38,12 @@ const pollTick = 60 * time.Second
 type Service struct {
 	DB *pgxpool.Pool
 	// Notify and Brief each receive one call per detected change: title is
-	// "Page watch: <label or site>" and body the one-line change report.
+	// "Page watch: <label or site>" and body the one-line change report. Brief also
+	// receives the watch's stable subject key, so the app can supersede the still-unread
+	// briefing a previous change of the same watch filed.
 	// Either may be nil; detection and persistence run on regardless.
 	Notify func(title, body string)
-	Brief  func(title, body string)
+	Brief  func(subject, title, body string)
 
 	// client fetches pages; tests point it at private-address fixtures.
 	client *http.Client
@@ -102,7 +105,7 @@ func (s *Service) poll(ctx context.Context) error {
 				n(out.title, out.body)
 			}
 			if b := s.Brief; b != nil {
-				b(out.title, out.body)
+				b(watchSubject(w), out.title, out.body)
 			}
 		}
 	}
@@ -122,6 +125,12 @@ type outcome struct {
 
 // errPrefix marks an error state in a stored or fresh observation.
 const errPrefix = "error: "
+
+// watchSubject is the stable key a watch's briefings report on: one watch, one subject, so a
+// change reported again supersedes the still-unread briefing the previous change filed.
+func watchSubject(w watch) string {
+	return "watch:" + strconv.FormatInt(w.ID, 10)
+}
 
 // checkWatch fetches one watch's page, extracts its current value, compares
 // it with the stored snapshot, persists the new one, and classifies the

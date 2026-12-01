@@ -34,7 +34,7 @@ type fixture struct {
 	at      time.Time
 	hits    map[string]int // request count by path
 	notify  []string       // "title | body" per Notify call
-	briefed []string       // "title | body" per Brief call
+	briefed []string       // "subject | title | body" per Brief call
 }
 
 func (f *fixture) url(path string) string { return f.srv.URL + path }
@@ -95,10 +95,10 @@ func newFixture(t *testing.T) *fixture {
 		defer f.mu.Unlock()
 		f.notify = append(f.notify, title+" | "+body)
 	}
-	svc.Brief = func(title, body string) {
+	svc.Brief = func(subject, title, body string) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		f.briefed = append(f.briefed, title+" | "+body)
+		f.briefed = append(f.briefed, subject+" | "+title+" | "+body)
 	}
 	f.d = d
 	f.svc = svc
@@ -218,8 +218,8 @@ func TestBaselineThenChangeAlertsExactlyOnce(t *testing.T) {
 	if notes[0] != want {
 		t.Errorf("notification = %q, want %q", notes[0], want)
 	}
-	if briefed := f.receiver("brief"); len(briefed) != 1 || briefed[0] != want {
-		t.Errorf("brief = %v, want the same one line", briefed)
+	if briefed := f.receiver("brief"); len(briefed) != 1 || !strings.HasPrefix(briefed[0], "watch:") || !strings.HasSuffix(briefed[0], " | "+want) {
+		t.Errorf("brief = %v, want the same one line with its watch subject", briefed)
 	}
 
 	// A later sweep of the same value never re-announces.

@@ -128,9 +128,11 @@ type Service struct {
 	// OnChange tells clients to reload committed tracker state, even when a snapshot has no differences.
 	OnChange func(id int64)
 	// Notify and Brief receive one call per fired alert; title "Tracker <name>: <alert name>",
-	// body the one-line detail. Either may be nil: firing works regardless.
+	// body the one-line detail. Brief also receives the alert's stable subject key, so the app
+	// can supersede the still-unread briefing an earlier firing of the same alert filed.
+	// Either may be nil: firing works regardless.
 	Notify func(title, body string)
-	Brief  func(title, body string)
+	Brief  func(subject, title, body string)
 	// OnEvents is the app's event dispatch — event-triggered intents hang
 	// off it. One synchronous call per committed run, after its transaction
 	// commits (never inside it: a dispatched intent must act on a durably
@@ -807,7 +809,7 @@ func (s *Service) Snapshot(ctx context.Context, t *Tracker, rows []RowInput, com
 			s.Notify(title, f.Detail)
 		}
 		if s.Brief != nil {
-			s.Brief(title, f.Detail)
+			s.Brief(alertSubject(t, f.Alert.Name), title, f.Detail)
 		}
 	}
 	// and after it too, once, the whole batch — rows and alerts — for the
@@ -815,6 +817,12 @@ func (s *Service) Snapshot(ctx context.Context, t *Tracker, rows []RowInput, com
 	s.dispatchEvents(t, batch)
 	s.changed(t.ID)
 	return res, nil
+}
+
+// alertSubject is the stable key one tracker alert's briefings report on: one alert, one subject,
+// so an alert that fires again supersedes the still-unread briefing the earlier firing filed.
+func alertSubject(t *Tracker, alert string) string {
+	return "tracker:" + strconv.FormatInt(t.ID, 10) + ":" + alert
 }
 
 // dispatchEvents is the guarded OnEvents call, the way Notify and Brief are
