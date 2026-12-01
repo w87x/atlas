@@ -33,11 +33,18 @@ func toolFixture(t *testing.T) (*Service, *tools.Registry) {
 // runTool invokes a registered tool with raw JSON arguments, as the runner does.
 func runTool(t *testing.T, reg *tools.Registry, name, args string) (string, error) {
 	t.Helper()
+	return runToolEnv(t, reg, &tools.Env{}, name, args)
+}
+
+// runToolEnv is runTool with the Env the runner would carry: a task run's Env
+// holds its TaskID, a chat turn's the zero.
+func runToolEnv(t *testing.T, reg *tools.Registry, env *tools.Env, name, args string) (string, error) {
+	t.Helper()
 	tl, ok := reg.Get(name)
 	if !ok {
 		t.Fatalf("tool %q not registered", name)
 	}
-	out, err := tl.Run(context.Background(), &tools.Env{}, json.RawMessage(args))
+	out, err := tl.Run(context.Background(), env, json.RawMessage(args))
 	if err != nil {
 		return out, err
 	}
@@ -50,6 +57,15 @@ func runTool(t *testing.T, reg *tools.Registry, name, args string) (string, erro
 func mustTool(t *testing.T, reg *tools.Registry, name, args string) string {
 	t.Helper()
 	out, err := runTool(t, reg, name, args)
+	if err != nil {
+		t.Fatalf("%s(%s): %v", name, args, err)
+	}
+	return out
+}
+
+func mustToolEnv(t *testing.T, reg *tools.Registry, env *tools.Env, name, args string) string {
+	t.Helper()
+	out, err := runToolEnv(t, reg, env, name, args)
 	if err != nil {
 		t.Fatalf("%s(%s): %v", name, args, err)
 	}
@@ -261,7 +277,7 @@ func TestToolEmptyList(t *testing.T) {
 	}
 
 	// one step, finished: open says clear, all says history
-	step, err := svc.Add(context.Background(), "think it through", "")
+	step, err := svc.Add(context.Background(), 0, "think it through", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,6 +289,51 @@ func TestToolEmptyList(t *testing.T) {
 	}
 	if out := mustTool(t, reg, "todo_list", `{"all":true}`); !strings.Contains(out, "think it through") || !strings.Contains(out, "[done]") || !strings.Contains(out, "0 open, 1 done.") {
 		t.Fatalf("all-finished all list = %q, want the finished history", out)
+	}
+}
+
+// ── task scoping ──────────────────────────────────────────────────────────────
+
+// TestToolTaskScope: inside a task run the tools read and write that task's
+// own steps — the add receipt counts the task's list, todo_list shows it —
+// while a chat-turn env (TaskID 0) keeps the global list. todo_done stays a
+// row-id operation: the task run finishes the chat's step without error.
+func TestToolTaskScope(t *testing.T) {
+	svc, reg := toolFixture(t)
+	ctx := context.Background()
+
+	var task int64
+	if err := svc.DB.QueryRow(ctx,
+		`INSERT INTO tasks (from_kind, to_agent, input) VALUES ('user', 'Atlas', 'test') RETURNING id`).Scan(&task); err != nil {
+		t.Fatal(err)
+	}
+	taskEnv := &tools.Env{TaskID: task}
+	chatEnv := &tools.Env{}
+
+	out := mustToolEnv(t, reg, taskEnv, "todo_add", `{"text":"ship the scoped fix","note":"on the release branch"}`)
+	if !strings.Contains(out, "todo #") || !strings.Contains(out, "1 open") {
+		t.Fatalf("task add = %q, want the receipt counting the task's own list", out)
+	}
+	mustToolEnv(t, reg, chatEnv, "todo_add", `{"text":"chat step"}`)
+
+	if out := mustToolEnv(t, reg, chatEnv, "todo_list", `{}`); strings.Contains(out, "ship the scoped fix") || !strings.Contains(out, "chat step") {
+		t.Fatalf("chat list = %q\nwant the global list, task steps absent", out)
+	}
+	out = mustToolEnv(t, reg, taskEnv, "todo_list", `{"all":true}`)
+	if !strings.Contains(out, "ship the scoped fix") || strings.Contains(out, "chat step") {
+		t.Fatalf("task list = %q\nwant the task's own steps only", out)
+	}
+	if !strings.Contains(out, "1 open, 0 done.") {
+		t.Errorf("task list = %q\nwant the count of the task's own steps", out)
+	}
+
+	// done crosses scopes by row id: the task run finishes the chat's step
+	global, err := svc.ListTask(ctx, 0, false)
+	if err != nil || len(global) != 1 {
+		t.Fatalf("global list = %+v, %v; want the chat step open", global, err)
+	}
+	if out := mustToolEnv(t, reg, taskEnv, "todo_done", fmt.Sprintf(`{"id":%d}`, global[0].ID)); !strings.Contains(out, "done: chat step") {
+		t.Fatalf("cross-scope done = %q, want the step finished by row id", out)
 	}
 }
 

@@ -24,6 +24,19 @@
   let detailOpen = $state(false);
   let tick = $state(0);
 
+  // task steps (the agent's todo_* checkpoints) don't ride with tasks.list — the tree list stays
+  // light. They load with a task's detail (tasks.get carries its todos) and are cached here, so a
+  // branch shows its steps once they've been fetched; a task.update for one already cached refreshes
+  // it, which is how a running task's new steps appear without a dedicated push from the service.
+  let steps = $state({});
+  const openSteps = (t) => (steps[t.id] || []).filter((s) => !s.done);
+  async function refreshSteps(id) {
+    const r = await call('tasks.get', { id }, { quiet: true });
+    if (!r) return;
+    steps[id] = r.todos || [];
+    if (detailOpen && detail?.task?.id === id) detail = { ...detail, todos: r.todos || [] };
+  }
+
   let limit = $state(200);
   let exhausted = $state(false);
   async function load() {
@@ -38,6 +51,7 @@
     const i = tasks.findIndex((x) => x.id === t.id);
     if (i >= 0) tasks[i] = t; else tasks.unshift(t);
     if (detail?.task?.id === t.id) detail.task = t;
+    if (t.id in steps) refreshSteps(t.id); // the run's todo_* calls surface with its task updates
   }));
   $effect(() => { const i = setInterval(() => tick++, 5000); return () => clearInterval(i); });
 
@@ -70,6 +84,10 @@
   const live = (t) => t.status === 'running' || t.status === 'waiting_input' || kids(t).some(live);
   const isOpen = (t) => (t.id in collapsed ? !collapsed[t.id] : live(t));
   const toggle = (t, e) => { e?.stopPropagation(); collapsed[t.id] = !isOpen(t); };
+  // fold/expand the whole mobile tree at once: an explicit choice for every loaded task beats
+  // the per-branch live default, and tasks arriving later keep falling back to it
+  const anyOpen = $derived(tasks.some((t) => isOpen(t)));
+  const setAllOpen = (open) => { for (const t of tasks) collapsed[t.id] = !open; };
   // checkpoint progress on parents: children finished (done and cancelled both count) out of the total
   const doneKids = (t) => kids(t).filter((c) => c.status === 'done' || c.status === 'cancelled').length;
 
@@ -92,7 +110,10 @@
   async function open(t) {
     askNote = false; downNote = '';
     detail = await call('tasks.get', { id: t.id });
-    if (detail) detailOpen = true;
+    if (detail) {
+      steps[t.id] = detail.todos || []; // the detail fetch is also the lazy step load for the tree
+      detailOpen = true;
+    }
   }
   // a Today-page link sets S.selectedTask before navigating here; open it directly rather than making the
   // person find it in the list. Left set afterwards — harmless, and means returning to Tasks later still
@@ -128,8 +149,9 @@
 {#snippet node(t)}
   {@const k = kids(t)}
   {@const dn = doneKids(t)}
+  {@const st = openSteps(t)}
   <div class="nd" class:sel={detail?.task?.id === t.id && detailOpen} class:userReq={t.from_kind === 'user'} role="button" tabindex="0" onclick={() => open(t)} onkeydown={(e) => e.key === 'Enter' && open(t)}>
-    {#if k.length}<button class="g1 car" title={isOpen(t) ? 'fold this branch' : 'unfold this branch'} onclick={(e) => toggle(t, e)}>{isOpen(t) ? '▾' : '▸'}</button>{:else}<span class="g1"></span>{/if}
+    {#if k.length || st.length}<button class="g1 car" title={isOpen(t) ? 'fold this branch' : 'unfold this branch'} onclick={(e) => toggle(t, e)}>{isOpen(t) ? '▾' : '▸'}</button>{:else}<span class="g1"></span>{/if}
     <span class="g2"><Led state={led(t.status)} pulse={t.status === 'running' || t.status === 'waiting_input'} size={8} /></span>
     <span class="g3 mute sm">#{t.id}</span>
     <span class="g4 ttw">
@@ -151,9 +173,10 @@
     {:else if t.status === 'partial'}<div class="sub attn sm ellipsis">⚠ {t.error}</div>
     {:else if t.status === 'failed'}<div class="sub err sm ellipsis">{t.error}</div>{/if}
   </div>
-  {#if k.length && isOpen(t)}
+  {#if (k.length || st.length) && isOpen(t)}
     <div class="kids">
       {#each k as c (c.id)}{@render node(c)}{/each}
+      {#each st as s (s.id)}<div class="leaf" title={s.note}><span class="ellipsis sm">○ {s.text}</span></div>{/each}
     </div>
   {/if}
 {/snippet}
@@ -162,10 +185,12 @@
 {#snippet mnode(t, lvl)}
   {@const k = kids(t)}
   {@const dn = doneKids(t)}
+  {@const st = openSteps(t)}
   <div class="mcard" class:sub={lvl > 0} class:userReq={t.from_kind === 'user'} role="button" tabindex="0" onclick={() => open(t)} onkeydown={(e) => e.key === 'Enter' && open(t)}>
     <div class="mtop">
       <Led state={led(t.status)} pulse={t.status === 'running' || t.status === 'waiting_input'} size={9} />
-      {#if k.length}<button class="car" title={isOpen(t) ? 'fold this branch' : 'unfold this branch'} onclick={(e) => toggle(t, e)}>{isOpen(t) ? '▾' : '▸'}</button><span class="mute sm" title="{dn} of {k.length} steps finished">{dn}/{k.length}{#if dn === k.length} ✓{/if}</span>{/if}
+      {#if k.length || st.length}<button class="car" title={isOpen(t) ? 'fold this branch' : 'unfold this branch'} onclick={(e) => toggle(t, e)}>{isOpen(t) ? '▾' : '▸'}</button>{/if}
+      {#if k.length}<span class="mute sm" title="{dn} of {k.length} steps finished">{dn}/{k.length}{#if dn === k.length} ✓{/if}</span>{/if}
       <span class="grow"></span><span class="mute sm">#{t.id} · {ago(t.created_at)}</span>
     </div>
     <div class="mtitle">{t.title}</div>
@@ -181,8 +206,9 @@
       {:else if rerunnable(t)}<Button size="sm" variant="ghost" onclick={(e) => rerun(t, e)}>Rerun</Button>{/if}
     </div>
   </div>
-  {#if k.length && isOpen(t)}
+  {#if (k.length || st.length) && isOpen(t)}
     {#each k as c (c.id)}{@render mnode(c, lvl + 1)}{/each}
+    {#each st as s (s.id)}<div class="mleaf sm ellipsis" title={s.note}>○ {s.text}</div>{/each}
   {/if}
 {/snippet}
 
@@ -192,6 +218,7 @@
     {#each [['', 'All'], ['running', 'Running'], ['waiting_input', 'Waiting'], ['partial', 'Stopped'], ['done', 'Done'], ['failed', 'Failed']] as [v, l]}
       <button type="button" class="mchip" class:on={status === v} onclick={() => (status = v)}>{l}</button>
     {/each}
+    <button type="button" class="mchip" onclick={() => setAllOpen(!anyOpen)}>{anyOpen ? 'Fold all' : 'Expand all'}</button>
   </div>
   <div class="mlist scroll" use:nearEnd={loadMore}>
     {#each tree.roots as t (t.id)}
@@ -261,6 +288,17 @@
         </div>
       </Field>
     {/if}
+    {#if detail.todos?.length}
+      <Field label="Steps">
+        <div class="stps sm">
+          {#each detail.todos as s (s.id)}
+            <div class="stp" class:dn={s.done} title={s.note}>
+              <span class="gl">{s.done ? '✓' : '○'}</span><span class="ellipsis">{s.text}</span>
+            </div>
+          {/each}
+        </div>
+      </Field>
+    {/if}
     {#if detail.transcript?.length}
       <details class="fold"><summary>Transcript ({detail.transcript.length} messages)</summary>
         <Transcript messages={detail.transcript} />
@@ -280,6 +318,8 @@
      left border — file-tree guides and elbow dents, no boxes ── */
   .tree { flex: 1; padding-bottom: 8px; font-variant-numeric: tabular-nums; }
   .nd, .hd { display: grid; grid-template-columns: 14px 10px 44px minmax(0, 1fr) minmax(110px, 190px) 100px 44px max-content; column-gap: 7px; align-items: center; }
+  .leaf { display: grid; grid-template-columns: 14px 10px 44px minmax(0, 1fr); column-gap: 7px; align-items: center; padding: 1px 8px; color: var(--fg-dim); }
+  .leaf > span:last-child { grid-column: 4; }
   .g1 { grid-column: 1; } .g2 { grid-column: 2; display: flex; } .g3 { grid-column: 3; } .g4 { grid-column: 4; }
   .g5 { grid-column: 5; } .g6 { grid-column: 6; } .g7 { grid-column: 7; } .g8 { grid-column: 8; justify-self: end; }
   .hd { position: sticky; top: 0; z-index: 2; background: var(--bg-1); padding: 3px 8px; color: var(--fg-mute); text-transform: uppercase; letter-spacing: 0.06em; font-size: var(--fs-sm); white-space: nowrap; }
@@ -293,6 +333,9 @@
   .sub { grid-column: 4 / -1; padding-bottom: 2px; }
   .kids { margin-left: 18px; border-left: 1px solid var(--line-2); }
   .kids > .nd::before { content: ''; position: absolute; top: 50%; left: -18px; width: 12px; height: 1px; background: var(--line-2); }
+  .kids > .leaf::before { content: ''; position: absolute; top: 50%; left: -18px; width: 12px; height: 1px; background: var(--line-2); }
+  .leaf { position: relative; cursor: default; }
+  .leaf > span { color: var(--fg-dim); font-size: var(--fs-sm); }
   .mchips { display: flex; gap: 6px; overflow-x: auto; flex: none; scrollbar-width: none; }
   .mchips::-webkit-scrollbar { display: none; }
   .mchip { flex: none; min-height: 36px; padding: 0 14px; background: var(--bg-1); border: 1px solid var(--line-2); color: var(--fg-dim); font-size: var(--fs-sm); white-space: nowrap; }
@@ -303,6 +346,8 @@
   /* children on the card list: one indent level in, slimmer, quieter — same LED / carat / counter language */
   .mcard.sub { margin-left: 14px; padding: 7px 10px; }
   .mcard.sub:not(.userReq) .mtitle { color: var(--fg-dim); }
+  /* a step leaf on the card list: quieter than a sub-card, no box — just the dim line under its task */
+  .mleaf { margin-left: 14px; padding: 3px 10px; color: var(--fg-dim); overflow-wrap: anywhere; }
   .mtop, .mbot { display: flex; align-items: center; gap: 8px; }
   .mtitle { color: var(--fg-hi); line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .mline { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -312,6 +357,14 @@
   .car { background: none; border: 0; color: var(--fg-mute); padding: 0; width: 14px; line-height: 1; }
   .car:hover { color: var(--fg-hi); }
   .summary div + div { margin-top: 6px; }
+  /* the steps checklist in the detail: open rows plain, done rows dim and struck — the note rides
+      along as the row's tooltip */
+  .stps { display: flex; flex-direction: column; gap: 2px; }
+  .stp { display: flex; gap: 7px; align-items: baseline; min-width: 0; }
+  .stp .gl { flex: none; color: var(--fg-mute); }
+  .stp > span:last-child { flex: 1; min-width: 0; }
+  .stp.dn { color: var(--fg-dim); text-decoration: line-through; }
+  .stp.dn .gl { color: var(--fg-dim); }
   .fold { border: 1px solid var(--line-2); padding: 4px 8px; }
   .fold > summary { cursor: pointer; color: var(--fg-dim); font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: 0.08em; }
   .fold[open] > summary { margin-bottom: 6px; }

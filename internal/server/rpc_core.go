@@ -284,6 +284,13 @@ func (s *Server) registerCore() {
 		if sm, err := a.TaskSum.Get(ctx, r.ID); err == nil {
 			out["summary"] = sm
 		}
+		// the task's own steps, open first then done — the checkpoints the run
+		// wrote for itself, shown under the task it advances
+		if a.Ext.Todo != nil {
+			if ts, err := a.Ext.Todo.ListTask(ctx, r.ID, true); err == nil {
+				out["todos"] = ts
+			}
+		}
 		return out, nil
 	})
 	// partial/failed tasks: acknowledge (dismiss) or resolve with one

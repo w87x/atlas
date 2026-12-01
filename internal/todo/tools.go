@@ -15,6 +15,12 @@ import (
 // tools are its doctrine made operable — the descriptions teach when a step
 // belongs on the list at all, and the receipts stay dense enough that a
 // tool_scan of the transcript shows where the work stands.
+//
+// Scope rides in on the Env: a tool call made inside a task run reads and
+// writes that task's own steps, and the same call from a chat turn (no task)
+// reads and writes the global ones. Done and Remove stay id-scoped — the ids
+// a run holds are the ids it read or wrote itself, whichever list they came
+// from.
 
 // RegisterTools installs the todo_* tools. Without a database there is
 // nothing to serve, so like tracker's RegisterTools it registers nothing
@@ -85,6 +91,7 @@ func toolAdd(s *Service) *tools.Tool {
 		Description: "Add one step to the todo list: a piece of work that must survive THIS run. Multi-step work is written down as it goes " +
 			"— each step todo_add'ed the moment it becomes pending, not batched at the end — because the list is what an interrupted run's next " +
 			"incarnation reads (todo_list) to continue the work instead of re-planning it: an unwritten step is lost to the next run. " +
+			"Inside a task run the step lands on that task's list; with no task (chat), the global one. " +
 			"text is the step itself, short (kept within 512 bytes); note is what a stranger would need to continue it — paths, commands, " +
 			"URLs, where things stand (kept within 2048 bytes). Receipt: the new #id and how many items are open.",
 		Params: tools.Obj("text",
@@ -96,7 +103,7 @@ func toolAdd(s *Service) *tools.Tool {
 			if err != nil {
 				return "", err
 			}
-			t, err := s.Add(ctx, strings.TrimSpace(a.Text), strings.TrimSpace(a.Note))
+			t, err := s.Add(ctx, env.TaskID, strings.TrimSpace(a.Text), strings.TrimSpace(a.Note))
 			if err != nil {
 				return "", err
 			}
@@ -104,7 +111,8 @@ func toolAdd(s *Service) *tools.Tool {
 			if t.Note != "" {
 				line += " — " + t.Note
 			}
-			if open, err := s.List(ctx, false); err == nil {
+			// the count is the run's own list — the one todo_list would show it
+			if open, err := s.ListTask(ctx, env.TaskID, false); err == nil {
 				// one cheap read for the count; a failed one leaves the receipt standing alone
 				line += fmt.Sprintf(" · %d open", len(open))
 			}
@@ -119,9 +127,10 @@ func toolList(s *Service) *tools.Tool {
 	return &tools.Tool{
 		Name: "todo_list", Category: "todo", Risk: tools.RiskRead,
 		Description: "Read the todo list, one dense line per item: #id, the text, the note it was added with, its age — and a trailing " +
-			"count line. Without all: open items only, the default — this is the call that picks work back up: a run resuming " +
-			"(after an interruption, or fresh at the start of a task) reads it first and continues the open steps, rather than re-planning. " +
-			"With all=true: the finished tail included after the open ones, each marked [done] — the whole list for review with the user.",
+			"count line. Inside a task run this is THAT task's own steps; with no task (chat), the global list. Without all: open items only, " +
+			"the default — this is the call that picks work back up: a run resuming (after an interruption, or fresh at the start of a task) " +
+			"reads it first and continues the open steps, rather than re-planning. With all=true: the finished tail included after the open " +
+			"ones, each marked [done] — the whole list for review with the user.",
 		Params: tools.Obj("",
 			tools.Bool("all", "false (default): open items only — the work that remains. true: include finished items, marked [done]."),
 		),
@@ -130,7 +139,7 @@ func toolList(s *Service) *tools.Tool {
 			if err != nil {
 				return "", err
 			}
-			ts, err := s.List(ctx, a.All)
+			ts, err := s.ListTask(ctx, env.TaskID, a.All)
 			if err != nil {
 				return "", err
 			}
@@ -174,7 +183,8 @@ func toolDone(s *Service) *tools.Tool {
 		Name: "todo_done", Category: "todo", Risk: tools.RiskWrite, Auto: true,
 		Description: "Mark step #id done by its todo_list id — the normal completion path, called the moment a step finishes while the rest " +
 			"continue; finished work is NOT removed (that would be todo_remove, which is only for wrong items): done steps stay on the list, " +
-			"visible with all=true. Idempotent: marking an already-done step again is a quiet success, the same receipt — a run that reconnected " +
+			"visible with all=true. The id is a row id: it finishes the step whichever list it sits on (this task's or the global one). " +
+			"Idempotent: marking an already-done step again is a quiet success, the same receipt — a run that reconnected " +
 			"mid-work can re-do its bookkeeping without fear. An unknown id errors with the plain \"todo <id> not found\".",
 		Params: tools.Obj("id",
 			tools.Int("id", "The numeric id of the step being finished, as shown by todo_list."),
@@ -200,7 +210,8 @@ func toolRemove(s *Service) *tools.Tool {
 		Name: "todo_remove", Category: "todo", Risk: tools.RiskWrite, Auto: true,
 		Description: "Remove step #id from the todo list for good — for a WRONG item only: a step added by mistake, a duplicate, junk. " +
 			"Not for finished work: finishing is todo_done (idempotent, keeps the step, it stays visible with all=true), and removal is not a " +
-			"louder way to finish. No undo here — the row is gone. Replies \"todo #id removed\", or \"no todo #id\" when nothing by that id " +
+			"louder way to finish. The id is a row id: it removes the step whichever list it sits on (this task's or the global one). " +
+			"No undo here — the row is gone. Replies \"todo #id removed\", or \"no todo #id\" when nothing by that id " +
 			"exists, which is information about the list, not an error.",
 		Params: tools.Obj("id",
 			tools.Int("id", "The numeric id of the item to delete, as shown by todo_list."),

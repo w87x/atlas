@@ -31,11 +31,34 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) mustAdd(text, note string) Todo {
 	f.t.Helper()
-	td, err := f.svc.Add(context.Background(), text, note)
+	td, err := f.svc.Add(context.Background(), 0, text, note)
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	return td
+}
+
+// mustAddFor is mustAdd scoped to a task — the id of a row in tasks, which
+// the fixture inserts bare: the todo table only needs the row to exist.
+func (f *fixture) mustAddFor(task int64, text, note string) Todo {
+	f.t.Helper()
+	td, err := f.svc.Add(context.Background(), task, text, note)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return td
+}
+
+// newTask inserts a minimal tasks row and returns its id, so a scoping test
+// can hold real task ids the foreign key will take.
+func (f *fixture) newTask() int64 {
+	f.t.Helper()
+	var id int64
+	if err := f.d.QueryRow(context.Background(),
+		`INSERT INTO tasks (from_kind, to_agent, input) VALUES ('user', 'Atlas', 'test') RETURNING id`).Scan(&id); err != nil {
+		f.t.Fatal(err)
+	}
+	return id
 }
 
 func (f *fixture) mustDone(id int64) Todo {
@@ -95,7 +118,7 @@ func TestAddRoundTrip(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 
-	td, err := f.svc.Add(ctx, "  ship the fix  ", "  cherry-pick onto the release branch  ")
+	td, err := f.svc.Add(ctx, 0, "  ship the fix  ", "  cherry-pick onto the release branch  ")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +132,7 @@ func TestAddRoundTrip(t *testing.T) {
 		t.Fatalf("todo = %+v, want timestamps from the database", td)
 	}
 
-	plain, err := f.svc.Add(ctx, "second", "")
+	plain, err := f.svc.Add(ctx, 0, "second", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +164,7 @@ func TestAddRejectsEmptyText(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	for _, text := range []string{"", "   ", "\t\n "} {
-		_, err := f.svc.Add(ctx, text, "note")
+		_, err := f.svc.Add(ctx, 0, text, "note")
 		wantErrExact(t, err, "todo text is empty")
 	}
 	if got := f.mustList(true); len(got) != 0 {
@@ -159,7 +182,7 @@ func TestClampRuneSafe(t *testing.T) {
 	// 171 × 3-byte € = 513 bytes: one past the text cap, and 512 is not
 	// divisible by 3, so the blind cut would tear a rune in half.
 	euros := strings.Repeat("€", 171)
-	td, err := f.svc.Add(ctx, euros, "")
+	td, err := f.svc.Add(ctx, 0, euros, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +200,7 @@ func TestClampRuneSafe(t *testing.T) {
 	}
 
 	// ASCII needs no rune surgery: the clamp lands exactly on the cap.
-	td, err = f.svc.Add(ctx, strings.Repeat("x", 600), strings.Repeat("y", 3000))
+	td, err = f.svc.Add(ctx, 0, strings.Repeat("x", 600), strings.Repeat("y", 3000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +210,7 @@ func TestClampRuneSafe(t *testing.T) {
 
 	// Under the cap: both fields pass through untouched, multi-byte and all.
 	short := "🚀 ship it: déjà vu"
-	td, err = f.svc.Add(ctx, short, "note 📌")
+	td, err = f.svc.Add(ctx, 0, short, "note 📌")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +220,7 @@ func TestClampRuneSafe(t *testing.T) {
 
 	// The note cap behaves like the text cap: 700 × 3-byte 日 = 2100 bytes
 	// clamps to whole runes only.
-	td, err = f.svc.Add(ctx, "note clamp", strings.Repeat("日", 700))
+	td, err = f.svc.Add(ctx, 0, "note clamp", strings.Repeat("日", 700))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,6 +321,88 @@ func TestListLimit(t *testing.T) {
 	}
 }
 
+// ── task scoping ──────────────────────────────────────────────────────────────
+
+// TestTaskScoping: a step written inside a task belongs to that task; a step
+// written with no task (0) is global. ListTask reads one scope back — 0 being
+// the global scope itself, so one call site serves a task run and a chat
+// turn — while List keeps returning the whole board, task rows included, for
+// the Today page. Done and Remove work by row id whichever list the step sits
+// on, and a deleted task takes its steps with it.
+func TestTaskScoping(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	one, two := f.newTask(), f.newTask()
+
+	a := f.mustAddFor(one, "scan the logs", "journalctl -u atlas")
+	pause()
+	b := f.mustAddFor(one, "write the fix", "")
+	pause()
+	c := f.mustAddFor(two, "unrelated work", "")
+	pause()
+	g := f.mustAddFor(0, "chat turn step", "")
+
+	if td := a; td.TaskID != one {
+		t.Fatalf("task step = %+v, want task_id %d", td, one)
+	}
+	if td := g; td.TaskID != 0 {
+		t.Fatalf("global step = %+v, want task_id 0", td)
+	}
+	if got := texts(mustListTask(t, f, one, false)); got != "scan the logs,write the fix" {
+		t.Fatalf("task one open list = %q, want its own two steps oldest first", got)
+	}
+	if got := texts(mustListTask(t, f, two, true)); got != "unrelated work" {
+		t.Fatalf("task two all list = %q, want only its own step", got)
+	}
+	if got := texts(mustListTask(t, f, 0, true)); got != "chat turn step" {
+		t.Fatalf("global (task 0) list = %q, want the chat turn's step only", got)
+	}
+
+	// List stays the whole board — task rows included, global rows included.
+	if got := texts(f.mustList(true)); got != "scan the logs,write the fix,unrelated work,chat turn step" {
+		t.Fatalf("whole board = %q, want every step in attack order", got)
+	}
+
+	// done tail within one task: same order rules as the global list
+	f.mustDone(b.ID)
+	if got := texts(mustListTask(t, f, one, true)); got != "scan the logs,write the fix" {
+		t.Fatalf("task one all list = %q, want open first then the done tail", got)
+	}
+	if got := texts(mustListTask(t, f, one, false)); got != "scan the logs" {
+		t.Fatalf("task one open list = %q, want the finished step gone", got)
+	}
+
+	// Done and Remove are id-scoped, not list-scoped: a task run can finish
+	// or delete a global step it holds the id of, and vice versa.
+	if _, err := f.svc.Done(ctx, g.ID); err != nil {
+		t.Fatalf("done of a global step by row id: %v", err)
+	}
+	gone, err := f.svc.Remove(ctx, c.ID)
+	if err != nil || !gone {
+		t.Fatalf("remove of another task's step by row id = %v, %v, want true, nil", gone, err)
+	}
+
+	// a task's steps die with it: the cascade is the point of the FK
+	if _, err := f.d.Exec(ctx, `DELETE FROM tasks WHERE id = $1`, one); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.gauge(`SELECT count(*) FROM todos WHERE coalesce(task_id, 0) = $1`, one); n != 0 {
+		t.Fatalf("%d steps survived their task, want the cascade to take them", n)
+	}
+}
+
+func mustListTask(t *testing.T, f *fixture, task int64, all bool) []Todo {
+	t.Helper()
+	ts, err := f.svc.ListTask(context.Background(), task, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ts == nil {
+		t.Fatalf("ListTask(task=%d, all=%v) = nil, want a non-nil empty-able slice", task, all)
+	}
+	return ts
+}
+
 // ── done ─────────────────────────────────────────────────────────────────────
 
 // TestDoneIdempotentAndNotFound: the first Done stamps done_at and moves
@@ -385,8 +490,8 @@ func TestRemove(t *testing.T) {
 
 // ── wire shape ───────────────────────────────────────────────────────────────
 
-// TestJSONContract pins the wire tags the tool layer marshals, done_at's
-// omitempty included.
+// TestJSONContract pins the wire tags the tool layer marshals, done_at's and
+// task_id's omitempty included.
 func TestJSONContract(t *testing.T) {
 	b, err := json.Marshal(Todo{})
 	if err != nil {
@@ -400,10 +505,16 @@ func TestJSONContract(t *testing.T) {
 	if strings.Contains(string(b), `"done_at"`) {
 		t.Errorf("Todo JSON = %s, want done_at omitted while open", b)
 	}
+	if strings.Contains(string(b), `"task_id"`) {
+		t.Errorf("Todo JSON = %s, want task_id omitted for a global step", b)
+	}
 	now := time.Now()
-	b, err = json.Marshal(Todo{DoneAt: &now})
+	b, err = json.Marshal(Todo{TaskID: 7, DoneAt: &now})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"task_id":7`) {
+		t.Errorf("Todo JSON = %s, want task_id present for a task's step", b)
 	}
 	if !strings.Contains(string(b), `"done_at"`) {
 		t.Errorf("Todo JSON = %s, want done_at present once finished", b)
