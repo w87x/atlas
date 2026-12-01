@@ -1,8 +1,8 @@
 <script>
-  // Universal search (Cmd+K / Ctrl+K): one box across memory, knowledge pages and tasks instead of a
-  // separate search box per page. Read-only fan-out (see internal/search) — this component just renders
-  // and navigates.
-  import { S, call, go } from './store.svelte.js';
+  // Universal search (Cmd+K / Ctrl+K): one box across chats, memory, knowledge pages and tasks instead
+  // of a separate search box per page. Read-only fan-out (see internal/search) — this component just
+  // renders and navigates.
+  import { S, call, go, selectChat } from './store.svelte.js';
   import Icon from './ui/Icon.svelte';
 
   let q = $state('');
@@ -48,14 +48,20 @@
     }, 150);
   }
 
-  const kindLabel = { memory: 'Memory', kb: 'Knowledge', task: 'Task' };
-  const kindIcon = { memory: 'memory', kb: 'kb', task: 'tasks' };
+  const kindLabel = { memory: 'Memory', kb: 'Knowledge', task: 'Task', chat: 'Chat' };
+  const kindIcon = { memory: 'memory', kb: 'kb', task: 'tasks', chat: 'chat' };
 
-  function pick(r) {
+  async function pick(r) {
     if (!r) return;
     if (r.kind === 'memory') { S.selectedFact = r.id; go('memory'); }
     else if (r.kind === 'kb') { S.selectedKbPage = r.id; go('knowledge'); }
     else if (r.kind === 'task') { S.selectedTask = r.id; go('tasks'); }
+    else if (r.kind === 'chat') {
+      // an archived conversation comes back when opened from search, like clicking it in the archived list
+      if (r.archived) await call('chats.update', { id: r.id, archived: false });
+      go('chat');
+      await selectChat(r.topic || '');
+    }
     close();
   }
 </script>
@@ -66,7 +72,7 @@
     <div class="pal" onclick={(e) => e.stopPropagation()}>
       <div class="qrow">
         <Icon name="search" size={13} />
-        <input bind:this={inputEl} bind:value={q} oninput={search} placeholder="Search memory, knowledge and tasks…" />
+        <input bind:this={inputEl} bind:value={q} oninput={search} placeholder="Search chats, memory, knowledge and tasks…" />
         <span class="esc">esc</span>
       </div>
       <div class="results">
@@ -74,12 +80,15 @@
           <button type="button" class="row" class:on={i === idx} onmouseenter={() => (idx = i)} onclick={() => pick(r)}>
             <span class="kico"><Icon name={kindIcon[r.kind]} size={12} /></span>
             <span class="kk">{kindLabel[r.kind]}</span>
-            <span class="tt ellipsis">{r.title}</span>
+            <span class="mid">
+              <span class="tt ellipsis">{r.title}</span>
+              {#if r.kind === 'chat' && r.snippet}<span class="sn ellipsis">{r.snippet}</span>{/if}
+            </span>
             {#if r.extra}<span class="ex mute sm">{r.extra}</span>{/if}
           </button>
         {:else}
           {#if q.trim()}<div class="empty sm mute">nothing found</div>
-          {:else}<div class="empty sm mute">type to search across memory, knowledge and tasks</div>{/if}
+          {:else}<div class="empty sm mute">type to search across chats, memory, knowledge and tasks</div>{/if}
         {/each}
       </div>
     </div>
@@ -98,7 +107,9 @@
   .row.on, .row:hover { background: var(--bg-3); color: var(--fg-hi); }
   .kico { color: var(--ico); flex: none; }
   .kk { flex: none; width: 64px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-mute); }
-  .tt { flex: 1; min-width: 0; color: var(--fg-hi); }
+  .mid { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+  .tt { color: var(--fg-hi); }
+  .sn { max-width: 100%; font-size: 11px; color: var(--fg-dim); }
   .ex { flex: none; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty { padding: 16px 10px; text-align: center; }
 </style>
