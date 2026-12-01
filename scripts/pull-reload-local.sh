@@ -22,6 +22,10 @@ if [[ ! -d "$SOURCE_DIR/.git" ]]; then
 fi
 
 cd "$SOURCE_DIR"
+# launchd and an SSH one-liner do not read the user's interactive-shell setup.
+# Homebrew owns Node and Go on the Atlas Mac, so make their standard locations
+# available before make invokes npm.
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 if [[ -n "$(git status --porcelain)" ]]; then
   print -u2 "Refusing to update: $SOURCE_DIR has uncommitted changes. Commit, stash, or resolve them first."
   exit 1
@@ -61,6 +65,9 @@ if [[ -z "$GO_BIN" ]]; then
   print -u2 "Go is not installed or not on PATH. Set ATLAS_GO_BIN to the Go executable."
   exit 1
 fi
+
+print "==> building embedded web UI"
+make ui
 
 print "==> building Atlas v$VERSION"
 GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 "$GO_BIN" build -ldflags "-X atlas/internal/app.Version=$VERSION" -o "$INCOMING" ./cmd/atlas
