@@ -30,6 +30,8 @@ const (
 	KeyOpds          = "opds"
 	KeyLastfm        = "lastfm"
 	KeySubtasks      = "subtasks"
+	KeyDiscord       = "discord"
+	KeyExec          = "exec"
 )
 
 type General struct {
