@@ -68,6 +68,14 @@
   }
   const riskTone = { read: 'ok', write: 'attn', exec: 'err' };
 
+  // ── exec sandbox: where the shell/python tools run commands (settings key "exec") ──
+  let exec = $state({ backend: 'local', image: '', network: false });
+  $effect(() => { loadSetting('exec', exec).then((c) => (exec = c)); });
+  async function saveExec(patch, msg) {
+    exec = { ...exec, ...patch };
+    await saveSetting('exec', exec, msg || 'Sandbox settings saved');
+  }
+
   // ── MCP ──
   let servers = $state([]);
   let srvOpen = $state(false);
@@ -203,6 +211,16 @@
       {#if master}<Switch checked={ignoreTaint} tone="attn" label="…and don't ask after web content" onchange={setIgnoreTaint} title="Sub-agents inherit 'untrusted content' from the conversation, so tools still ask after any web search. Turn on to stop that (risky)." />{/if}
       <span class="grow"></span>
       <button type="button" class="lg" onclick={toggleLegend}>{legendOpen ? '▾' : '▸'} legend</button>
+    </div>
+    <div class="sbx">
+      <span class="sm mute nowrap" title="Where the shell and python tools run their commands. The Docker sandbox gets no network, a read-only filesystem (the workspace and /tmp stay writable), and CPU, memory and process caps.">Shell &amp; python run</span>
+      <Segmented size="sm" value={exec.backend} options={[{ value: 'local', label: 'on this machine' }, { value: 'docker', label: 'in a Docker sandbox', tone: 'attn' }]}
+        onchange={(v) => saveExec({ backend: v }, v === 'docker' ? 'Shell commands now run in a Docker sandbox' : 'Shell commands run on this machine again')} />
+      {#if exec.backend === 'docker'}
+        <span class="sbx-img"><Input size="sm" mono bind:value={exec.image} placeholder="debian:stable-slim" title="Docker image. Needs bash (python also needs python3, e.g. python:3.13-slim). Press Enter to save." onenter={() => saveExec({}, 'Sandbox image saved')} /></span>
+        <Switch checked={exec.network} tone="attn" label="network" onchange={(v) => saveExec({ network: v })} title="Off (recommended): the sandbox cannot reach the internet or your LAN. On: commands can download and call APIs." />
+        <span class="sm mute">memory / cpu caps via the “exec” settings JSON</span>
+      {/if}
     </div>
     {#each offers as o (o.tool)}
       <div class="offer sm"><span>You have allowed <b>{o.tool}</b> {o.allows} times in {o.tasks} tasks{o.agents?.length ? ` (${o.agents.join(', ')})` : ''} and never refused it. Arm it so it stops asking?</span>
@@ -450,6 +468,8 @@
   tr.sel td { background: var(--bg-3); }
   .lg { background: none; border: 0; color: var(--fg-mute); font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: 0.08em; padding: 0 4px; } .lg:hover { color: var(--fg); }
   .legend { padding: 3px 8px; border: 1px dashed var(--line); flex: none; }
+  .sbx { display: flex; align-items: center; gap: 8px; flex: none; flex-wrap: wrap; padding: 2px 0; }
+  .sbx-img { width: 190px; }
   td.nm.base { color: var(--accent-hi); }
   td.nm.ext { color: var(--attn-hi); }
   td.nm.defer { font-style: italic; }

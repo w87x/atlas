@@ -3,16 +3,21 @@ package builtin
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
+	"atlas/internal/settings"
 	"atlas/internal/tools"
 )
 
@@ -81,6 +86,153 @@ func runCmd(ctx context.Context, timeout time.Duration, dir string, name string,
 	return res, nil
 }
 
+// ── exec backends ───────────────────────────────────────────────────────────────
+
+// ExecConfig (settings key "exec") chooses where the shell and python tools run
+// their commands: "local" on the host (the default — nothing changes for existing
+// setups) or "docker", inside a throwaway sandbox container like Hermes/OpenClaw's:
+// the working directory bind-mounted, everything else a read-only rootfs with a
+// tmpfs /tmp, no network unless asked for, and CPU/memory/process caps.
+type ExecConfig struct {
+	Backend string `json:"backend"` // "local" (default) | "docker"
+	// Image is the docker image to run. The default debian:stable-slim has bash
+	// (the shell tool runs /bin/bash -c; alpine does not); for the python tool
+	// pick an image that also has python3, e.g. python:3.13-slim.
+	Image     string `json:"image"`
+	Network   bool   `json:"network"`    // give the sandbox network access (default: none)
+	MemoryMB  int    `json:"memory_mb"`  // container memory cap; 0 → 1024
+	CPUs      int    `json:"cpus"`       // container CPU cap; 0 → unlimited
+	PidsLimit int    `json:"pids_limit"` // max processes in the container; 0 → 256
+}
+
+// normalized fills in the defaults so a partially-filled settings blob behaves sanely.
+func (c ExecConfig) normalized() ExecConfig {
+	if c.Backend != "docker" {
+		c.Backend = "local"
+	}
+	if strings.TrimSpace(c.Image) == "" {
+		c.Image = "debian:stable-slim"
+	}
+	if c.MemoryMB <= 0 {
+		c.MemoryMB = 1024
+	}
+	if c.PidsLimit <= 0 {
+		c.PidsLimit = 256
+	}
+	return c
+}
+
+// execRun runs one raw command; execDockerProbe reports whether docker is usable.
+// Both are swapped out by tests.
+var (
+	execRun         = runCmd
+	execDockerProbe = dockerAvailable
+)
+
+// runExec runs a command on the configured exec backend (settings key "exec",
+// read at call time like every other tool setting): "local" runs it exactly as
+// before, "docker" inside a throwaway sandbox container.
+func (d Deps) runExec(ctx context.Context, timeout time.Duration, dir, name string, args ...string) (string, error) {
+	cfg := settings.Load(ctx, d.Settings, settings.KeyExec, ExecConfig{}).normalized()
+	if cfg.Backend == "docker" {
+		return runDocker(ctx, timeout, cfg, dir, name, args...)
+	}
+	return runCmd(ctx, timeout, dir, name, args...)
+}
+
+// dockerState caches the docker liveness probe: it runs before every sandboxed
+// command, and a healthy daemon should not be re-queried on each of a run's many
+// shell calls.
+var dockerState struct {
+	mu    sync.Mutex
+	at    time.Time
+	alive bool
+}
+
+// dockerAvailable checks cheaply (docker version, 5s cap) that the docker CLI
+// exists and the daemon answers, so a missing or stopped docker fails fast with
+// a clear error instead of a hang or a wall of CLI noise the agent cannot act on.
+func dockerAvailable(ctx context.Context) error {
+	dockerState.mu.Lock()
+	fresh := dockerState.alive && time.Since(dockerState.at) < 30*time.Second
+	dockerState.mu.Unlock()
+	if fresh {
+		return nil
+	}
+	pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(pctx, "docker", "version", "--format", "{{.Server.Version}}")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	err := cmd.Run()
+	dockerState.mu.Lock()
+	dockerState.at, dockerState.alive = time.Now(), err == nil
+	dockerState.mu.Unlock()
+	if err == nil {
+		return nil
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return errors.New("docker is not running (cannot connect to the daemon)")
+	}
+	return errors.New("docker is not installed (or not on PATH)")
+}
+
+// randHex is a short random suffix for container names.
+func randHex() string {
+	var b [4]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return strconv.FormatInt(time.Now().UnixNano(), 36)
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// runDocker runs one command inside a throwaway container (docker run --rm):
+// the working directory is bind-mounted at the same path so cwd and the paths the
+// agent talks about keep working, the root filesystem is read-only with a tmpfs
+// /tmp for scratch, the network is off unless configured on, resource caps
+// (memory/cpus/pids) apply, and the container runs as the atlas user's uid/gid so
+// files it writes into the mounted workspace belong to the host user, not root.
+func runDocker(ctx context.Context, timeout time.Duration, cfg ExecConfig, dir, name string, args ...string) (string, error) {
+	if err := execDockerProbe(ctx); err != nil {
+		return "", fmt.Errorf("sandbox unavailable: %v — start Docker or switch the exec backend back to local in settings", err)
+	}
+	cname := fmt.Sprintf("atlas-sandbox-%d-%s", os.Getpid(), randHex())
+	dargs := []string{"run", "--rm", "--name", cname}
+	if !cfg.Network {
+		dargs = append(dargs, "--network", "none")
+	}
+	if cfg.MemoryMB > 0 {
+		dargs = append(dargs, "--memory", fmt.Sprintf("%dm", cfg.MemoryMB))
+	}
+	if cfg.CPUs > 0 {
+		dargs = append(dargs, "--cpus", strconv.Itoa(cfg.CPUs))
+	}
+	if cfg.PidsLimit > 0 {
+		dargs = append(dargs, "--pids-limit", strconv.Itoa(cfg.PidsLimit))
+	}
+	// (docker's default tmpfs is noexec, which breaks builds that run scripts from /tmp)
+	dargs = append(dargs, "--read-only", "--tmpfs", "/tmp:rw,exec,size=64m", "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()))
+	if dir != "" {
+		if abs, err := filepath.Abs(dir); err == nil {
+			if st, err := os.Stat(abs); err == nil && st.IsDir() {
+				dargs = append(dargs, "-v", abs+":"+abs, "-w", abs)
+			}
+		}
+	}
+	dargs = append(dargs, cfg.Image, name)
+	dargs = append(dargs, args...)
+	res, err := execRun(ctx, timeout, "", "docker", dargs...)
+	// Killing the docker CLI does NOT stop the container, so when the run was cut
+	// short by the timeout (or the tool call was cancelled) sweep the container up;
+	// a normally finished one removes itself (--rm).
+	if err == nil && (strings.Contains(res, "[timed out after") || strings.Contains(res, "[stopped:")) {
+		kctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = execRun(kctx, 10*time.Second, "", "docker", "rm", "-f", cname)
+	}
+	return res, err
+}
+
 func registerShell(reg *tools.Registry, d Deps) {
 	work := filepath.Join(d.DataDir, "work")
 	_ = os.MkdirAll(work, 0o755)
@@ -106,7 +258,7 @@ func registerShell(reg *tools.Registry, d Deps) {
 				if a.Cwd != "" {
 					dir = expandHome(a.Cwd)
 				}
-				return runCmd(ctx, time.Duration(a.TimeoutS)*time.Second, dir, "/bin/bash", "-c", a.Command)
+				return d.runExec(ctx, time.Duration(a.TimeoutS)*time.Second, dir, "/bin/bash", "-c", a.Command)
 			},
 		},
 		&tools.Tool{
@@ -130,7 +282,7 @@ func registerShell(reg *tools.Registry, d Deps) {
 					return "", err
 				}
 				f.Close()
-				return runCmd(ctx, time.Duration(a.TimeoutS)*time.Second, work, "python3", f.Name())
+				return d.runExec(ctx, time.Duration(a.TimeoutS)*time.Second, work, "python3", f.Name())
 			},
 		},
 	)
