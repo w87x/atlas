@@ -254,12 +254,19 @@
     clearTimeout(clearTimer);
     if (!clearArmed) { clearArmed = true; clearTimer = setTimeout(() => (clearArmed = false), 3500); return; }
     clearArmed = false;
-    call('chat.clear', { purge: true, topic });
+    call('chat.clear', { purge: true, topic }).then(() => loadCtx());
   }
   async function compact() {
     const r = await call('chat.compact', { topic });
     if (r) toast('Context compacted');
+    loadCtx(); // compaction shrinks the session: the indicator should not linger on the old fill
   }
+  // the conversation's standing context usage (chat.ctx), shown beside the composer buttons. It is
+  // an estimate of what the next turn starts from; while a turn runs, the live run's usage bar is
+  // the exact figure. Refreshed on chat switch, after a turn ends, and after clear/compact.
+  let ctxUse = $state(null);
+  async function loadCtx() { ctxUse = await call('chat.ctx', { topic }, { quiet: true }); }
+  $effect(() => { topic; if (!busy) loadCtx(); });
   function exportChat() {
     if (!S.chat.length) { toast('Nothing to export yet', 'warn'); return; }
     const md = S.chat.map((m) => `### ${m.role === 'user' ? (S.userName || 'You') : m.role === 'system' ? 'System' : me} · ${stamp(m.created_at)}\n\n${m.text}\n`).join('\n');
@@ -449,6 +456,14 @@
       <Button variant="ghost" size="sm" onclick={exportChat} title="Download the conversation as Markdown"><Icon name="dl" size={12} /> Export</Button>
       <span class="vsep"></span>
       <Button variant="ghost" size="sm" onclick={openQuick} title="A small, self-contained request run outside this conversation — its own fresh session, no memory recall"><Icon name="send" size={12} /> Quick Ask</Button>
+      <span class="grow"></span>
+      {#if ctxUse?.window}
+        {@const pct = Math.min(100, Math.round((ctxUse.context / ctxUse.window) * 100))}
+        <span class="ctxind" title={`context ${fmtTokens(ctxUse.context)} of a ${fmtTokens(ctxUse.window)} window (estimated) — compacting frees context`}>
+          <span class="mini"><span class="fill" class:hot={pct >= 80} style={`width:${pct}%`}></span></span>
+          <span class="pct" class:hot={pct >= 80}>{pct}%</span>
+        </span>
+      {/if}
     </div>
   </div>
 </div>
@@ -554,8 +569,12 @@
   .pill.top { top: 8px; bottom: auto; }
   .mode { display: flex; align-items: center; gap: 6px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--fg-faint); }
   .row { display: flex; gap: 6px; align-items: flex-end; }
-  /* the toolbar buttons match the textarea's single-line height (26px) and stay pinned to its bottom edge as it grows */
-  .row :global(.iconbtn) { width: 26px; height: 26px; padding: 0; flex: none; }
+  /* the composer's single-line height is pinned — 18px line box + 8px padding + 2px border = 28px —
+     so the toolbar buttons can match it exactly; the textarea's natural height lands a pixel or two
+     off 26px and the buttons drift out of line with it otherwise */
+  .row :global(textarea) { line-height: 18px; min-height: 28px; }
+  /* the toolbar buttons match the textarea's single-line height and stay pinned to its bottom edge as it grows */
+  .row :global(.iconbtn) { width: 28px; height: 28px; padding: 0; flex: none; }
   .attach { position: relative; }
   .attach :global(.iconbtn) { font-size: 15px; font-weight: 700; }
   .amenu { position: absolute; left: 0; bottom: 100%; margin-bottom: 4px; min-width: 190px; background: var(--bg-1); border: 1px solid var(--line-3); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.7); z-index: 20; }
@@ -563,7 +582,15 @@
   .ai:hover { background: var(--bg-3); color: var(--fg-hi); }
   .ai .hp { margin-left: auto; font-size: 9.5px; }
   .send { display: flex; gap: 4px; flex: none; }
-  .send :global(.btn) { height: 26px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .send :global(.btn) { height: 28px; text-transform: uppercase; letter-spacing: 0.05em; }
+  /* the conversation's context usage, right end of the button row: how full the window stands before
+     a turn compacts (80% is where it does; the indicator goes hot there) */
+  .ctxind { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+  .mini { display: inline-block; width: 44px; height: 3px; background: var(--bg-3); }
+  .mini .fill { display: block; height: 100%; background: var(--info); box-shadow: 0 0 5px var(--info); }
+  .mini .fill.hot { background: var(--warn); box-shadow: 0 0 5px var(--warn); }
+  .ctxind .pct { font-size: 10px; color: var(--fg-faint); font-variant-numeric: tabular-nums; }
+  .ctxind .pct.hot { color: var(--warn); }
   /* the planner's outline while the turn it described is running (agent/plan.go) — gone with the run */
   .wplan { flex: none; border: 1px solid var(--line-3); background: var(--panel-bg); padding: 5px 10px 6px; }
   .wplan-hd { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -591,6 +618,7 @@
     .live.sub { margin-left: 8px; }
     .log { padding: 6px 8px 8px; }
     .row { gap: 4px; }
+    .row :global(textarea) { min-height: 40px; }
     .row :global(.iconbtn) { width: 40px; height: 40px; }
     .send :global(.btn) { height: 40px; min-width: 44px; }
   }

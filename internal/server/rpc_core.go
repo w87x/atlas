@@ -106,6 +106,10 @@ func (s *Server) registerCore() {
 		}
 		return a.Engine.ChatHistory(ctx, r.Channel, r.Topic, r.Limit)
 	})
+	// the standing context usage of a conversation — what the composer's indicator shows between turns
+	rpc(s, "chat.ctx", func(ctx context.Context, r chatReq) (agent.CtxUse, error) {
+		return a.Engine.ChatContext(ctx, r.Topic)
+	})
 	rpc(s, "chat.send", func(ctx context.Context, r chatReq) (bool, error) {
 		notes, err := s.saveUploads(r.Files)
 		if err != nil {

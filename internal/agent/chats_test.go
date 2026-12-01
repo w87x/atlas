@@ -324,3 +324,45 @@ func TestChatsWorkOnADatabaseThatMissedLaterColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// ChatContext estimates what the next turn of a conversation starts from: the session's history plus
+// the standing prompt, against the chat model's window — the composer's context indicator.
+func TestChatContextTracksTheConversation(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	c, err := h.e.CreateChat(ctx, "Context check", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := h.e.Sessions.Chat(ctx, AtlasName, ChatKey("web", c.Topic))
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, err := h.e.ChatContext(ctx, c.Topic)
+	if err != nil || empty.Window <= 0 || empty.Context <= 0 {
+		t.Fatalf("even an empty chat has a prompt to estimate: %+v %v", empty, err)
+	}
+	for i := 0; i < 6; i++ {
+		if _, err := h.e.Sessions.Append(ctx, sess.ID, Msg{Message: llmMsg("user", fmt.Sprintf("message number %d with some words in it", i)), Provenance: "user"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	full, err := h.e.ChatContext(ctx, c.Topic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if full.Context <= empty.Context {
+		t.Fatalf("a conversation with history must estimate higher than an empty one: %d vs %d", full.Context, empty.Context)
+	}
+	if full.Window != empty.Window {
+		t.Fatalf("the window does not change with history: %d vs %d", full.Window, empty.Window)
+	}
+	// other conversations are not counted: a second chat's fill is its own
+	other, err := h.e.CreateChat(ctx, "Elsewhere", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o, err := h.e.ChatContext(ctx, other.Topic); err != nil || o.Context > full.Context {
+		t.Fatalf("a fresh chat must not inherit another's history: %+v %v", o, err)
+	}
+}
