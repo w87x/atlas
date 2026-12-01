@@ -360,4 +360,10 @@ func (s *Server) registerCore() {
 		}
 		return a.Tasks.Prune(ctx, time.Duration(r.Days)*24*time.Hour)
 	})
+	// finished tasks as fine-tuning trajectories: JSONL, one OpenAI chat-format conversation per
+	// line (input → tool-calling turns → result). Returned as a string — the hub speaks typed JSON,
+	// not raw HTTP bodies — which the browser saves as a .jsonl Blob.
+	rpc(s, "tasks.trajectories", func(ctx context.Context, r app.TrajectoryFilter) (string, error) {
+		return a.Trajectories(ctx, r)
+	})
 }

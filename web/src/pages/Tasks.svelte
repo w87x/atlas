@@ -142,6 +142,18 @@
       toast(`${n} tasks removed`); load();
     }
   }
+  // export finished tasks' transcripts as fine-tuning trajectories (JSONL, OpenAI chat format)
+  async function exportTrajectories() {
+    const r = await call('tasks.trajectories', { status: 'all', limit: 1000 });
+    if (!r) return;
+    const n = r.trimEnd().split('\n').filter(Boolean).length;
+    if (!n) { toast('No finished tasks with transcripts to export', 'warn'); return; }
+    const url = URL.createObjectURL(new Blob([r], { type: 'application/jsonl' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: `atlas-trajectories-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.jsonl` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(`Exported ${n} training trajectories`);
+  }
 </script>
 
 <!-- one desktop node: a single compact grid row (carat LED #id title checkpoints … status tokens age
@@ -231,6 +243,7 @@
     <span class="grow"></span>
     <span class="sm dim">{tasks.length} tasks</span>
     <Button size="sm" variant="ghost" onclick={load}><Icon name="refresh" size={11} /></Button>
+    <Button size="sm" variant="ghost" title="Download finished tasks' transcripts as fine-tuning trajectories (JSONL)" onclick={exportTrajectories}>Export trajectories</Button>
     <Button size="sm" variant="ghost" onclick={prune}>Prune</Button>
   </div>
   <Panel title="Task queue" flush grow>
