@@ -9,6 +9,7 @@ import (
 
 	"atlas/internal/browser"
 	"atlas/internal/ingest"
+	"atlas/internal/integrations/discord"
 	"atlas/internal/integrations/elevenlabs"
 	"atlas/internal/integrations/jackett"
 	"atlas/internal/integrations/lastfm"
@@ -42,6 +43,7 @@ type Extensions struct {
 	Vault    *obsidian.Vault
 	Ingest   *ingest.Service
 	Telegram *telegram.Bot
+	Discord  *discord.Bot
 	Voice    *elevenlabs.Service
 	Cal      *macos.Helper
 	Plugins  *plugins.Manager
@@ -171,6 +173,10 @@ func (a *App) buildExtensions(ctx context.Context) error {
 	x.Telegram = &telegram.Bot{Settings: a.Settings, Engine: a.Engine, DB: a.DB.Pool, Logf: a.Logf, UploadDir: filepath.Join(a.Cfg.DataDir, "work", "uploads")}
 	a.Engine.Sinks = append(a.Engine.Sinks, x.Telegram)
 
+	// Discord (a second reach channel: DMs with the owner and threads for notices)
+	x.Discord = &discord.Bot{Settings: a.Settings, Engine: a.Engine, DB: a.DB.Pool, Logf: a.Logf, UploadDir: filepath.Join(a.Cfg.DataDir, "work", "uploads")}
+	a.Engine.Sinks = append(a.Engine.Sinks, x.Discord)
+
 	// Synology NAS and Jackett search share one staged-link store
 	x.Links = linkstore.New(6*time.Hour, 512)
 	x.Synology = &synology.Service{Settings: a.Settings, Links: x.Links}
@@ -239,6 +245,7 @@ func (a *App) startExtensions(ctx context.Context) {
 	x := &a.Ext
 	x.MCP.Start(ctx)
 	go x.Telegram.Run(ctx)
+	go x.Discord.Run(ctx)
 	x.Sched.Start(ctx)
 	go x.DownloadWatch.Run(ctx)
 	go x.WatchPage.Run(ctx)
@@ -263,6 +270,8 @@ func (a *App) extensionLEDs(ctx context.Context) []LED {
 	out = append(out, LED{ID: "browser", Label: "BROWSER", State: bs, Detail: bd})
 	ts, td := x.Telegram.State()
 	out = append(out, LED{ID: "telegram", Label: "TG", State: ts, Detail: td})
+	ds, dd := x.Discord.State()
+	out = append(out, LED{ID: "discord", Label: "DC", State: ds, Detail: dd})
 	if c, tot := x.MCP.Counts(); tot > 0 {
 		st := "ok"
 		if c < tot {

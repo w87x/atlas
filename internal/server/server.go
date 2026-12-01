@@ -35,6 +35,7 @@ func New(a *app.App, h *hub.Hub, ui fs.FS) *Server {
 	s.registerKB()
 	s.registerOnboarding()
 	s.registerExtensions()
+	s.registerDiscord()
 	s.registerMaint()
 	s.registerTrackers()
 	s.registerTodos()

@@ -224,6 +224,8 @@
   // ── integrations ──
   let tg = $state({ enabled: false, token: '', owner_id: 0, group_id: 0, pair_code: '', mirror_notices: true });
   let tgs = $state(null);
+  let dc = $state({ enabled: false, token: '', mirror_notices: true });
+  let dcs = $state(null);
   let obs = $state({ vault_path: '' });
   let vaults = $state([]);
   let mac = $state({ notifications: true, sound: 'Glass' });
@@ -235,6 +237,8 @@
   async function loadInt() {
     tg = await loadSetting('telegram', { ...tg, mirror_notices: true });
     tgs = await call('telegram.status', {}, { quiet: true });
+    dc = await loadSetting('discord', { ...dc, mirror_notices: true });
+    dcs = await call('discord.status', {}, { quiet: true });
     obs = await loadSetting('obsidian', obs);
     mac = await loadSetting('macos', mac);
     br = await loadSetting('browser', br);
@@ -242,7 +246,7 @@
     fs = await loadSetting('fs', fs);
   }
   $effect(() => { if (tab === 'integrations') untrack(() => { loadInt(); loadEl(); }); });
-  $effect(() => listen('status', () => { if (tab === 'integrations') call('telegram.status', {}, { quiet: true }).then((r) => r && (tgs = r)); }));
+  $effect(() => listen('status', () => { if (tab === 'integrations') { call('telegram.status', {}, { quiet: true }).then((r) => r && (tgs = r)); call('discord.status', {}, { quiet: true }).then((r) => r && (dcs = r)); } }));
   // topics the bot made in the group: delete one, or clear the ones nothing posts to any more
   const reloadTg = async () => { tgs = (await call('telegram.status', {}, { quiet: true })) || tgs; };
   async function removeTopic(t, forget = false) {
@@ -273,6 +277,17 @@
   async function testTg() { const u = await call('telegram.test', { token: tg.token }); if (u) toast(`Bot OK: @${u}`); }
   async function pair() { const c = await call('telegram.pair'); if (c) { tg.pair_code = c; tgs = await call('telegram.status', {}, { quiet: true }); } }
   async function unpair() { if (await call('telegram.unpair')) { tgs = await call('telegram.status', {}, { quiet: true }); toast('Unpaired'); } }
+  // discord: the second reach channel (token, pairing, notices channel and its threads)
+  async function saveDc() { await saveSetting('discord', dc, 'Discord settings saved'); setTimeout(async () => (dcs = await call('discord.status', {}, { quiet: true })), 1500); }
+  async function testDc() { const u = await call('discord.test', { token: dc.token }); if (u) toast(`Bot OK: @${u}`); }
+  async function pairDc() { const c = await call('discord.pair'); if (c) { dcs = await call('discord.status', {}, { quiet: true }); toast(`Code: ${c}`); } }
+  async function unpairDc() { if (await call('discord.unpair')) { dcs = await call('discord.status', {}, { quiet: true }); toast('Unpaired'); } }
+  async function delDcTopic(t) {
+    if (await confirmBox({ title: 'Delete thread', text: `Delete “${t.name}” in Discord, with everything in it? If something still posts there, the thread is simply opened again.`, ok: 'Delete', danger: true })) {
+      await call('discord.topic_delete', { thread_id: t.thread_id }, { quiet: true });
+      dcs = await call('discord.status', {}, { quiet: true });
+    }
+  }
   async function detectVaults() { vaults = (await call('obsidian.detect', {})) || []; if (!vaults.length) toast('No vaults found — enter the path manually', 'warn'); }
   async function setVault(p) { const r = await call('obsidian.set', { path: p }); if (r) { obs.vault_path = p; toast(p ? 'Vault connected and registered for semantic search' : 'Vault disconnected'); } }
   async function testMac() { if (await call('macos.test')) toast('Notification sent'); }
@@ -504,6 +519,25 @@
           {#if tgs?.topics?.length}
             <div class="topics">{#each tgs.topics as t (t.chat_id + ':' + t.thread_id)}<div class="sm trow"><span class="hi">{t.name}</span><span class="mute grow ellipsis">by {t.created_by}{t.purpose ? ' — ' + t.purpose.slice(0, 60) : ''}</span><button type="button" class="xbtn" title="Delete this topic in Telegram" aria-label="delete topic {t.name}" onclick={() => delTopic(t)}>×</button></div>{/each}</div>
             <div class="row"><Button size="sm" variant="ghost" title="Topics nothing posts to any more" onclick={tidyTopics}>Remove unused…</Button></div>
+          {/if}
+        </Panel>
+        <Panel title="Discord">
+          {#snippet right()}<Led state={stLed(dcs?.state || 'off')} size={8} /><span class="sm dim">{dcs?.detail || dcs?.state || 'disabled'}</span>{/snippet}
+          <Switch bind:checked={dc.enabled} label="enabled" />
+          <Field label="Bot token" hint="discord.com/developers → your app → Bot; switch on the Message Content intent there too"><div class="row"><div class="grow"><Input type="password" bind:value={dc.token} /></div><Button size="sm" onclick={testDc} disabled={!dc.token}>Test</Button></div></Field>
+          <Switch bind:checked={dc.mirror_notices} label="also send agent notices to my DM" />
+          <div class="row"><Button variant="primary" onclick={saveDc}>Save</Button></div>
+          <hr />
+          <div class="kv"><span>Owner</span><b>{dcs?.paired ? `paired (id ${dcs.owner_id})` : 'not paired'}</b></div>
+          {#if dcs?.paired}<div><Button size="sm" variant="danger" onclick={unpairDc}>Unpair</Button></div>
+          {:else}
+            <div class="row"><Button size="sm" variant="accent" onclick={pairDc}>Generate pairing code</Button>{#if dcs?.pair_code}<code class="code">pair {dcs.pair_code}</code>{/if}</div>
+            <div class="sm mute">Send that to your bot in a Discord DM. Only the paired account can talk to Atlas.</div>
+          {/if}
+          <div class="kv"><span>Notices channel</span><b>{dcs?.channel_id ? dcs.channel_id : 'not set'}</b></div>
+          <div class="sm mute">Invite the bot to a server, then send <code>setchannel</code> in the channel agents should use. Agents open a thread per subject there; your replies in a thread keep its context.</div>
+          {#if dcs?.topics?.length}
+            <div class="topics">{#each dcs.topics as t (t.thread_id)}<div class="sm trow"><span class="hi">{t.name}</span><span class="mute grow ellipsis">by {t.created_by}{t.purpose ? ' — ' + t.purpose.slice(0, 60) : ''}</span><button type="button" class="xbtn" title="Delete this thread in Discord" aria-label="delete thread {t.name}" onclick={() => delDcTopic(t)}>×</button></div>{/each}</div>
           {/if}
         </Panel>
           <Panel title="Obsidian">
