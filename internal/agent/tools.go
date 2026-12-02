@@ -27,7 +27,10 @@ func (e *Engine) RegisterTools(reg *tools.Registry) {
 		e.toolToolSearch(),
 		e.toolScratchRead(),
 		e.toolScratchWrite(),
+		e.toolScript(),
+		e.toolchainCreate(),
 	)
+	e.registerToolchains() // saved toolchains become real tools (see toolchain.go)
 }
 
 func (e *Engine) toolAskUser() *tools.Tool {

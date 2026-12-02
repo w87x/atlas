@@ -1,0 +1,299 @@
+package agent
+
+// Toolchains: named, persisted scripts the model authors when asked ("make a toolchain for X"),
+// injected into the agent loop as first-class tools. Skills are distilled prose; a toolchain is
+// distilled executable procedure — the tenth time the same five-call dance is unrolled by hand,
+// it becomes one call instead. The runtime is the script sandbox (script.go): a chain's code has
+// no powers beyond the tools it calls, and those inner calls go through the engine's gated path
+// (mounting, confirmation, taint, loop guard) exactly like the model's own — so a chain needs no
+// approval step that the inner calls don't already have. Creating one is RiskWrite (it persists
+// state and changes the toolset); running one stays RiskRead for the same reason script does.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/dop251/goja/parser"
+
+	"atlas/internal/tools"
+)
+
+const (
+	chainMaxParams = 8
+	chainNameRe    = `^[a-z][a-z0-9_]{2,40}$`
+)
+
+var chainName = regexp.MustCompile(chainNameRe)
+
+var chainParamName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,30}$`)
+
+// ChainParam is one declared input of a toolchain: it becomes both a property of the tool's
+// schema and a field of the `input` object the code sees.
+type ChainParam struct {
+	Name        string `json:"name"`
+	Type        string `json:"type"` // string | integer | number | boolean | array
+	Description string `json:"description"`
+	Required    bool   `json:"required"`
+}
+
+// Toolchain is one saved compound tool.
+type Toolchain struct {
+	Name        string       `json:"name"`
+	Description string       `json:"description"`
+	Params      []ChainParam `json:"params"`
+	Code        string       `json:"code"`
+	TimeoutS    int          `json:"timeout_s"`
+	CreatedBy   string       `json:"created_by"`
+}
+
+func chainSource(name string) string { return "toolchain:" + name }
+
+// validateToolchain checks a chain before it may be saved: the name must look like a tool name
+// and not take one that is taken, the params must be a small sane shape, and the code must parse
+// (wrapped exactly the way the runtime will run it).
+func (e *Engine) validateToolchain(ch Toolchain) error {
+	if !chainName.MatchString(ch.Name) {
+		return fmt.Errorf("the toolchain name must match %s", chainNameRe)
+	}
+	if strings.TrimSpace(ch.Description) == "" {
+		return errors.New("the toolchain needs a one-line description of when to use it")
+	}
+	if len([]rune(ch.Description)) > 400 {
+		return errors.New("the toolchain description must stay under 400 characters")
+	}
+	if strings.TrimSpace(ch.Code) == "" {
+		return errors.New("the toolchain needs code")
+	}
+	if len(ch.Params) > chainMaxParams {
+		return fmt.Errorf("a toolchain takes at most %d parameters", chainMaxParams)
+	}
+	seen := map[string]bool{}
+	for _, p := range ch.Params {
+		if !chainParamName.MatchString(p.Name) {
+			return fmt.Errorf("parameter name %q must match %s", p.Name, chainParamName.String())
+		}
+		if seen[p.Name] {
+			return fmt.Errorf("parameter %q is declared twice", p.Name)
+		}
+		seen[p.Name] = true
+		switch p.Type {
+		case "string", "integer", "number", "boolean", "array":
+		default:
+			return fmt.Errorf("parameter %q has type %q; use string, integer, number, boolean or array", p.Name, p.Type)
+		}
+	}
+	if ch.TimeoutS < 0 || ch.TimeoutS > 600 {
+		return errors.New("timeout_s must be between 0 and 600")
+	}
+	if t, ok := e.Tools.Get(ch.Name); ok && t.Source != chainSource(ch.Name) {
+		return fmt.Errorf("the name %s already belongs to another tool (%s)", ch.Name, t.Source)
+	}
+	// parse with the same wrapper the runtime uses, so "validates" means "will at least start"
+	if _, err := parser.ParseFile(nil, "toolchain.js", "(function(){\n"+ch.Code+"\n})()", 0); err != nil {
+		return fmt.Errorf("the code does not parse as JavaScript: %w", err)
+	}
+	return nil
+}
+
+// chainSchema builds the tool's parameter schema from the declared params.
+func chainSchema(ps []ChainParam) json.RawMessage {
+	props := make([]tools.Prop, 0, len(ps))
+	required := []string{}
+	for _, p := range ps {
+		switch p.Type {
+		case "integer":
+			props = append(props, tools.Int(p.Name, p.Description))
+		case "number":
+			props = append(props, tools.Num(p.Name, p.Description))
+		case "boolean":
+			props = append(props, tools.Bool(p.Name, p.Description))
+		case "array":
+			props = append(props, tools.StrList(p.Name, p.Description))
+		default:
+			props = append(props, tools.Str(p.Name, p.Description))
+		}
+		if p.Required {
+			required = append(required, p.Name)
+		}
+	}
+	return tools.Obj(strings.Join(required, ","), props...)
+}
+
+// mountToolchain registers a saved chain as a first-class tool. The tool is Read-risk like the
+// script tool itself: a chain has no powers beyond the tools it calls, and each inner call keeps
+// its own class — a RiskWrite called from a chain still asks for confirmation.
+func (e *Engine) mountToolchain(ch Toolchain) *tools.Tool {
+	timeout := time.Duration(ch.TimeoutS) * time.Second
+	t := &tools.Tool{
+		Name:        ch.Name,
+		Description: ch.Description,
+		Params:      chainSchema(ch.Params),
+		Category:    "toolchain",
+		Risk:        tools.RiskRead,
+		Base:        true, // every agent's loop gets it; it composes only tools they already have
+		Source:      chainSource(ch.Name),
+		Timeout:     12 * time.Minute,
+		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
+			in := map[string]any{}
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &in); err != nil {
+					return "", fmt.Errorf("%s takes an object of parameters: %w", ch.Name, err)
+				}
+			}
+			for _, p := range ch.Params { // a required input the caller skipped is a plain error, not undefined JS
+				if p.Required {
+					if v, ok := in[p.Name]; !ok || v == nil {
+						return "", fmt.Errorf("%s needs the parameter %q (%s)", ch.Name, p.Name, p.Description)
+					}
+				}
+			}
+			return e.runScript(ctx, env, ch.Code, in, timeout)
+		},
+	}
+	e.Tools.Register(t)
+	return t
+}
+
+// registerToolchains loads every saved chain into the registry at startup. The DB-less case
+// (helpers, some tests) simply has no chains.
+func (e *Engine) registerToolchains() {
+	if e.DB == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	chains, err := e.Toolchains(ctx)
+	if err != nil {
+		return // a broken table must not take the agent down; the create tool will surface the error
+	}
+	for _, ch := range chains {
+		e.mountToolchain(ch)
+	}
+}
+
+// SaveToolchain validates, persists and mounts a chain — the engine behind toolchain_create.
+// Saving over an existing name revises it (the old tool is replaced in place).
+func (e *Engine) SaveToolchain(ctx context.Context, ch Toolchain) error {
+	if err := e.validateToolchain(ch); err != nil {
+		return err
+	}
+	params, err := json.Marshal(ch.Params)
+	if err != nil {
+		return err
+	}
+	if _, err := e.DB.Exec(ctx, `INSERT INTO toolchains (name, description, params, code, timeout_s, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (name) DO UPDATE SET description = EXCLUDED.description, params = EXCLUDED.params,
+			code = EXCLUDED.code, timeout_s = EXCLUDED.timeout_s, created_by = EXCLUDED.created_by`,
+		ch.Name, ch.Description, params, ch.Code, ch.TimeoutS, ch.CreatedBy); err != nil {
+		return err
+	}
+	t := e.mountToolchain(ch)
+	// runs already in flight mounted their toolset at start: hand the new tool to each of them
+	// now, so "make me a toolchain for X" can be followed by using X in the same turn.
+	e.mu.Lock()
+	for _, ar := range e.runs {
+		if ar.tools != nil && t.AllowedFor(ar.Info.Agent) {
+			ar.tools[t.Name] = true
+		}
+	}
+	e.mu.Unlock()
+	return nil
+}
+
+// DeleteToolchain removes a saved chain from the DB, the registry and any live run.
+func (e *Engine) DeleteToolchain(ctx context.Context, name string) error {
+	tag, err := e.DB.Exec(ctx, `DELETE FROM toolchains WHERE name = $1`, name)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("no toolchain named %s", name)
+	}
+	e.Tools.UnregisterSource(chainSource(name))
+	e.mu.Lock()
+	for _, ar := range e.runs {
+		if ar.tools != nil {
+			delete(ar.tools, name)
+		}
+	}
+	e.mu.Unlock()
+	return nil
+}
+
+// Toolchains lists the saved chains (newest last).
+func (e *Engine) Toolchains(ctx context.Context) ([]Toolchain, error) {
+	rows, err := e.DB.Query(ctx, `SELECT name, description, params, code, timeout_s, created_by FROM toolchains ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Toolchain
+	for rows.Next() {
+		var ch Toolchain
+		var params []byte
+		if err := rows.Scan(&ch.Name, &ch.Description, &params, &ch.Code, &ch.TimeoutS, &ch.CreatedBy); err != nil {
+			return nil, err
+		}
+		if len(params) > 0 {
+			_ = json.Unmarshal(params, &ch.Params) // a row that predates a shape change degrades to no params
+		}
+		out = append(out, ch)
+	}
+	return out, rows.Err()
+}
+
+// toolchainCreate is the authoring call: the model writes the chain, the engine validates,
+// persists and injects it. Write-risk but Auto — like a scratch write it only touches state the
+// engine owns, and the chain itself grants no new powers: its inner calls keep their own
+// confirmations, so an unattended task may author one without an ask it cannot answer.
+func (e *Engine) toolchainCreate() *tools.Tool {
+	return &tools.Tool{
+		Name: "toolchain_create", Category: "core", Base: true, Risk: tools.RiskWrite, Auto: true,
+		Description: "Distill a recurring multi-tool procedure into one reusable tool: a saved script the engine registers " +
+			"under its own name for this and every future run. Use it when the same chain of calls keeps being unrolled by hand. " +
+			"The code is the same JavaScript the script tool runs — tools.call(name, args), tools.calls([{name, args}, …]) for read-only parallel, " +
+			"try/catch, and a return value as the result — plus `input`, the object of the declared parameters the caller passed. " +
+			"Every inner call keeps its normal rules; confirmations still ask. Give it a snake_case name, a one-line description " +
+			"of when to use it, and the parameters it takes (name, type, description, required). Saving over an existing name revises it.",
+		Params: tools.Obj("name,description,code",
+			tools.Str("name", "snake_case tool name it will be callable as (2-40 chars)"),
+			tools.Str("description", "one line: what it does and when to reach for it"),
+			tools.ObjList("params", "the inputs it takes; they arrive as the `input` object in the code", "name",
+				tools.Str("name", "parameter name"),
+				tools.Enum("type", "value type", "string", "integer", "number", "boolean", "array"),
+				tools.Str("description", "what it is for"),
+				tools.Bool("required", "the call fails without it")),
+			tools.Str("code", "the JavaScript body; call tools and return the result; `input` holds the declared parameters"),
+			tools.Int("timeout_s", "seconds the chain may run (default 120, max 600)")),
+		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
+			a, err := tools.Decode[struct {
+				Name        string       `json:"name"`
+				Description string       `json:"description"`
+				Params      []ChainParam `json:"params"`
+				Code        string       `json:"code"`
+				TimeoutS    int          `json:"timeout_s"`
+			}](raw)
+			if err != nil {
+				return "", err
+			}
+			ch := Toolchain{Name: a.Name, Description: a.Description, Params: a.Params, Code: a.Code, TimeoutS: a.TimeoutS, CreatedBy: env.Agent}
+			if err := e.SaveToolchain(ctx, ch); err != nil {
+				return "", err
+			}
+			if len(ch.Params) > 0 {
+				var sig []string
+				for _, p := range ch.Params {
+					sig = append(sig, p.Name+(map[bool]string{true: "", false: "?"})[p.Required])
+				}
+				return fmt.Sprintf("toolchain %s installed and live in this run — call it as %s({%s})", ch.Name, ch.Name, strings.Join(sig, ", ")), nil
+			}
+			return fmt.Sprintf("toolchain %s installed and live in this run — call it as %s()", ch.Name, ch.Name), nil
+		},
+	}
+}

@@ -105,18 +105,18 @@ func TestDeferredMCPHidesSchemaUntilLoaded(t *testing.T) {
 	d.addTool(t, "mcp__t__get", tools.RiskRead)
 	d.run(t, func(call int) testutil.Reply {
 		switch call {
-		case 0: // the model tries the deferred tool before loading it: a typed, actionable error, no execution
+		case 0: // the model calls the deferred tool directly, without the tool_search load first:
+			// naming an enabled tool exactly mounts it on the spot and runs it — tool_search is
+			// for discovery, not a tollbooth the job fails at
 			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c0", Name: "mcp__t__get", Arguments: `{"k":"a"}`}}}
-		case 1: // it mounts the tool via tool_search
-			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c1", Name: "tool_search", Arguments: `{"query":"","load":"mcp__t__get"}`}}}
-		case 2: // now the call goes through
-			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c2", Name: "mcp__t__get", Arguments: `{"k":"a"}`}}}
+		case 1:
+			return testutil.Reply{Content: "done"}
 		}
 		return testutil.Reply{Content: "done"}
 	})
 	rec := d.h.fake.Recorded()
-	if len(rec) < 4 {
-		t.Fatalf("expected at least 4 model calls, got %d", len(rec))
+	if len(rec) < 2 {
+		t.Fatalf("expected at least 2 model calls, got %d", len(rec))
 	}
 	if mounted := toolNamesIn(rec[0].Tools); strings.Contains(mounted, "mcp__t__get") {
 		t.Fatalf("deferred tool schema must not be mounted in the first request: %s", mounted)
@@ -127,20 +127,15 @@ func TestDeferredMCPHidesSchemaUntilLoaded(t *testing.T) {
 	if !strings.Contains(systemPrompt(rec[0]), "Tool catalog") {
 		t.Fatal("the deferred-tools prompt hint is missing while deferred mode is on")
 	}
-	if txt := toolTexts(rec[1]); !strings.Contains(txt, "not mounted in this run yet") || !strings.Contains(txt, "load=mcp__t__get") {
-		t.Fatalf("unloaded deferred call must return the typed error telling how to load; got:\n%s", txt)
+	if txt := toolTexts(rec[1]); !strings.Contains(txt, "value of mcp__t__get") {
+		t.Fatalf("the direct call must have executed instead of failing at the mount gate; got:\n%s", txt)
 	}
-	if mounted := toolNamesIn(rec[2].Tools); !strings.Contains(mounted, "mcp__t__get") {
-		t.Fatalf("loaded tool must be mounted in later requests: %s", mounted)
+	// the auto-mount is real: the tool's schema is in every later request
+	if mounted := toolNamesIn(rec[1].Tools); !strings.Contains(mounted, "mcp__t__get") {
+		t.Fatalf("the called tool must be mounted in later requests: %s", mounted)
 	}
-	if txt := toolTexts(rec[2]); !strings.Contains(txt, "Mounted for this run") {
-		t.Fatalf("the load confirmation must say the tool is mounted; got:\n%s", txt)
-	}
-	if txt := toolTexts(rec[3]); !strings.Contains(txt, "value of mcp__t__get") {
-		t.Fatalf("the loaded tool must have executed; got:\n%s", txt)
-	}
-	if n := d.execs(); n != 1 {
-		t.Fatalf("the deferred tool must execute exactly once, executed %d", n)
+	if d.execs() != 1 {
+		t.Fatalf("exactly one execution was expected, got %d", d.execs())
 	}
 	if got := d.calls["mcp__t__get"][0]; got != `{"k":"a"}` {
 		t.Fatalf("tool received wrong arguments after repair: %q", got)

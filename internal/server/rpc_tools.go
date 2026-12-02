@@ -113,4 +113,17 @@ func (s *Server) registerTools() {
 	rpc(s, "plugins.info", func(ctx context.Context, _ none) (map[string]any, error) {
 		return map[string]any{"sandboxed": a.Ext.Plugins.Sandboxed()}, nil
 	})
+	// ── toolchains: saved compound tools the agents authored ──
+	rpc(s, "chains.list", func(ctx context.Context, _ none) ([]agent.Toolchain, error) {
+		out, err := a.Engine.Toolchains(ctx)
+		if out == nil {
+			out = []agent.Toolchain{}
+		}
+		return out, err
+	})
+	rpc(s, "chains.delete", func(ctx context.Context, r struct {
+		Name string `json:"name"`
+	}) (bool, error) {
+		return true, a.Engine.DeleteToolchain(ctx, r.Name)
+	})
 }

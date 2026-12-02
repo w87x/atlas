@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -116,8 +117,31 @@ type Env struct {
 	// from this run's initial schema set. tool_search uses it to show the precise
 	// load instruction instead of making the model guess.
 	ToolIsDeferred func(name string) bool
+	// Script is the gated bridge into the engine's tool path that the script runtime
+	// (agent/script.go) calls through — every call a script makes goes through the
+	// same mounting, confirmation, taint and loop-guard gates as the model's own.
+	// A pointer so the copy of Env a tool call receives shares the run's bridge;
+	// nil where no engine is driving (helpers, some tests).
+	Script *ScriptBridge
 	// Sources are the web sites seen in this run's untrusted output (see memory_store's source_url).
 	Sources *Sources
+}
+
+// ScriptBridge is what a script may do: call tools through the engine's gated path,
+// and list what is callable. SawUntrusted latches when any inner call brought
+// untrusted content into the turn, so the script's own result can be marked.
+type ScriptBridge struct {
+	Call         func(ctx context.Context, name string, args json.RawMessage) (string, error)
+	List         func() []ToolBrief
+	SawUntrusted atomic.Bool
+}
+
+// ToolBrief is one entry of a script's tool catalog: what it is, in one line,
+// and whether tools.calls may run it in parallel with others.
+type ToolBrief struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Parallel    bool   `json:"parallel"`
 }
 
 // ErrNeedsInput is returned by Env.Ask in sub-agents: the run should end and the

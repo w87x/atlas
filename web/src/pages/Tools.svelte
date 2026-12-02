@@ -121,8 +121,7 @@
   // ── skills ──
   let skills = $state([]);
   // ── runtime plugins: Python tools agents wrote; nothing runs until you have read and approved the code ──
-  let plugins = $state([]);
-  let plInfo = $state({ sandboxed: true });
+  let plugins = $state([]);  let plInfo = $state({ sandboxed: true });
   let plOpen = $state(false);
   let plView = $state(null);
   async function loadPl() { plugins = (await call('plugins.list', {}, { quiet: true })) || []; plInfo = (await call('plugins.info', {}, { quiet: true })) || plInfo; }
@@ -131,6 +130,18 @@
   async function setPl(p, status) { if (await call('plugins.status', { id: p.id, status })) { toast(status === 'approved' ? `plugin_${p.name} approved` : status === 'disabled' ? `plugin_${p.name} switched off` : 'Updated'); plOpen = false; loadPl(); S.tools = null; } }
   async function delPl(p) { if (await confirmBox({ title: 'Delete plugin', text: `plugin_${p.name}`, ok: 'Delete', danger: true })) { await call('plugins.delete', { id: p.id }); plOpen = false; loadPl(); S.tools = null; } }
   const plTone = { approved: 'ok', pending: 'attn', disabled: 'mute' };
+
+  // ── toolchains: compound tools the agents distilled out of their own repeated workflows ──
+  let chains = $state([]);
+  let chOpen = $state(false);
+  let chView = $state(null);
+  async function loadCh() { chains = (await call('chains.list', {}, { quiet: true })) || []; }
+  $effect(() => { loadCh(); });
+  async function viewCh(c) { chView = c; chOpen = true; }
+  async function delCh(c) {
+    if (await confirmBox({ title: 'Delete toolchain', text: `${c.name} — agents can re-author it on request`, ok: 'Delete', danger: true })) { await call('chains.delete', { name: c.name }); chOpen = false; loadCh(); loadT(); }
+  }
+  const chParams = (c) => c.params?.length ? c.params.map((p) => p.name + (p.required ? '' : '?')).join(', ') : '—';
   let hubs = $state([]);
   let skOpen = $state(false);
   let sk = $state(null);
@@ -202,7 +213,7 @@
 </script>
 
 <div class="pg">
-  <Tabs tabs={[{ id: 'tools', label: 'Tools', badge: tools.length }, { id: 'mcp', label: 'MCP servers', badge: servers.length }, { id: 'skills', label: 'Skills', badge: skills.length }, { id: 'plugins', label: 'Plugins', badge: plugins.filter((p) => p.status === 'pending').length || plugins.length || '' }]} bind:active={tab} />
+  <Tabs tabs={[{ id: 'tools', label: 'Tools', badge: tools.length }, { id: 'mcp', label: 'MCP servers', badge: servers.length }, { id: 'skills', label: 'Skills', badge: skills.length }, { id: 'chains', label: 'Chains', badge: chains.length || '' }, { id: 'plugins', label: 'Plugins', badge: plugins.filter((p) => p.status === 'pending').length || plugins.length || '' }]} bind:active={tab} />
 
   {#if tab === 'tools'}
     <div class="bar">
@@ -280,6 +291,23 @@
         <Empty>no MCP servers — tools from MCP servers appear as deferred tools and load on demand</Empty>
       {/each}
     </div>
+  {:else if tab === 'chains'}
+    <div class="bar"><span class="sm mute">Compound tools the agents authored out of their own repeated workflows — a saved script over the existing tools, injected into the agent loop as one call. Every inner call keeps its normal rules: confirmations still ask, web results still taint the turn.</span></div>
+    <Panel flush grow>
+      <div class="scroll"><table class="t">
+        <thead><tr><th>Toolchain</th><th>What it does</th><th>Params</th><th>By</th><th></th></tr></thead>
+        <tbody>
+          {#each chains as c (c.name)}
+            <tr class="click" onclick={() => viewCh(c)}>
+              <td class="hi">{c.name}</td><td class="dim">{c.description}</td>
+              <td class="sm nowrap">{chParams(c)}</td>
+              <td class="dim">{c.created_by || '—'}</td>
+              <td class="end nowrap"><Button size="sm" variant="ghost">View</Button></td>
+            </tr>
+          {:else}<tr><td colspan="5"><Empty>no toolchains — ask an agent to make one for a procedure it keeps repeating</Empty></td></tr>{/each}
+        </tbody>
+      </table></div>
+    </Panel>
   {:else if tab === 'plugins'}
     <div class="bar"><span class="sm mute">Agents can write small Python tools when nothing else fits. Each one waits here until you read its code and approve it; it then runs offline in a sandbox (no network unless it says so, no writes outside its own folder, no access to your secrets).</span></div>
     {#if !plInfo.sandboxed}<div class="sm err">The macOS sandbox is not available on this machine, so plugins are switched off.</div>{/if}
@@ -363,6 +391,18 @@
       {#if plView.status === 'approved'}<Button variant="ghost" onclick={() => setPl(plView, 'disabled')}>Switch off</Button>
       {:else}<Button variant="primary" onclick={() => setPl(plView, 'approved')}>{plView.status === 'pending' ? 'I have read it — approve' : 'Switch on'}</Button>{/if}
     {/if}
+  {/snippet}
+</Modal>
+
+<Modal bind:open={chOpen} title={chView ? chView.name : ''} width={860}>
+  {#if chView}
+    <div class="sm dim">{chView.description}</div>
+    <div class="row"><Badge tone="mute">toolchain</Badge><span class="sm mute">written by {chView.created_by || 'unknown'} · {chView.timeout_s || 120}s limit</span></div>
+    {#if chView.params?.length}<Field label="Parameters"><pre class="code">{JSON.stringify(chView.params, null, 2)}</pre></Field>{/if}
+    <Field label="Code — this exact text is what runs"><pre class="code">{chView.code}</pre></Field>
+  {/if}
+  {#snippet footer()}
+    {#if chView}<Button variant="danger" onclick={() => delCh(chView)}>Delete</Button>{/if}
   {/snippet}
 </Modal>
 

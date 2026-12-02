@@ -154,13 +154,19 @@ func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc 
 		emit("denied", false)
 		return toolResult{text: fmt.Sprintf("Error: %s is reserved and not available in this run.", tc.Name)}
 	}
-	if ar.tools != nil && !ar.tools[tc.Name] { // a tool outside this run's mounted toolset: never run it
+	if ar.tools != nil && !ar.tools[tc.Name] { // a tool outside this run's mounted toolset
 		if env.ToolIsDeferred != nil && env.ToolIsDeferred(tc.Name) && e.Tools.State(tc.Name).Enabled {
-			emit("denied", false, "tool is not mounted")
-			return toolResult{text: fmt.Sprintf("Error: %s exists, but its parameter schema is not mounted in this run yet. Call tool_search with load set to its exact name (load=%s), then call it again.", tc.Name, tc.Name)}
+			// the model named an enabled tool exactly: mount it on the spot and run it. tool_search
+			// is for discovery — its schemas stay hidden until a tool is actually used — not a
+			// tollbooth the run fails at when a job forgets the two-step.
+			if err := env.LoadAssignedTool(tc.Name); err != nil {
+				emit("denied", false, err.Error())
+				return toolResult{text: "Error: " + err.Error()}
+			}
+		} else {
+			emit("denied", false)
+			return toolResult{text: fmt.Sprintf("Error: %s is not available in this run (disabled or not registered).", tc.Name)}
 		}
-		emit("denied", false)
-		return toolResult{text: fmt.Sprintf("Error: %s is not available in this run (disabled or not registered).", tc.Name)}
 	}
 	if !ar.verification.allow(tc.Name) {
 		emit("denied", false, "memory verification budget exhausted")
