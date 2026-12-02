@@ -60,7 +60,7 @@ func New(a *app.App, h *hub.Hub, ui fs.FS) *Server {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/ws", s.Hub)
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "ok") })
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { fmt.Fprintf(w, "ok atlas %s", app.Version) })
 	mux.HandleFunc("/artifacts/", s.serveArtifact)
 	mux.HandleFunc("/oauth/callback", s.oauthCallback)
 	mux.HandleFunc("/", s.serveUI)
