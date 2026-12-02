@@ -23,10 +23,11 @@ type Profile struct {
 	MaxIterations int
 }
 
-// Eight model turns are enough for a focused chat turn: a tool lookup, a few
-// tool/result rounds and a final reply. Longer unattended work keeps its own
-// budget in Run, where a user is not waiting on the conversation.
-var atlas = Profile{Name: AtlasName, Description: "the personal assistant", MaxIterations: 8}
+// A focused chat turn is a handful of tool/result rounds and a reply, but tool-heavy work
+// (files, chains, multi-source checks) runs longer than that: sixteen model turns cover both
+// without inviting a chat to wander. Longer unattended work keeps its own budget in Run, where
+// a user is not waiting on the conversation — and Guardrails.ChatMaxIterations can tune this.
+var atlas = Profile{Name: AtlasName, Description: "the personal assistant", MaxIterations: 16}
 
 // soul renders the agent's persona: fixed duties under the user-configured name, graded
 // response-style traits and bounded freeform notes (settings key "personality"). The internal

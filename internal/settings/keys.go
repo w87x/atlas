@@ -298,6 +298,10 @@ type Guardrails struct {
 	// MaxIterations increased by this percentage (nobody is watching to ask for more time), capped here.
 	AutonomousBoostPct      int `json:"autonomous_boost_pct"`
 	AutonomousMaxIterations int `json:"autonomous_max_iterations"`
+	// ChatMaxIterations overrides the agent's own MaxIterations for interactive chat turns (the
+	// budget a message you type runs on). 0 keeps the built-in default. Chores in the Background
+	// chat and unattended tasks always keep at least their own floor, whatever this says.
+	ChatMaxIterations int `json:"chat_max_iterations"`
 	// ToolFailWarn / ToolFailBlock: a tool that keeps failing inside one run (any arguments) is called out to the model
 	// after this many failures since its last success, and refused for the rest of the run after ToolFailBlock, so the
 	// agent reports the problem instead of burning its budget on variations.

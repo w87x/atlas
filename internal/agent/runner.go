@@ -496,12 +496,21 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 	grCfg := settings.Load(ctx, e.Settings, settings.KeyGuardrails, settings.DefaultGuardrails())
 	maxIter := p.MaxIterations
 	if maxIter <= 0 {
-		maxIter = 8
+		maxIter = 16
+	}
+	// The user's own idea of how long a chat message may run, when set (Settings → Guardrails).
+	if spec.Interactive && grCfg.ChatMaxIterations > 0 {
+		maxIter = grCfg.ChatMaxIterations
 	}
 	// A user-facing chat should be short and decisive. A task that is not being
 	// watched can still use the historic background budget before its separate
 	// autonomous allowance is applied.
 	if !spec.Interactive && spec.Task != nil && maxIter < 24 {
+		maxIter = 24
+	}
+	// Chores in the Background chat are chat turns, but not focused ones: a tracker re-checking its
+	// sources is unattended work wearing a chat's clothes, so it gets the background floor too.
+	if spec.Interactive && spec.Topic == BackgroundTopic && maxIter < 24 {
 		maxIter = 24
 	}
 	// Autonomous work (a cron firing, a standing intent waking its owner) runs unattended: nobody is there

@@ -68,7 +68,7 @@
   let ret = $state({ logs_days: 14, tasks_days: 30, task_statuses: ['done', 'failed', 'cancelled'] });
   const retStatuses = ['done', 'failed', 'cancelled', 'partial'];
   const toggleRetStatus = (s, on) => { const cur = new Set(ret.task_statuses || []); on ? cur.add(s) : cur.delete(s); ret.task_statuses = [...cur]; };
-  let gr = $state({ code_review_off: false, tool_repeat_warn: 3, tool_repeat_abort: 5, text_repeat_abort: 2, tool_fail_warn: 3, tool_fail_block: 6, stall_off: false, stall_min: 20, autonomous_boost_pct: 50, autonomous_max_iterations: 60, task_token_warn: 700000, task_token_max: 1200000 });
+  let gr = $state({ code_review_off: false, tool_repeat_warn: 3, tool_repeat_abort: 5, text_repeat_abort: 2, tool_fail_warn: 3, tool_fail_block: 6, stall_off: false, stall_min: 20, autonomous_boost_pct: 50, autonomous_max_iterations: 60, chat_max_iterations: 0, task_token_warn: 700000, task_token_max: 1200000 });
   // subtasks: whether Atlas may fork short-lived sub-runs of itself, and how far (settings key "subtasks")
   let sub = $state({ enabled: true, max_per_run: 3, max_depth: 1 });
   let nf = $state({ ask: { show: true, external: false }, error: { show: true, external: true }, connection: { show: true, external: false } });
@@ -668,6 +668,7 @@
         </Panel>
         <Panel title="Guardrails · loops" hint="Limits that stop an agent that repeats itself or runs away." id="set.guardrails-loops" collapsible resizable>
           <div class="sm mute">Loop detection: when an agent keeps making the identical tool call, or gets stuck regenerating the same text, it is warned once and then the run is stopped rather than left to burn tokens forever.</div>
+          <Field label="Chat budget (model turns)" hint="how many tool-call rounds one chat message may take before Atlas must wrap up. 0 = the default 16. Chores in the Background chat and unattended tasks always keep at least their own higher floor."><NumberInput bind:value={gr.chat_max_iterations} min={0} max={100} step={4} /></Field>
           <div class="two"><Field label="Warn after (identical tool call)"><NumberInput bind:value={gr.tool_repeat_warn} min={2} max={9} step={1} /></Field>
             <Field label="Stop after"><NumberInput bind:value={gr.tool_repeat_abort} min={2} max={10} step={1} /></Field></div>
           <Field label="Stop after (stuck repeating text)" hint="lower than the tool threshold — regenerating a whole reply is far more expensive than retrying one call"><NumberInput bind:value={gr.text_repeat_abort} min={1} max={5} step={1} /></Field>

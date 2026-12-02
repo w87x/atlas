@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	scriptMaxCalls   = 64        // tool calls one script may make: a runaway loop stops here
+	scriptMaxCalls   = 128       // tool calls one script may make: a runaway loop stops here
 	scriptMaxBatch   = 16        // tools.calls fan-out width
 	scriptMaxOutput  = 64 * 1024 // the result handed back to the model
 	scriptDefaultRun = 120 * time.Second
