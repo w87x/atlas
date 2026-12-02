@@ -39,6 +39,7 @@
     {#if paused.length}<button class="pausedbtn" title={pausedTitle} onclick={() => go('tools')}><Led state="error" pulse size={7} /> {paused.length === 1 ? paused[0].tool + ' paused' : paused.length + ' tools paused'}</button>{/if}
   </div>
   <div class="right">
+    {#if st?.version}<span class="ver" title="atlas v{st.version} — Settings → General → System has the same number; bumped with every shipped round">v{st.version}</span>{/if}
     {#if st && !st.setup}
       {#if tasks.length}<button class="mute lk" title="tasks: waiting for a worker · being worked on · paused until you answer" onclick={() => go('tasks')}>{tasks.join(' · ')}</button>
       {:else}<span class="mute" title="no tasks queued, running or waiting for an answer">tasks idle</span>{/if}
@@ -54,6 +55,8 @@
   .sb { grid-area: sb; display: flex; align-items: center; gap: 14px; padding: 0 10px; background: var(--panel-bg); border-top: 1px solid var(--line-2); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.07em; min-width: 0; overflow: hidden; }
   .leds { display: flex; gap: 12px; flex: none; align-items: center; }
   .clock { color: var(--fg-dim); font-variant-numeric: tabular-nums; letter-spacing: 0.05em; }
+  .ver { color: var(--fg-mute); letter-spacing: 0.05em; }
+  .ver:hover { color: var(--fg-dim); }
   .clock .blink { animation: clockblink 1s step-start infinite; }
   @keyframes clockblink { 50% { opacity: 0; } }
   .led { display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; padding: 0; color: var(--fg-dim); font-size: 10.5px; letter-spacing: 0.07em; text-transform: uppercase; }

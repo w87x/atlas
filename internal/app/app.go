@@ -33,8 +33,10 @@ import (
 )
 
 // Version is overridden at release build time via -ldflags "-X atlas/internal/app.Version=vX.Y.Z"
-// (see .github/workflows/release.yml); a plain `go build` keeps this default.
-var Version = "0.7.11"
+// (see .github/workflows/release.yml); a plain `go build` keeps this default. The number is
+// bumped as we build: a shipped feature round bumps the minor, a fix round the patch — the
+// status bar shows it, so what is running is always one glance away.
+var Version = "0.8.0"
 
 type App struct {
 	Cfg *config.Config
