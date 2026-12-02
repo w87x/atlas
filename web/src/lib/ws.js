@@ -124,13 +124,14 @@ function whenOpen(timeoutMs = 20000) {
   });
 }
 
-// A view-only tab (another tab is the master) may look but not change anything: the store installs a guard
-// that decides per method. It is enforced here because the server does not know which methods write.
+// A view-only tab (another tab is the master) may look but not change anything — except that the
+// window the user is acting in IS the active one, so instead of refusing, it seizes editorship
+// on the spot: the user never sees "this tab is view-only" for typing in a window.
 let guard = null;
 export function setRpcGuard(fn) { guard = fn; }
 
 export async function rpc(method, params = {}) {
-  if (guard) { const why = guard(method); if (why) throw new Error(why); }
+  if (guard) { const why = await guard(method); if (why) throw new Error(why); }
   await whenOpen();
   return new Promise((resolve, reject) => {
     if (!ws || ws.readyState !== 1) return reject(new Error('not connected'));

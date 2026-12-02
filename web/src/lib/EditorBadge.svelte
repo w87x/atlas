@@ -1,7 +1,8 @@
 <script>
   // Which window may change things. Only one Atlas window is the master; every other one is view-only —
-  // it can look at everything (and be a full-screen thinking wall on a second display) but its writing
-  // calls are refused (see the guard in store.svelte.js). Click a view-only badge to take over.
+  // it can look at everything (and be a full-screen thinking wall on a second display). The guard in
+  // store.svelte.js seizes editorship the moment a view-only window acts (focuses an input, writes),
+  // so this badge mostly tells you which window currently holds the pen; click it to take over at once.
   import { S, takeOver, toast } from './store.svelte.js';
   const master = $derived(S.editor.editor);
   async function click() {

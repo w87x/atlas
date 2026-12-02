@@ -75,8 +75,26 @@ const READ_ONLY_OK = new Set(`app.state artifacts.list bookmarks.list briefings.
   plugins.info plugins.list plugins.status processes.list processes.log projects.list providers.list roles.get runs.snapshot search.all settings.get
   setup.info shortcuts.list skills.get skills.hubs skills.list skills.usage tasks.get tasks.list
   telegram.status today.get tools.list tools.arm_suggestions trackers.list trackers.get todos.list llm.health breaker.list core.list`.split(/\s+/));
-setRpcGuard((method) => (S.editor.editor || READ_ONLY_OK.has(method) ? '' : 'This tab is view-only — another window is the master. Use the badge in the corner to make this one the master.'));
+setRpcGuard(async (method) => {
+  if (S.editor.editor || READ_ONLY_OK.has(method)) return '';
+  // a write from this tab means the user is acting here: this is the active window, so take
+  // editorship instead of refusing. The claim's broadcast arrives before its response, so by
+  // the time we re-check, this tab already is the editor and the write goes through.
+  await seizeEditor();
+  if (S.editor.editor) return '';
+  return 'This tab is view-only — another window is the master, and taking over did not go through. Check the connection, or use the badge in the corner.';
+});
 export function takeOver() { return rpc('editor.claim'); }
+// The active window seizes editorship: one claim in flight no matter how many writes or focuses
+// triggered it — the server grants the claim to whoever asks, and tells every other window.
+let seizing = null;
+export function seizeEditor() {
+  if (!seizing) seizing = rpc('editor.claim')
+    .then(() => { if (!S.editor.editor) S.editor = { editor: true, taken: true }; toast('This window is now the master'); })
+    .catch(() => {})
+    .finally(() => { seizing = null; });
+  return seizing;
+}
 // A keyboard shortcut that writes (e.g. quick chat) is a deliberate "I want to act from here" — same
 // intent as clicking the view-only badge, so it should just take over rather than refuse with an error.
 export async function ensureMaster() { if (!S.editor.editor) await takeOver(); }
@@ -186,6 +204,12 @@ function wire() {
     S.editor = e;
     // the editor tab went away: a visible tab takes over instead of leaving everyone read-only
     if (!e.editor && !e.taken && !document.hidden) rpc('editor.claim').catch(() => {});
+  });
+  // the active window seizes on input: focusing an editable field in a view-only tab claims
+  // editorship right away, before any write it precedes could be refused
+  document.addEventListener('focusin', (e) => {
+    const el = e.target;
+    if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) && !S.editor.editor && !document.hidden) seizeEditor();
   });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && !S.editor.editor && !S.editor.taken) rpc('editor.claim').catch(() => {});
