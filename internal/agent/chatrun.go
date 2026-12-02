@@ -25,6 +25,9 @@ func (e *Engine) UserMessage(ctx context.Context, m UserMsg) error {
 	if m.Channel == "" {
 		m.Channel = "web"
 	}
+	if m.Channel == "web" && m.Topic == BackgroundTopic {
+		e.ensureChatRow(ctx, m.Topic, "Background") // the chore chat: exists from its first use
+	}
 	if m.Channel == "web" && m.Topic == "" {
 		e.routeMu.Lock()
 		defer e.routeMu.Unlock()

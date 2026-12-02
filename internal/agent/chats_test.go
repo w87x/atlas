@@ -366,3 +366,42 @@ func TestChatContextTracksTheConversation(t *testing.T) {
 		t.Fatalf("a fresh chat must not inherit another's history: %+v %v", o, err)
 	}
 }
+
+// The background chat: page-triggered chores (tracker refreshes and the like) run in their own
+// conversation. The first message to the background topic creates the chat row with a fixed
+// title, the work lands there, and the main chat stays clean.
+func TestBackgroundChatOwnsTheChores(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.fake.Handler = func(_ map[string]any, _ int) testutil.Reply {
+		return testutil.Reply{Content: "refreshed: nothing changed"}
+	}
+	if err := h.e.UserMessage(ctx, UserMsg{Text: "Refresh the tracker “hosts” now and report what changed.", Topic: BackgroundTopic}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 5*time.Second, func() bool { return !h.e.ChatBusy(ChatKey("web", BackgroundTopic)) })
+	list, err := h.e.Chats(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bg *Chat
+	for i := range list {
+		if list[i].Topic == BackgroundTopic {
+			bg = &list[i]
+		}
+	}
+	if bg == nil {
+		t.Fatalf("the background chat must appear in the list after first use: %+v", list)
+	}
+	if bg.Title != "Background" {
+		t.Fatalf("the background chat keeps its fixed title, got %q", bg.Title)
+	}
+	bgMsgs, err := h.e.ChatHistory(ctx, "web", BackgroundTopic, 10)
+	if err != nil || len(bgMsgs) == 0 {
+		t.Fatalf("the chore's work must land in the background chat: %d messages, %v", len(bgMsgs), err)
+	}
+	mainMsgs, err := h.e.ChatHistory(ctx, "web", "", 10)
+	if err != nil || len(mainMsgs) != 0 {
+		t.Fatalf("the main chat must stay clean of chore chatter: %d messages, %v", len(mainMsgs), err)
+	}
+}

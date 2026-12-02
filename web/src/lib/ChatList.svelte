@@ -16,7 +16,12 @@
   let ticked = $state({});
   let mergeOpen = $state(false);
   let projectsOpen = $state(false);
+  // the one little button everything chat-structural hides behind: new, find, merge, projects.
+  // Its items close the menu on click; find toggles the search row below the head.
+  let menuOpen = $state(false);
+  let findOpen = $state(false);
   let search = $state('');
+  $effect(() => { if (!findOpen) search = ''; });
   let moving = $state(null);
   let moveProject = $state(0);
   const projectOptions = $derived([{ value: 0, label: 'No project' }, ...S.projects.filter((p) => p.status === 'active' && !p.hidden).map((p) => ({ value: p.id, label: p.name }))]);
@@ -55,16 +60,31 @@
 </script>
 
 <aside class="chats">
+  {#if menuOpen}<div class="mback" onclick={() => (menuOpen = false)} oncontextmenu={(e) => e.preventDefault()}></div>{/if}
   <div class="head">
-    <button type="button" class="new" onclick={() => create()} title="Start a new chat: its own conversation, same memory"><Icon name="plus" size={11} /> New chat</button>
-    {#if S.chats.length >= 2 && !showArchived}
-      {#if selecting}
-        <div class="msel"><button type="button" class="mgo" disabled={tickedIds.length < 2} onclick={() => (mergeOpen = true)}>Merge {tickedIds.length || ''} chats…</button><button type="button" class="mx" onclick={toggleSelect}>cancel</button></div>
-      {:else}<button type="button" class="mlink" onclick={toggleSelect} title="Combine several chats into one">merge chats…</button>{/if}
+    {#if selecting}
+      <div class="msel"><button type="button" class="mgo" disabled={tickedIds.length < 2} onclick={() => (mergeOpen = true)}>Merge {tickedIds.length || ''} chats…</button><button type="button" class="mx" onclick={toggleSelect}>cancel</button></div>
+    {:else}
+      <span class="sm mute hlbl">Chats</span>
+      <span class="grow"></span>
+      <button type="button" class="mbtn" onclick={() => (menuOpen = !menuOpen)} title="New chat · find · merge · projects" aria-label="Chat actions" aria-expanded={menuOpen}>
+        <Icon name="plus" size={11} /><span class="caret"></span>
+      </button>
+      {#if menuOpen}
+        <div class="mnu" role="menu">
+          <button type="button" role="menuitem" onclick={() => { menuOpen = false; create(); }}>New chat</button>
+          <button type="button" role="menuitem" onclick={() => { menuOpen = false; findOpen = !findOpen; }} aria-checked={findOpen} title="Search chats and projects">{findOpen ? 'Hide find' : 'Find chats…'}</button>
+          {#if S.chats.length >= 2 && !showArchived}
+            <button type="button" role="menuitem" onclick={() => { menuOpen = false; toggleSelect(); }}>Merge chats…</button>
+          {/if}
+          <button type="button" role="menuitem" onclick={() => { menuOpen = false; projectsOpen = true; }}>Projects…</button>
+        </div>
+      {/if}
     {/if}
-    <button type="button" class="mlink manage" onclick={() => (projectsOpen = true)}>Projects…</button>
   </div>
-  <div class="find"><input bind:value={search} aria-label="Search chats and projects" placeholder="Find chats or projects…" /></div>
+  {#if findOpen}
+    <div class="find"><input bind:value={search} aria-label="Search chats and projects" placeholder="Find chats or projects…" /></div>
+  {/if}
   {#if tickerText}
     <div class="ticker" title={tickerText} aria-label={'Selected chat: ' + tickerText}>
       <span class:roll={tickerRolls}><b>{tickerText}</b>{#if tickerRolls}<b aria-hidden="true">{tickerText}</b>{/if}</span>
@@ -84,9 +104,7 @@
         {:else if c.topic && !showArchived}<span class="acts"><button type="button" class="ibtn sm" title="Move to project" aria-label="Move to project" onclick={(e) => moveDialog(c, e)}>↗</button><button type="button" class="ibtn sm danger" title="Archive" aria-label="archive" onclick={(e) => archiveRow(c, e)}>▭</button><button type="button" class="ibtn sm danger" title="Delete" aria-label="delete" onclick={(e) => deleteRow(c, e)}>×</button></span>{/if}
       </div>
     {/snippet}
-    {#if !showArchived && !search}<div class="section-label">Chats</div>{/if}
-    {#each visible as c (c.id)}{@render chatRow(c)}{:else}<div class="sm mute pad">{search ? 'No matching chats' : showArchived ? 'No archived chats' : 'No chats yet'}</div>{/each}
-  </div>
+    {#each visible as c (c.id)}{@render chatRow(c)}{:else}<div class="sm mute pad">{search ? 'No matching chats' : showArchived ? 'No archived chats' : 'No chats yet'}</div>{/each}  </div>
   {#if tip}
     <div class="tip" style="left:{tip.x}px; top:{tip.y}px">
       <div class="tt">{label(tip.c)}</div>
@@ -106,9 +124,17 @@
 </Modal>
 
 <style>
-  .manage { display: block; }
   .find { padding: 5px 6px; border-bottom: 1px solid var(--line); }
   .find input { width: 100%; box-sizing: border-box; background: var(--bg); color: var(--fg); border: 1px solid var(--line-2); padding: 4px; font: inherit; font-size: var(--fs-sm); }
+  .mback { position: fixed; inset: 0; z-index: 54; } /* click-away for the menu; the menu itself sits above it */
+  .hlbl { letter-spacing: 0.08em; text-transform: uppercase; }
+  .mbtn { display: inline-flex; align-items: center; gap: 2px; background: var(--bg-2); border: 1px solid var(--line-3); color: var(--fg-dim); padding: 2px 5px; cursor: pointer; position: relative; z-index: 55; }
+  .mbtn:hover { border-color: var(--accent); color: var(--accent-hi); }
+  .caret { width: 0; height: 0; border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 3.5px solid currentColor; margin-top: 2px; }
+  .mnu { position: absolute; top: 100%; right: 6px; margin-top: 3px; min-width: 150px; background: var(--bg-1); border: 1px solid var(--line-3); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); z-index: 55; display: flex; flex-direction: column; }
+  .mnu button { background: none; border: 0; border-bottom: 1px solid var(--line-2); color: var(--fg-dim); text-align: left; padding: 5px 9px; font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+  .mnu button:last-child { border-bottom: 0; }
+  .mnu button:hover { background: var(--bg-2); color: var(--fg-hi); }
   .ticker { height: 19px; overflow: hidden; display: flex; align-items: center; border-bottom: 1px solid var(--line-2); background: color-mix(in srgb, var(--bg-2) 75%, transparent); color: var(--fg-mute); font-size: 10px; line-height: 1; white-space: nowrap; }
   .ticker > span { display: inline-flex; align-items: center; min-width: 100%; padding: 0 7px; }
   .ticker b { font-weight: 500; }
@@ -116,19 +142,16 @@
   .ticker .roll b + b { color: var(--fg-dim); }
   @keyframes ticker-roll { 0%, 12% { transform: translateX(0); } 88%, 100% { transform: translateX(calc(-50% - 19px)); } }
   @media (prefers-reduced-motion: reduce) { .ticker .roll { animation: none; } }
-  .section-label { padding: 7px 8px 3px; color: var(--fg-mute); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
   .project-tag { flex: 0 1 auto; min-width: 0; max-width: 66px; padding: 1px 4px; border: 1px solid var(--line-2); border-radius: 3px; color: var(--fg-mute); font-size: 9px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ci:hover .project-tag, .ci.on .project-tag { color: var(--accent-hi); border-color: var(--line-3); }
   .msel { display: flex; gap: 4px; margin-top: 4px; }
   .mgo { flex: 1; background: var(--accent-dim, var(--bg-3)); border: 1px solid var(--accent); color: var(--fg-hi); padding: 3px 6px; cursor: pointer; }
   .mgo:disabled { opacity: 0.5; cursor: default; }
-  .mx, .mlink, .undo { background: none; border: 0; color: var(--fg-mute); font-size: var(--fs-sm); cursor: pointer; }
-  .mlink { margin-top: 4px; padding: 0; } .mlink:hover, .mx:hover, .undo:hover { color: var(--fg); }
+  .mx, .undo { background: none; border: 0; color: var(--fg-mute); font-size: var(--fs-sm); cursor: pointer; }
+  .mx:hover, .undo:hover { color: var(--fg); }
   .undo { border: 1px solid var(--line-2); padding: 0 4px; font-size: 10px; margin-left: auto; }
   .chats { width: 220px; flex: none; display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); background: var(--panel-bg); }
-  .head { padding: 6px; border-bottom: 1px solid var(--line); }
-  .new { width: 100%; background: var(--bg-2); border: 1px solid var(--line-3); color: var(--fg-hi); padding: 4px 8px; cursor: pointer; display: flex; align-items: center; gap: 6px; justify-content: center; }
-  .new:hover { border-color: var(--accent); color: var(--accent-hi); }
+  .head { padding: 6px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 6px; position: relative; }
   .list { flex: 1; min-height: 0; }
   .ci { padding: 0 6px 0 0; height: 24px; border-bottom: 1px solid var(--line-2); cursor: pointer; display: flex; align-items: center; gap: 7px; }
   .ci:hover { background: var(--bg-2); }

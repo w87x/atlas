@@ -67,6 +67,21 @@ func (e *Engine) GetChat(ctx context.Context, topic string) (Chat, error) {
 	return scanChat(e.DB.QueryRow(ctx, `SELECT `+chatCols+` FROM chats c LEFT JOIN memory_banks b ON b.id=c.project_bank_id WHERE c.topic=$1`, topic))
 }
 
+// BackgroundTopic is the chat where page-triggered machine requests run — tracker refreshes and
+// other chores that turn into multi-turn work. Their chatter belongs in its own conversation,
+// not in the main chat the user types in.
+const BackgroundTopic = "background"
+
+// ensureChatRow guarantees the chats row of a fixed system topic exists: idempotent and cheap, so
+// the background chat appears in the list exactly when it is first used. auto_title is false —
+// a generated title must not rename it away from what it is.
+func (e *Engine) ensureChatRow(ctx context.Context, topic, title string) {
+	tag, err := e.DB.Exec(ctx, `INSERT INTO chats(topic,title,auto_title) VALUES($1,$2,false) ON CONFLICT (topic) DO NOTHING`, topic, title)
+	if err == nil && tag.RowsAffected() > 0 {
+		e.Emit("chats.update", map[string]any{"topic": topic})
+	}
+}
+
 // CreateChat opens a new web chat, optionally focused on a project bank.
 func (e *Engine) CreateChat(ctx context.Context, title string, projectBankID int64) (Chat, error) {
 	title = strings.TrimSpace(title)

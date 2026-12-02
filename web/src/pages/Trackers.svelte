@@ -3,7 +3,7 @@
   // ("watch prices for GPUs in tracker 'gpu prices', key item, columns price (number) and stock (bool)").
   // The agent submits snapshots; rows missing from a complete one are kept dimmed, never deleted; alerts
   // are conditions that fire on a real transition. This page reads and deletes — everything else happens in chat.
-  import { S, call, confirmBox, ago, stamp, go, toast, listen, selectChat } from '../lib/store.svelte.js';
+  import { S, call, confirmBox, ago, stamp, go, toast, listen } from '../lib/store.svelte.js';
   import { masonry } from '../lib/masonry.js';
   import Panel from '../lib/ui/Panel.svelte';
   import Button from '../lib/ui/Button.svelte';
@@ -62,19 +62,17 @@
   // ── acting through the assistant, not around it ───────────────────────────
   // Both row removal and a forced refresh are chat instructions, not RPCs: the
   // assistant knows which sources a tracker pulls, what depends on an item
-  // (crons, watches, memory) and can ask before acting. The page just words the
-  // request and walks over to the conversation.
+  // (crons, watches, memory) and can ask before acting. They run in the
+  // Background chat — chore work never fills the main conversation — and the
+  // page does not yank the user away to watch it.
+  const BG = 'background';
   async function askRemove(t, r) {
     if (!(await confirmBox({ title: 'Remove item', text: `Ask the assistant to remove “${r.key}” from “${t.name}” for good? It weighs what depends on the item and may confirm before acting.`, ok: 'Remove', danger: true }))) return;
-    go('chat');
-    await selectChat('');
-    if (await call('chat.send', { text: `Remove the item “${r.key}” from the tracker “${t.name}” completely — not as a missing-mark — and update anything that would re-add it.`, topic: '' })) toast(`Asking the assistant to remove ${r.key}`);
+    if (await call('chat.send', { text: `Remove the item “${r.key}” from the tracker “${t.name}” completely — not as a missing-mark — and update anything that would re-add it.`, topic: BG })) toast(`Asking the assistant to remove ${r.key} — in the Background chat`);
   }
 
   async function askRefresh(t) {
-    go('chat');
-    await selectChat('');
-    if (await call('chat.send', { text: `Refresh the tracker “${t.name}” now: read its schema and current rows, re-check its sources, then submit tracker_snapshot with complete=true only if you verified the full set of rows; use complete=false for partial or unavailable sources. Report what changed and what could not be checked.`, topic: '' })) toast(`Asking the assistant to refresh ${t.name}`);
+    if (await call('chat.send', { text: `Refresh the tracker “${t.name}” now: read its schema and current rows, re-check its sources, then submit tracker_snapshot with complete=true only if you verified the full set of rows; use complete=false for partial or unavailable sources. Report what changed and what could not be checked.`, topic: BG })) toast(`Asking the assistant to refresh ${t.name} — in the Background chat`);
   }
 
   // an image cell, opened full-size
