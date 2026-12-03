@@ -234,6 +234,10 @@ func (s *Service) fireTriggered(ctx context.Context, c Cron, trackerName string,
 	if c.System {
 		priority = systemCronPriority
 	}
-	_, err := s.Tasks.Create(ctx, tasks.Task{FromKind: "cron", FromName: c.Name, ToAgent: "Atlas", Title: title, Input: sb.String() + "\n" + c.Prompt, Priority: priority}, false)
+	// the payload is tracker rows — values scraped off watched pages, chosen by whoever controls
+	// those pages. The fired run must start tainted (the same defence tracker_read applies when
+	// the same values are read back as tool output), or an injected instruction rides the trigger
+	// into an untainted, unattended, budget-boosted run.
+	_, err := s.Tasks.Create(ctx, tasks.Task{FromKind: "cron", FromName: c.Name, ToAgent: "Atlas", Title: title, Input: sb.String() + "\n" + c.Prompt, Priority: priority, Tainted: true}, false)
 	return err
 }

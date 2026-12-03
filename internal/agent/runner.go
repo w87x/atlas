@@ -447,6 +447,9 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 
 	env := &tools.Env{
 		Agent: p.Name, Profile: p, SessionID: sess.ID, Channel: spec.Channel, Topic: spec.Topic,
+		// run-start taint (input or untrusted content still in scope from earlier turns): tools must
+		// see it — ConfirmIfTainted gates and the script bridge key off env.Tainted, not the local
+		Tainted: tainted,
 		Emit:    func(kind string, data any) { e.Emit(kind, data) },
 		Sources: &tools.Sources{},
 	}

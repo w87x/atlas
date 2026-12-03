@@ -36,7 +36,7 @@ type Briefing struct {
 	// ParentCronID links a briefing to the schedule whose run produced it (the scheduler's sweep,
 	// internal/scheduler/jobs.go): its reply is an instruction to act, so the UI offers a "go".
 	ParentCronID int64 `json:"parent_cron_id"`
-	Runnable      bool  `json:"runnable"`
+	Runnable     bool  `json:"runnable"`
 }
 
 const briefingsCols = `id, agent, title, body, importance, status, kind, reply, replied_at, created_at, questions, COALESCE(parent_cron_id,0), subject, COALESCE(superseded_by,0)`

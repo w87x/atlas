@@ -64,6 +64,11 @@ type Task struct {
 	// cleared when it wakes.
 	WakeAt   *time.Time `json:"wake_at,omitempty"`
 	WakeNote string     `json:"wake_note,omitempty"`
+	// Tainted: the run behind this task read untrusted content (a web page, a tracker row, an MCP
+	// server). Set at creation when the spawner already knows (a tracker event firing a cron, a
+	// tainted parent forking a subtask) and at finish from the run result, so taint crosses the
+	// task boundary in both directions instead of dying — or being washed clean — with the run.
+	Tainted bool `json:"tainted,omitempty"`
 }
 
 // Sleeping reports whether the task is queued but waiting for its wake-up time.
@@ -92,12 +97,12 @@ func NewStore(db *pgxpool.Pool) *Store {
 	return &Store{db: db, waiters: map[int64][]chan struct{}{}}
 }
 
-const cols = `id,parent_id,root_id,from_kind,from_name,to_agent,title,input,status,result,error,question,depth,priority,session_id,tokens_in,tokens_out,created_at,started_at,finished_at,restarts,acknowledged_at,notify_topic,wake_at,wake_note`
+const cols = `id,parent_id,root_id,from_kind,from_name,to_agent,title,input,status,result,error,question,depth,priority,session_id,tokens_in,tokens_out,created_at,started_at,finished_at,restarts,acknowledged_at,notify_topic,wake_at,wake_note,tainted`
 
 func scan(r pgx.Row) (Task, error) {
 	var t Task
 	err := r.Scan(&t.ID, &t.ParentID, &t.RootID, &t.FromKind, &t.FromName, &t.ToAgent, &t.Title, &t.Input, &t.Status, &t.Result, &t.Error,
-		&t.Question, &t.Depth, &t.Priority, &t.SessionID, &t.TokensIn, &t.TokensOut, &t.CreatedAt, &t.StartedAt, &t.FinishedAt, &t.Restarts, &t.AcknowledgedAt, &t.NotifyTopic, &t.WakeAt, &t.WakeNote)
+		&t.Question, &t.Depth, &t.Priority, &t.SessionID, &t.TokensIn, &t.TokensOut, &t.CreatedAt, &t.StartedAt, &t.FinishedAt, &t.Restarts, &t.AcknowledgedAt, &t.NotifyTopic, &t.WakeAt, &t.WakeNote, &t.Tainted)
 	return t, err
 }
 
@@ -118,9 +123,9 @@ func (s *Store) Create(ctx context.Context, t Task, running bool) (Task, error) 
 	if t.Title == "" {
 		t.Title = firstLine(t.Input, 80)
 	}
-	row := s.db.QueryRow(ctx, `INSERT INTO tasks(parent_id,root_id,from_kind,from_name,to_agent,title,input,status,depth,priority,session_id,started_at,notify_topic)
-		VALUES($1,COALESCE($2,0),$3,$4,$5,$6,$7,$8,$9,$10,$11, CASE WHEN $8='running' THEN now() END, $12) RETURNING `+cols,
-		t.ParentID, nilIfZero(t.RootID), t.FromKind, t.FromName, t.ToAgent, t.Title, t.Input, status, t.Depth, t.Priority, t.SessionID, t.NotifyTopic)
+	row := s.db.QueryRow(ctx, `INSERT INTO tasks(parent_id,root_id,from_kind,from_name,to_agent,title,input,status,depth,priority,session_id,started_at,notify_topic,tainted)
+		VALUES($1,COALESCE($2,0),$3,$4,$5,$6,$7,$8,$9,$10,$11, CASE WHEN $8='running' THEN now() END, $12,$13) RETURNING `+cols,
+		t.ParentID, nilIfZero(t.RootID), t.FromKind, t.FromName, t.ToAgent, t.Title, t.Input, status, t.Depth, t.Priority, t.SessionID, t.NotifyTopic, t.Tainted)
 	out, err := scan(row)
 	if err != nil {
 		return out, err
@@ -287,14 +292,16 @@ func (s *Store) Breakdown(ctx context.Context, id int64) map[string]int {
 }
 
 // Finish records the outcome and wakes waiters.
-func (s *Store) Finish(ctx context.Context, id int64, status, result, errMsg, question string) error {
+// Finish records a task's outcome. tainted says whether the run read untrusted content — it is
+// what a parent waiting on this task (subtask.go) reads back, and what a resumed run starts from.
+func (s *Store) Finish(ctx context.Context, id int64, status, result, errMsg, question string, tainted bool) error {
 	result, errMsg, question = textutil.Clean(result), textutil.Clean(errMsg), textutil.Clean(question)
 	var fin any
 	if status == Done || status == Failed || status == Cancelled {
 		fin = time.Now()
 	}
-	t, err := scan(s.db.QueryRow(ctx, `UPDATE tasks SET status=$2,result=$3,error=$4,question=$5,finished_at=$6 WHERE id=$1 RETURNING `+cols,
-		id, status, result, errMsg, question, fin))
+	t, err := scan(s.db.QueryRow(ctx, `UPDATE tasks SET status=$2,result=$3,error=$4,question=$5,finished_at=$6,tainted=$7 WHERE id=$1 RETURNING `+cols,
+		id, status, result, errMsg, question, fin, tainted))
 	if err != nil {
 		return err
 	}
@@ -349,7 +356,8 @@ func (s *Store) CloseOrphans(ctx context.Context) { s.closeWaitingChildren(ctx, 
 
 // Cancel marks a queued/running/waiting task cancelled (a running one also gets its context cancelled by the orchestrator).
 func (s *Store) Cancel(ctx context.Context, id int64) error {
-	return s.Finish(ctx, id, Cancelled, "", "cancelled by user", "")
+	t, _ := s.Get(ctx, id) // cancelling must not launder the run's taint away
+	return s.Finish(ctx, id, Cancelled, "", "cancelled by user", "", t.Tainted)
 }
 
 // Wait blocks until the task leaves running/queued (done, failed, cancelled or waiting_input).

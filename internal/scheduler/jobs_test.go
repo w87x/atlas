@@ -41,7 +41,7 @@ func mkRun(t *testing.T, s *Service, from, status, result string) int64 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Tasks.Finish(ctx, x.ID, status, result, "", ""); err != nil {
+	if err := s.Tasks.Finish(ctx, x.ID, status, result, "", "", false); err != nil {
 		t.Fatal(err)
 	}
 	return x.ID

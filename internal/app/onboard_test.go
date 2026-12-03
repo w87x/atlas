@@ -81,7 +81,7 @@ func TestPostSetupInterviewQueuedOnce(t *testing.T) {
 	}
 
 	// the queued one is answered (done) and marked onboarded: the trigger stays silent afterwards
-	if err := a.Tasks.Finish(ctx, x.ID, tasks.Done, "thanks — noted", "", ""); err != nil {
+	if err := a.Tasks.Finish(ctx, x.ID, tasks.Done, "thanks — noted", "", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Settings.Set(ctx, settings.KeyOnboarding, settings.Onboarding{Done: true}); err != nil {
@@ -109,7 +109,7 @@ func TestTeachButtonDispatchPath(t *testing.T) {
 	if _, err := a.QueueInterview(ctx); err == nil {
 		t.Fatal("a second interview while one is underway must be refused")
 	}
-	if err := a.Tasks.Finish(ctx, first.ID, tasks.Done, "thanks — noted", "", ""); err != nil {
+	if err := a.Tasks.Finish(ctx, first.ID, tasks.Done, "thanks — noted", "", "", false); err != nil {
 		t.Fatal(err)
 	}
 	again, err := a.QueueInterview(ctx)
@@ -165,7 +165,7 @@ func TestInterviewAnswersBecomeUserFacts(t *testing.T) {
 		"Homelab: DS923+ with a couple of VMs\nMedia: Confirm, then download (Recommended)\nReach: In-app bell (Recommended)\nLimits: never touch the DSM Settings app\nName: X-99")
 	ask("Which VM runs the indexers?", "the one called media")
 
-	if err := a.Tasks.Finish(ctx, x.ID, tasks.Done, "Thank you — noted.", "", ""); err != nil {
+	if err := a.Tasks.Finish(ctx, x.ID, tasks.Done, "Thank you — noted.", "", "", false); err != nil {
 		t.Fatal(err)
 	}
 	out, err := a.Tasks.Get(ctx, x.ID)

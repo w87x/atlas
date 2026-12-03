@@ -51,7 +51,7 @@ func fixtureTask(t *testing.T, a *App, status, input, result string, msgs []agen
 			t.Fatal(err)
 		}
 	}
-	if err := a.Tasks.Finish(ctx, task.ID, status, result, "", ""); err != nil {
+	if err := a.Tasks.Finish(ctx, task.ID, status, result, "", "", false); err != nil {
 		t.Fatal(err)
 	}
 	task, err = a.Tasks.Get(ctx, task.ID)

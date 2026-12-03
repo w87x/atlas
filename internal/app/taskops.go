@@ -29,7 +29,7 @@ func (a *App) AnswerTask(ctx context.Context, id int64, answer string) (*tasks.T
 	if err != nil {
 		return nil, err
 	}
-	_ = a.Tasks.Finish(ctx, t.ID, tasks.Done, fmt.Sprintf("answered — continued as task #%d", nt.ID), "", "")
+	_ = a.Tasks.Finish(ctx, t.ID, tasks.Done, fmt.Sprintf("answered — continued as task #%d", nt.ID), "", "", t.Tainted)
 	// the continuation must not also ask for the same answer and wait forever; the session history carries it
 	// if the run asks again, the ordinary waiting_input flow handles it like any other question.
 	out, err := a.Tasks.Get(ctx, nt.ID)

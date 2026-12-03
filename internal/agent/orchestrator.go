@@ -168,7 +168,7 @@ func (e *Engine) ReapLostTasks(ctx context.Context) int {
 		if working {
 			continue
 		}
-		if err := e.Tasks.Finish(ctx, id, tasks.Failed, "", "lost: its run ended without recording a result", ""); err == nil {
+		if err := e.Tasks.Finish(ctx, id, tasks.Failed, "", "lost: its run ended without recording a result", "", false); err == nil {
 			n++
 		}
 	}
@@ -202,7 +202,7 @@ func (e *Engine) RunTask(ctx context.Context, t tasks.Task, o TaskOpts) tasks.Ta
 			out, _ := e.Tasks.Get(ctx, t.ID)
 			return out
 		}
-		_ = e.Tasks.Finish(ctx, t.ID, st, "", err.Error(), "")
+		_ = e.Tasks.Finish(ctx, t.ID, st, "", err.Error(), "", t.Tainted)
 		out, _ := e.Tasks.Get(ctx, t.ID)
 		return out
 	}
@@ -256,7 +256,10 @@ func (e *Engine) RunTask(ctx context.Context, t tasks.Task, o TaskOpts) tasks.Ta
 		prov = "system"
 	}
 	spec := RunSpec{Profile: p, Session: sess, Task: &t, Input: input, Provenance: prov,
-		Channel: "task", Interactive: t.Depth == 0 && (t.FromKind == "user" || t.FromKind == "telegram")}
+		Channel: "task", Interactive: t.Depth == 0 && (t.FromKind == "user" || t.FromKind == "telegram"),
+		// a task born tainted (a tracker event fired a cron, a tainted parent forked a subtask)
+		// starts its run that way, so its own gates arm — taint must not reset at the task boundary
+		Tainted: t.Tainted}
 	if t.Depth > 0 {
 		// a spawned sub-run (see subtask.go): it owes its parent one finished answer and cannot
 		// reach the user; the preamble is derived from the task tree, so a restarted or woken
@@ -279,15 +282,15 @@ func (e *Engine) RunTask(ctx context.Context, t tasks.Task, o TaskOpts) tasks.Ta
 	}
 	switch {
 	case res.NeedsInput != "":
-		_ = e.Tasks.Finish(ctx, t.ID, tasks.WaitingInput, res.Text, "", res.NeedsInput)
+		_ = e.Tasks.Finish(ctx, t.ID, tasks.WaitingInput, res.Text, "", res.NeedsInput, res.Tainted)
 	case res.Aborted != "": // budget exhausted or stopped by the loop guard: a partial result, not a real answer
-		_ = e.Tasks.Finish(ctx, t.ID, tasks.Partial, res.Text, res.Aborted, "")
+		_ = e.Tasks.Finish(ctx, t.ID, tasks.Partial, res.Text, res.Aborted, "", res.Tainted)
 		e.maybeReviseSkill(ctx, t, res, skillCovered) // a skill this run was given gets a chance to learn from it
 		if t.Depth == 0 && (t.FromKind == "user" || t.FromKind == "telegram") {
 			e.NotifyHousekeeping(ctx, "error", p.Name+": stopped before finishing", Notice{Agent: p.Name, Level: "attention", Text: fmt.Sprintf("“%s” stopped before finishing (%s). Open Today → Needs your attention to review what happened and choose how to proceed.", textutil.Brief(t.Title, 60), res.Aborted)}, false)
 		}
 	default:
-		_ = e.Tasks.Finish(ctx, t.ID, tasks.Done, res.Text, "", "")
+		_ = e.Tasks.Finish(ctx, t.ID, tasks.Done, res.Text, "", "", res.Tainted)
 		e.maybeLearnSkill(ctx, t, res, skillCovered)
 		e.maybeReviseSkill(ctx, t, res, skillCovered) // only when the answer itself says the skill did not work (skillrevise.go)
 	}

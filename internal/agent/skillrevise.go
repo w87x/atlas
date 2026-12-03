@@ -46,6 +46,12 @@ func (e *Engine) maybeReviseSkill(ctx context.Context, t tasks.Task, res *RunRes
 	if e.Skills == nil || !covered || res == nil || e.llmDown() {
 		return
 	}
+	// a run that read untrusted content must not rewrite a skill: the "what went wrong" report is
+	// composed from its own tainted output, and the rewritten body is injected with "Follow it"
+	// into every future matching task — the same persistence vector skill_write refuses outright
+	if res.Tainted {
+		return
+	}
 	rev, ok := e.Skills.(skillReviser)
 	if !ok {
 		return

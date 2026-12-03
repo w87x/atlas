@@ -370,9 +370,9 @@ func TestHeartbeatRoundTrip(t *testing.T) {
 		t.Fatalf("the beat must show up in the state's recent beats: %v", st["beats"])
 	}
 	news, _ := s.Tasks.Create(ctx, tasks.Task{FromKind: "cron", FromName: HeartbeatName, ToAgent: "Atlas", Title: HeartbeatName, Input: "x"}, false)
-	_ = s.Tasks.Finish(ctx, news.ID, tasks.Done, "New episode of X is out", "", "")
+	_ = s.Tasks.Finish(ctx, news.ID, tasks.Done, "New episode of X is out", "", "", false)
 	silent, _ := s.Tasks.Create(ctx, tasks.Task{FromKind: "cron", FromName: HeartbeatName, ToAgent: "Atlas", Title: HeartbeatName, Input: "y"}, false)
-	_ = s.Tasks.Finish(ctx, silent.ID, tasks.Done, "all quiet, NO_REPLY", "", "")
+	_ = s.Tasks.Finish(ctx, silent.ID, tasks.Done, "all quiet, NO_REPLY", "", "", false)
 	if recent := s.heartbeatRecent(ctx); !strings.Contains(recent, "ALREADY TOLD THE USER") || !strings.Contains(recent, "New episode of X is out") || strings.Contains(recent, "all quiet") {
 		t.Fatalf("recent beats must quote told news and skip silent ones: %q", recent)
 	}

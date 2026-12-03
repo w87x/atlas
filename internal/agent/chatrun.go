@@ -194,10 +194,10 @@ func (e *Engine) chatLoop(ctx context.Context, m UserMsg, images []int64, key st
 		switch {
 		case err != nil && errors.Is(err, context.Canceled):
 			e.logChat(ctx, "system", "", "Stopped.", m.Channel, m.Topic, task.ID)
-			_ = e.Tasks.Finish(ctx, task.ID, tasks.Cancelled, "", "stopped by user", "")
+			_ = e.Tasks.Finish(ctx, task.ID, tasks.Cancelled, "", "stopped by user", "", false)
 		case err != nil:
 			e.logChat(ctx, "system", "", "Error: "+err.Error(), m.Channel, m.Topic, task.ID)
-			_ = e.Tasks.Finish(ctx, task.ID, tasks.Failed, "", err.Error(), "")
+			_ = e.Tasks.Finish(ctx, task.ID, tasks.Failed, "", err.Error(), "", false)
 		default:
 			text := res.Text
 			if res.NeedsInput != "" {
@@ -222,7 +222,7 @@ func (e *Engine) chatLoop(ctx context.Context, m UserMsg, images []int64, key st
 			if res.Aborted != "" {
 				status, reason = tasks.Partial, res.Aborted
 			}
-			_ = e.Tasks.Finish(ctx, task.ID, status, text, reason, question)
+			_ = e.Tasks.Finish(ctx, task.ID, status, text, reason, question, res.Tainted)
 			if m.Reply != nil {
 				m.Reply(atlas.Name, text)
 			}
@@ -267,7 +267,7 @@ func (e *Engine) QuickAsk(ctx context.Context, text string) (string, error) {
 	res, err := e.Run(ctx, spec)
 	if err != nil {
 		if terr == nil {
-			_ = e.Tasks.Finish(ctx, task.ID, tasks.Failed, "", err.Error(), "")
+			_ = e.Tasks.Finish(ctx, task.ID, tasks.Failed, "", err.Error(), "", false)
 		}
 		return "", err
 	}
@@ -279,7 +279,7 @@ func (e *Engine) QuickAsk(ctx context.Context, text string) (string, error) {
 		out = "(no answer)"
 	}
 	if terr == nil {
-		_ = e.Tasks.Finish(ctx, task.ID, tasks.Done, out, "", "")
+		_ = e.Tasks.Finish(ctx, task.ID, tasks.Done, out, "", "", res.Tainted)
 	}
 	return out, nil
 }

@@ -171,7 +171,8 @@ func (e *Engine) ReconcilePendingAsks(ctx context.Context) (int, error) {
 	n := 0
 	for _, r := range pending {
 		if r.taskID != nil {
-			_ = e.Tasks.Finish(ctx, *r.taskID, tasks.WaitingInput, "", "", parkedQuestion(e.DisplayName(ctx), r.question))
+			tk, _ := e.Tasks.Get(ctx, *r.taskID) // parking a question must not launder the run's taint away
+			_ = e.Tasks.Finish(ctx, *r.taskID, tasks.WaitingInput, "", "", parkedQuestion(e.DisplayName(ctx), r.question), tk.Tainted)
 		}
 		if _, err := e.DB.Exec(ctx, `DELETE FROM pending_asks WHERE id=$1`, r.id); err == nil {
 			n++
@@ -218,7 +219,8 @@ func (e *Engine) parkAsk(ctx context.Context, pa *pendingAsk) bool {
 	name := e.DisplayName(ctx)
 	switch {
 	case e.Tasks != nil && pa.Run.TaskID != 0:
-		if err := e.Tasks.Finish(ctx, pa.Run.TaskID, tasks.WaitingInput, "", "", parkedQuestion(name, pa.Q.Text)); err != nil {
+		tk, _ := e.Tasks.Get(ctx, pa.Run.TaskID) // parking a question must not launder the run's taint away
+		if err := e.Tasks.Finish(ctx, pa.Run.TaskID, tasks.WaitingInput, "", "", parkedQuestion(name, pa.Q.Text), tk.Tainted); err != nil {
 			return false
 		}
 	case pa.Run.ChatChannel != "":

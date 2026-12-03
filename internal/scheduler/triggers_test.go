@@ -183,6 +183,11 @@ func TestFireEventsFiresMatchingCrons(t *testing.T) {
 	if dubTask.Title != "dub hunt · changed 'Breaking Bad'" || dubTask.ToAgent != "Atlas" || dubTask.Status != tasks.Queued || dubTask.Priority != 0 {
 		t.Fatalf("wrong fired-task shape: %+v", dubTask)
 	}
+	// event payloads are web-derived: the fired run must start tainted, or an injected instruction
+	// rides the trigger into an untainted, unattended, budget-boosted run
+	if !dubTask.Tainted || !restockTask.Tainted {
+		t.Fatalf("trigger-fired tasks must be born tainted: %+v %+v", dubTask, restockTask)
+	}
 	if !strings.HasPrefix(dubTask.Input, "## Triggered\nThe tracker 'TV shows' observed:\n- changed 'Breaking Bad': status: upcoming → aired\n") {
 		t.Fatalf("the preamble must list exactly the matched events: %q", dubTask.Input)
 	}
@@ -256,7 +261,7 @@ func TestFireEventsDebounceAndNilSafety(t *testing.T) {
 	if n := fire(); n != 0 {
 		t.Fatalf("fired again at once, the burst must not fire twice: %d", n)
 	}
-	if err := s.Tasks.Finish(ctx, first.ID, tasks.Done, "ok", "", ""); err != nil {
+	if err := s.Tasks.Finish(ctx, first.ID, tasks.Done, "ok", "", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if n := fire(); n != 0 {

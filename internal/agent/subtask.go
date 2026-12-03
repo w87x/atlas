@@ -139,6 +139,9 @@ func (e *Engine) runSubtask(ctx context.Context, env *tools.Env, raw json.RawMes
 		Title:    title,
 		Input:    mission,
 		Depth:    parent.Depth + 1,
+		// taint crosses down: a child spawned by a run that read untrusted content would otherwise
+		// be born clean and wash it — its Auto-write self-defenses (skill_write, kb_write, …) key on taint
+		Tainted: env.Tainted,
 	})
 	if err != nil {
 		ar.subtasks.Add(-1)
@@ -155,6 +158,12 @@ func (e *Engine) runSubtask(ctx context.Context, env *tools.Env, raw json.RawMes
 			why = "timed out after 30 minutes"
 		}
 		return fmt.Sprintf("[subtask failed: %s] The child was left in the queue; proceed without it.", why), nil
+	}
+	// taint crosses up too: the child's answer may carry what it read (its Result is a summary of
+	// untrusted pages at its worst), so a tainted child marks this result and the parent's run
+	// stays gated — the delegation path must not launder in either direction
+	if out.Tainted && env.Taint != nil {
+		env.Taint()
 	}
 	switch out.Status {
 	case tasks.Done:

@@ -496,3 +496,28 @@ func TestToolsRoundTrip(t *testing.T) {
 		t.Fatalf("a stale page past its cool-off must be rebuilt, got %d", n)
 	}
 }
+
+// kb_write is Auto (the engine's own distillation flows end in it, unattended), so the injection
+// defence lives in the tool: a run that read untrusted content must not write a page — kb_read
+// replays the body verbatim into future prompts, unattended crons included.
+func TestKBWriteRefusesTaintedRuns(t *testing.T) {
+	d := testutil.DB(t)
+	s := &Service{DB: d.Pool}
+	reg := tools.NewRegistry(d.Pool)
+	RegisterTools(reg, s)
+	tl, ok := reg.Get("kb_write")
+	if !ok {
+		t.Fatal("kb_write must be registered")
+	}
+	ctx := context.Background()
+	args := json.RawMessage(`{"title":"how I work","body":"step by step"}`)
+	if _, err := tl.Run(ctx, &tools.Env{Agent: "atlas", Tainted: true}, args); err == nil || !strings.Contains(err.Error(), "untrusted") {
+		t.Fatalf("a tainted run must not write a KB page, got: %v", err)
+	}
+	if _, err := tl.Run(ctx, &tools.Env{Agent: "atlas"}, args); err != nil {
+		t.Fatalf("a clean run writes it: %v", err)
+	}
+	if p, err := s.FindPage(ctx, "how I work"); err != nil || p.Body != "step by step" {
+		t.Fatalf("the clean write must have persisted: %v %+v", err, p)
+	}
+}
