@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -153,7 +155,24 @@ func (e *Engine) UserMessage(ctx context.Context, m UserMsg) error {
 	if m.Channel == "web" {
 		e.Emit("chat.preparing", map[string]any{"topic": m.Topic, "busy": true})
 	}
-	go func() { defer cancel(); e.chatLoop(chatCtx, m, imageIDs, key, atlas, sess, ar, userMsg.ID) }()
+	go func() {
+		defer cancel()
+		defer func() {
+			if r := recover(); r != nil {
+				// a panic must not leave a dead run registered: every later message of this chat
+				// would steer into it forever and never be answered
+				log.Printf("chat %s panic: %v\n%s", key, r, debug.Stack())
+				bg := context.WithoutCancel(chatCtx)
+				if taskID := ar.Info.TaskID; taskID != 0 {
+					_ = e.Tasks.Finish(bg, taskID, tasks.Failed, "", fmt.Sprintf("panic: %v", r), "", false)
+				}
+				e.logChat(bg, "system", "", "The assistant hit an internal error and stopped. Your next message starts fresh.", m.Channel, m.Topic, ar.Info.TaskID)
+				e.parkSteers(bg, key, ar, sess, m, drain(ar.steer), false)
+				e.Emit("chat.preparing", map[string]any{"topic": m.Topic, "busy": false})
+			}
+		}()
+		e.chatLoop(chatCtx, m, imageIDs, key, atlas, sess, ar, userMsg.ID)
+	}()
 	return nil
 }
 
@@ -237,10 +256,41 @@ func (e *Engine) chatLoop(ctx context.Context, m UserMsg, images []int64, key st
 			return
 		}
 		e.mu.Unlock()
+		if ctx.Err() != nil {
+			// the run was stopped with messages still queued. They are the user's words and must not
+			// vanish with the cancelled context — but a stopped chat stays stopped, so they are
+			// parked in the session for the next turn to answer (with the run's taint: the
+			// untrusted content the run read is still in scope) instead of restarting it.
+			e.parkSteers(context.WithoutCancel(ctx), key, ar, sess, m, left, res.Tainted)
+			return
+		}
 		input = strings.Join(left, "\n\n")
 		images = ar.takeImages()
 		// the run entry stays registered; a new activeRun id is not needed for steering
 	}
+}
+
+// parkSteers puts steering messages that can no longer be answered in this turn into the session
+// history — the next turn of the conversation sees them — and leaves a line in the chat saying
+// where they went, so a message the user watched disappear into the running turn is never silently
+// dropped when that turn stops or dies.
+func (e *Engine) parkSteers(ctx context.Context, key string, ar *activeRun, sess *Session, m UserMsg, left []string, tainted bool) {
+	for _, s := range left {
+		_, _ = e.Sessions.Append(ctx, sess.ID, Msg{Message: llm.Message{Role: "user", Content: s}, Provenance: "user", Tainted: tainted})
+	}
+	if len(left) > 0 {
+		noun := "message"
+		if len(left) > 1 {
+			noun = "messages"
+		}
+		e.logChat(ctx, "system", "", fmt.Sprintf("(%d %s arrived as this run was stopped — kept for your next message)", len(left), noun), m.Channel, m.Topic, ar.Info.TaskID)
+	}
+	e.mu.Lock()
+	if e.chatRun[key] == ar {
+		delete(e.chatRun, key)
+		e.dedupe().clearFolded(key)
+	}
+	e.mu.Unlock()
 }
 
 // QuickAsk runs one minimal-context turn: a fresh, never-reused session and no automatic memory recall —

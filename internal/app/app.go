@@ -36,7 +36,7 @@ import (
 // (see .github/workflows/release.yml); a plain `go build` keeps this default. The number is
 // bumped as we build: a shipped feature round bumps the minor, a fix round the patch — the
 // status bar shows it, so what is running is always one glance away.
-var Version = "0.8.5"
+var Version = "0.8.6"
 
 type App struct {
 	Cfg *config.Config

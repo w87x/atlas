@@ -362,10 +362,14 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 		return res, err
 	}
 	// taint: the run starts tainted when the input is, or when untrusted content is
-	// still in scope since the last trusted user message.
+	// still in scope since the last user message that began a turn of the user's own. A steering
+	// message does NOT clear taint (see the drain below: the untrusted content is still in the
+	// context window, whatever the user says next) — so a steer that landed in a tainted run is
+	// stored tainted, and this scan must not stop at it, or the next run would start clean while
+	// the poisoned content is still in view.
 	tainted := spec.Tainted
 	for i := len(history) - 1; i >= 0 && !tainted; i-- {
-		if history[i].Provenance == "user" {
+		if history[i].Provenance == "user" && !history[i].Tainted {
 			break
 		}
 		tainted = history[i].Tainted
@@ -577,8 +581,10 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 		}
 		// steering: user messages that arrived while we were working
 		for _, s := range drain(spec.Steer) {
-			_ = add(Msg{Message: llm.Message{Role: "user", Content: s}, Provenance: "user", ImageIDs: ar.takeImages()})
-			// taint stays: the untrusted content is still in the context window, whatever the user says next
+			// Tainted carries the run's taint at the moment the steer was absorbed: the next run's
+			// history scan must not treat this as the user re-establishing a clean frame — the
+			// untrusted content is still in the window, whatever the user says next.
+			_ = add(Msg{Message: llm.Message{Role: "user", Content: s}, Provenance: "user", Tainted: tainted, ImageIDs: ar.takeImages()})
 		}
 		// a background run has a ceiling on what it may read in all (see settings.Guardrails.TaskTokenMax)
 		if !spec.Interactive && grCfg.TaskTokenMax > 0 && res.TokensIn >= grCfg.TaskTokenMax {
