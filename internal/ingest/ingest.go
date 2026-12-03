@@ -619,10 +619,10 @@ func (s *Service) run(ctx context.Context, id int64) {
 	if j.Me != "" {
 		who = fmt.Sprintf("The user is %q — their lines are marked (ME).", j.Me)
 	}
-	trust := 0.65
-	if !chat {
-		trust = 0.6
-	}
+	// A document is untrusted content: it can be crafted by anyone who got a file into the inbox, and
+	// it says for itself which lines are whose ("(ME)") — so nothing learned from it crosses the trust
+	// line on the document's own say-so (0.5). It is stored flagged, retrievable and confirmable.
+	const trust = 0.45
 	var recent []string
 	failures := 0
 	guidance := s.Mem.Guidance(ctx)
@@ -667,16 +667,16 @@ func (s *Service) run(ctx context.Context, id int64) {
 			}
 			bank, conf := otherBank, trust
 			if strings.EqualFold(f.Subject, "user") && j.Me != "" {
-				bank, conf = "user", trust+0.1
+				bank, conf = "user", 0.48 // still below the line: the document says for itself which lines are the user's
 			}
 			if f.Confidence > 0 && f.Confidence < conf {
-				conf = maxf(0.5, f.Confidence)
+				conf = maxf(0.3, f.Confidence)
 			}
-			tags := append([]string{"from-document"}, f.Tags...)
+			tags := append([]string{"from-document", "unverified"}, f.Tags...)
 			if len(tags) > 5 {
 				tags = tags[:5]
 			}
-			res, err := s.Mem.Store(ctx, memory.StoreReq{Bank: bank, Text: text, Tags: tags, Source: "document: " + j.Name, Confidence: conf})
+			res, err := s.Mem.Store(ctx, memory.StoreReq{Bank: bank, Text: text, Tags: tags, Source: "document: " + j.Name + " (tainted)", Confidence: conf})
 			if err == nil && !res.Duplicate {
 				added++
 				recent = append(recent, text)

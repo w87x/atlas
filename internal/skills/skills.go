@@ -384,6 +384,9 @@ func RegisterTools(reg *tools.Registry, s *Store) {
 					if !strings.HasPrefix(p, k.Dir) {
 						return "", errors.New("invalid file")
 					}
+					if fi, err := os.Stat(p); err == nil && fi.Size() > 256*1024 {
+						return "", fmt.Errorf("%s is too large to load whole (%d KB): read it in parts with file_read or shell", a.File, fi.Size()/1024)
+					}
 					b, err := os.ReadFile(p)
 					if err != nil {
 						return "", err

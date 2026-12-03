@@ -157,7 +157,7 @@ func registerCalendar(reg *tools.Registry, st *settings.Store, h *Helper) {
 
 	reg.Register(
 		&tools.Tool{
-			Name: "calendar_list", Category: "calendar", Risk: tools.RiskRead,
+			Name: "calendar_list", Category: "calendar", Risk: tools.RiskRead, Untrusted: true,
 			Description: "List the calendars and reminder lists on this Mac (names, and whether they are writable).",
 			Params:      tools.Obj(""),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

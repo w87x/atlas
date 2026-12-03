@@ -222,7 +222,7 @@ func RegisterTools(reg *tools.Registry, st *settings.Store, h *Helper, dataDir s
 			},
 		},
 		&tools.Tool{
-			Name: "mac_applescript", Category: "macos", Risk: tools.RiskExec,
+			Name: "mac_applescript", Category: "macos", Risk: tools.RiskExec, Untrusted: true,
 			Description: "Run an AppleScript for anything else in the macOS ecosystem (Calendar, Notes, Mail drafts, Finder…). Powerful — use sparingly.",
 			Params:      tools.Obj("script", tools.Str("script", "AppleScript source")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

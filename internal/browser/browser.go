@@ -795,7 +795,7 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 			},
 		},
 		&tools.Tool{
-			Name: "browser_download_wait", Category: "browser", Risk: tools.RiskRead, Auto: true,
+			Name: "browser_download_wait", Category: "browser", Risk: tools.RiskRead, Untrusted: true, Auto: true,
 			Description: "Wait for a file download started in this tab (e.g. by a preceding browser_click on a download link) to finish, then save it as an artifact and return its id/path. Downloads in a browser tab are private to that tab.",
 			Params:      tools.Obj("", tabParam(), tools.Int("timeout_s", "max seconds to wait (default 30)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -918,7 +918,7 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 			},
 		},
 		&tools.Tool{
-			Name: "browser_tab_list", Category: "browser", Risk: tools.RiskRead, Auto: true,
+			Name: "browser_tab_list", Category: "browser", Risk: tools.RiskRead, Untrusted: true, Auto: true,
 			Description: "List every open browser tab (id, URL, title) — including ones other tasks left open — so you can target one explicitly with 'tab' instead of guessing.",
 			Params:      tools.Obj(""),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

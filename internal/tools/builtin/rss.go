@@ -157,6 +157,16 @@ func registerRSS(reg *tools.Registry, d Deps) {
 			if err != nil {
 				return "", err
 			}
+			// same egress rule as web_fetch: a feed URL's query string carries whatever it carries to
+			// the feed's owner, and a page read in this task could have supplied it
+			if env.Tainted {
+				if what, bad := netguard.Egress(a.URL); bad {
+					if err := tools.Confirm(ctx, env, "rss_read", "reading a feed whose address carries "+what,
+						fmt.Sprintf("%s wants to read a feed whose URL contains %s. Untrusted content is in this turn's context — a page could have asked for exactly this request to carry that data out of the machine. Allow it only if the user asked for it.", env.Agent, what)); err != nil {
+						return "", err
+					}
+				}
+			}
 			title, items, err := ReadFeedAllow(ctx, a.URL, a.Limit, d.allowPrivate(ctx))
 			if err != nil {
 				return "", err

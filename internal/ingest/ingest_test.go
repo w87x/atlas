@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -81,7 +82,8 @@ func TestParsesTelegramHTMLAndWhatsAppAndPlainLogs(t *testing.T) {
 }
 
 // The job reads each slice with the model, files facts about the user under the user bank and the rest under
-// a bank named after the chat, keeps the source and a moderate trust, and can be resumed.
+// a bank named after the chat, keeps the source, and — a document being untrusted content — leaves every
+// fact below the trust line, flagged unverified, until the user (or a clean corroboration) vouches for it.
 func TestIngestJobTeachesMemoryFromAChat(t *testing.T) {
 	ctx := context.Background()
 	s, fake, dir := newIngest(t)
@@ -125,8 +127,11 @@ func TestIngestJobTeachesMemoryFromAChat(t *testing.T) {
 		t.Fatalf("project facts %d, user facts %d", len(pf), len(uf))
 	}
 	for _, f := range append(pf, uf...) {
-		if f.Confidence < 0.5 || f.Confidence > 0.8 || !strings.HasPrefix(f.Source, "document: result.json") {
-			t.Fatalf("fact provenance: %+v", f)
+		if f.Confidence >= 0.5 || !strings.HasPrefix(f.Source, "document: result.json (tainted)") {
+			t.Fatalf("a document's facts stay below the trust line, flagged with their provenance: %+v", f)
+		}
+		if !slices.Contains(f.Tags, "unverified") {
+			t.Fatalf("a document's facts stay flagged unverified: %+v", f)
 		}
 	}
 }

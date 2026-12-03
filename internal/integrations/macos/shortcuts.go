@@ -292,7 +292,7 @@ func registerShortcuts(reg *tools.Registry, dataDir string) {
 			},
 		},
 		&tools.Tool{
-			Name: "shortcuts_run", Category: "macos", Risk: tools.RiskExec,
+			Name: "shortcuts_run", Category: "macos", Risk: tools.RiskExec, Untrusted: true,
 			Description: "Run one of the user's Apple Shortcuts, optionally passing text as its input, and return its text output. A shortcut can do anything the user allowed it to (send messages, change settings…): only run ones that fit the request.",
 			Params: tools.Obj("name", tools.Str("name", "shortcut name (see shortcuts_list)"), tools.Str("input", "text given to the shortcut as input (optional)"),
 				tools.Int("timeout_s", "give up after this many seconds (default 120, max 600)")),

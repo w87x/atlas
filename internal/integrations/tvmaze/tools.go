@@ -81,7 +81,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 		},
 
 		&tools.Tool{
-			Name: "tv_list_shows", Category: "tvmaze", Risk: tools.RiskRead,
+			Name: "tv_list_shows", Category: "tvmaze", Risk: tools.RiskRead, Untrusted: true,
 			Description: "List the currently tracked shows with their TVMaze IDs.",
 			Params:      tools.Obj(""),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

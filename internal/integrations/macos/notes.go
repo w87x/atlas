@@ -267,6 +267,9 @@ func registerNotes(reg *tools.Registry) {
 				if err := installed(); err != nil {
 					return "", err
 				}
+				if err := tools.ConfirmIfTainted(ctx, env, "notes_search", "your Apple Notes"); err != nil { // a page must not be able to direct reads of the user's notes
+					return "", err
+				}
 				a, err := tools.Decode[struct {
 					Query string
 					Limit int
@@ -297,6 +300,9 @@ func registerNotes(reg *tools.Registry) {
 				if err := installed(); err != nil {
 					return "", err
 				}
+				if err := tools.ConfirmIfTainted(ctx, env, "notes_recent", "your Apple Notes"); err != nil { // a page must not be able to direct reads of the user's notes
+					return "", err
+				}
 				a, err := tools.Decode[struct {
 					Limit int
 				}](raw)
@@ -321,6 +327,9 @@ func registerNotes(reg *tools.Registry) {
 			Params:      tools.Obj("id", tools.Str("id", "note id from notes_search/notes_recent")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				if err := installed(); err != nil {
+					return "", err
+				}
+				if err := tools.ConfirmIfTainted(ctx, env, "notes_read", "your Apple Notes"); err != nil { // a page must not be able to direct reads of the user's notes
 					return "", err
 				}
 				a, err := tools.Decode[struct {

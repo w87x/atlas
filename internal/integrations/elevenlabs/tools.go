@@ -80,7 +80,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 			},
 		},
 		&tools.Tool{
-			Name: "voice_list", Category: "voice", Risk: tools.RiskRead,
+			Name: "voice_list", Category: "voice", Risk: tools.RiskRead, Untrusted: true,
 			Description: "List the ElevenLabs voices available to the user (name, gender/accent/use-case labels).",
 			Params:      tools.Obj(""),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

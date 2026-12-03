@@ -316,6 +316,9 @@ func registerMusic(reg *tools.Registry) {
 				if err := installed(); err != nil {
 					return "", err
 				}
+				if err := tools.ConfirmIfTainted(ctx, env, "music_search", "your Music library"); err != nil { // a page must not be able to direct reads of the user's library
+					return "", err
+				}
 				a, err := tools.Decode[struct {
 					Query string
 					Limit int

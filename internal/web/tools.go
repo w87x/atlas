@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"atlas/internal/netguard"
 	"atlas/internal/settings"
 	"atlas/internal/tools"
 )
@@ -218,6 +219,18 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 				}](raw)
 				if err != nil {
 					return "", err
+				}
+				// the query string of a GET request is an exfiltration channel: a page read in this
+				// task could have asked for exactly this fetch to send a credential or the layout of
+				// the user's network out of the machine. A clean run is the user's own intent; a
+				// tainted one must explain itself.
+				if env.Tainted {
+					if what, bad := netguard.Egress(a.URL); bad {
+						if err := tools.Confirm(ctx, env, "web_fetch", "fetching a page whose address carries "+what,
+							fmt.Sprintf("%s wants to fetch a URL containing %s. Untrusted content is in this turn's context — a page could have asked for exactly this fetch to carry that data out of the machine. Allow it only if the user asked for this fetch.", env.Agent, what)); err != nil {
+							return "", err
+						}
+					}
 				}
 				guardNote := ""
 				archived := a.ArchiveSource != "" || a.ArchiveDate != "" || a.ArchiveTimestamp != "" || a.ArchiveCollection != ""

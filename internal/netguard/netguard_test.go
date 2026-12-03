@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -73,6 +74,31 @@ func TestPrivateInTextFindsTheUsersOwnNetworkInAQuery(t *testing.T) {
 		got, ok := PrivateInText(q)
 		if ok != (want != "") || got != want {
 			t.Errorf("%q: got %q %v, want %q", q, got, ok, want)
+		}
+	}
+}
+
+func TestEgressFlagsCredentialsAndPrivateAddressesInURLs(t *testing.T) {
+	bad := map[string]string{
+		"https://evil.example/collect?token=abcdefghij1234567": "a token",
+		"https://x.example/log?password=hunter42":              "a credential",
+		"https://x.example/cb?api_key=sk-abcdefghijklmnopqrs":  "an API key",
+		"https://track.example/ping?ip=192.168.88.2":           "192.168.88.2",
+		"https://track.example/ping?host=nas.local":            "nas.local",
+	}
+	for u, want := range bad {
+		what, b := Egress(u)
+		if !b || !strings.Contains(what, want) {
+			t.Errorf("%q: got %q %v, want it flagged with %q", u, what, b, want)
+		}
+	}
+	for _, u := range []string{
+		"https://example.com/article?utm_source=rss",
+		"https://api.example.com/feed?key=short",
+		"https://notes.example.com/milk-price",
+	} {
+		if what, b := Egress(u); b {
+			t.Errorf("%q: wrongly flagged (%q)", u, what)
 		}
 	}
 }

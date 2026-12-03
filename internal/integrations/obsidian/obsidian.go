@@ -277,6 +277,9 @@ func RegisterTools(reg *tools.Registry, v *Vault) {
 			Description: "Search the user's Obsidian vault (ranked by relevance to title and content). Returns note paths with a snippet.",
 			Params:      tools.Obj("query", tools.Str("query", "keywords"), tools.Int("limit", "max notes (default 8)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
+				if err := tools.ConfirmIfTainted(ctx, env, "obsidian_search", "your Obsidian vault"); err != nil { // a page must not be able to direct reads of the user's vault
+					return "", err
+				}
 				a, err := tools.Decode[struct {
 					Query string
 					Limit int
@@ -302,6 +305,9 @@ func RegisterTools(reg *tools.Registry, v *Vault) {
 			Description: "Read a note by its vault-relative path (with or without .md).",
 			Params:      tools.Obj("path", tools.Str("path", "e.g. Projects/Trip plan")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
+				if err := tools.ConfirmIfTainted(ctx, env, "obsidian_read", "your Obsidian vault"); err != nil { // a page must not be able to direct reads of the user's vault
+					return "", err
+				}
 				a, err := tools.Decode[struct{ Path string }](raw)
 				if err != nil {
 					return "", err
@@ -322,6 +328,9 @@ func RegisterTools(reg *tools.Registry, v *Vault) {
 			Description: "List notes and folders in a vault folder (default: vault root).",
 			Params:      tools.Obj("", tools.Str("dir", "vault-relative folder")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
+				if err := tools.ConfirmIfTainted(ctx, env, "obsidian_list", "your Obsidian vault"); err != nil { // a page must not be able to direct reads of the user's vault
+					return "", err
+				}
 				a, err := tools.Decode[struct{ Dir string }](raw)
 				if err != nil {
 					return "", err

@@ -96,7 +96,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 		},
 
 		&tools.Tool{
-			Name: "ds_list", Category: "synology", Risk: tools.RiskRead,
+			Name: "ds_list", Category: "synology", Risk: tools.RiskRead, Untrusted: true,
 			Description: "List Download Station tasks, with a header of current download/upload speeds and " +
 				"per-state task counts. Per task: id, title, status, total size (human-readable), progress %, " +
 				"download/upload speed, destination.",
@@ -205,7 +205,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 		},
 
 		&tools.Tool{
-			Name: "fs_list", Category: "synology", Risk: tools.RiskRead,
+			Name: "fs_list", Category: "synology", Risk: tools.RiskRead, Untrusted: true,
 			Description: "List files/folders on the NAS. " +
 				"Returns full /share/path paths; directories end in /, files do not. " +
 				"When path is omitted, lists all shared folders. " +
@@ -233,7 +233,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 		},
 
 		&tools.Tool{
-			Name: "fs_tree", Category: "synology", Risk: tools.RiskRead, Timeout: 5 * time.Minute,
+			Name: "fs_tree", Category: "synology", Risk: tools.RiskRead, Untrusted: true, Timeout: 5 * time.Minute,
 			Description: "List a folder and its descendants as one full /share/path per line, including the root, like find. " +
 				"Directories (including the root) end in /; files do not. Returned paths can be reused in filesystem tools; folder paths can also be used as ds_add destinations. " +
 				"No sizes, indentation or format option. Use fs_list for metadata. " +
@@ -415,7 +415,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 		},
 
 		&tools.Tool{
-			Name: "fs_task_status", Category: "synology", Risk: tools.RiskRead,
+			Name: "fs_task_status", Category: "synology", Risk: tools.RiskRead, Untrusted: true,
 			Description: "Check whether a background fs_copy/fs_move task (one that outran its 60s wait) has finished.",
 			Params:      tools.Obj("task_id", tools.Str("task_id", "Task id returned by fs_copy or fs_move.")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
