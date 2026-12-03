@@ -579,12 +579,14 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 			res.Aborted = "cancelled"
 			return res, err
 		}
-		// steering: user messages that arrived while we were working
-		for _, s := range drain(spec.Steer) {
-			// Tainted carries the run's taint at the moment the steer was absorbed: the next run's
+		// steering: user messages that arrived while we were working. Everything that piled up before
+		// the run could pick it up is delivered as one note — the model answers the combined intent,
+		// not a fragment of it — and each line still reads as the user's own words.
+		if steers := drain(spec.Steer); len(steers) > 0 {
+			// Tainted carries the run's taint at the moment the steers were absorbed: the next run's
 			// history scan must not treat this as the user re-establishing a clean frame — the
 			// untrusted content is still in the window, whatever the user says next.
-			_ = add(Msg{Message: llm.Message{Role: "user", Content: s}, Provenance: "user", Tainted: tainted, ImageIDs: ar.takeImages()})
+			_ = add(Msg{Message: llm.Message{Role: "user", Content: strings.Join(steers, "\n\n")}, Provenance: "user", Tainted: tainted, ImageIDs: ar.takeImages()})
 		}
 		// a background run has a ceiling on what it may read in all (see settings.Guardrails.TaskTokenMax)
 		if !spec.Interactive && grCfg.TaskTokenMax > 0 && res.TokensIn >= grCfg.TaskTokenMax {

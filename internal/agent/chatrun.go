@@ -275,10 +275,8 @@ func (e *Engine) chatLoop(ctx context.Context, m UserMsg, images []int64, key st
 // where they went, so a message the user watched disappear into the running turn is never silently
 // dropped when that turn stops or dies.
 func (e *Engine) parkSteers(ctx context.Context, key string, ar *activeRun, sess *Session, m UserMsg, left []string, tainted bool) {
-	for _, s := range left {
-		_, _ = e.Sessions.Append(ctx, sess.ID, Msg{Message: llm.Message{Role: "user", Content: s}, Provenance: "user", Tainted: tainted})
-	}
-	if len(left) > 0 {
+	if len(left) > 0 { // merged into one message: the next turn answers the combined intent
+		_, _ = e.Sessions.Append(ctx, sess.ID, Msg{Message: llm.Message{Role: "user", Content: strings.Join(left, "\n\n")}, Provenance: "user", Tainted: tainted})
 		noun := "message"
 		if len(left) > 1 {
 			noun = "messages"

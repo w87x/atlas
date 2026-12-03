@@ -188,6 +188,113 @@ func TestTaintedSteerDoesNotResetRunTaint(t *testing.T) {
 	}
 }
 
+// Steers that pile up while the run is busy are delivered as ONE note when it picks them up: the
+// model answers the combined intent, not a fragment of it — and the session history stays readable.
+func TestQueuedSteersMergeIntoOneMessage(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	sess, err := h.e.Sessions.Create(ctx, AtlasName, "chat", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := h.e.Tasks.Create(ctx, tasks.Task{FromKind: "user", FromName: "user", ToAgent: AtlasName, Input: "MERGE-A check the shed", SessionID: &sess.ID}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steer := make(chan string, 32)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	h.fake.Handler = func(_ map[string]any, call int) testutil.Reply {
+		if call == 0 { // hold the first model call until the test has queued its steers
+			close(started)
+			<-release
+		}
+		return testutil.Reply{Content: "done"}
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.e.Run(ctx, RunSpec{Profile: h.e.profile(ctx), Session: sess, Task: &task, Input: "MERGE-A check the shed", Provenance: "user", Steer: steer})
+		done <- err
+	}()
+	<-started
+	steer <- "MERGE-A also check the basement"
+	steer <- "MERGE-A and the attic while you are up there"
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	ms, err := h.e.Sessions.Messages(ctx, sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var merged int
+	for _, m := range ms {
+		if m.Role == "user" && m.Content == "MERGE-A also check the basement\n\nMERGE-A and the attic while you are up there" {
+			merged++
+		}
+	}
+	if merged != 1 {
+		t.Fatalf("queued steers must reach the model as one merged message, got %d", merged)
+	}
+	for _, frag := range []string{"MERGE-A also check the basement", "MERGE-A and the attic while you are up there"} {
+		var n int
+		for _, m := range ms {
+			if m.Role == "user" && m.Content == frag {
+				n++
+			}
+		}
+		if n != 0 {
+			t.Fatalf("a queued steer must not be stored as its own message: %q found %d times", frag, n)
+		}
+	}
+}
+
+// The same merge applies to steers parked by a stopped run: the next turn answers them as one.
+func TestStoppedRunParksSteersMerged(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.fake.Handler = func(_ map[string]any, _ int) testutil.Reply {
+		return testutil.Reply{Content: "working on it", DelayMS: 2500}
+	}
+	key := ChatKey("web", "")
+	if err := h.e.UserMessage(ctx, UserMsg{Text: "sort the whole garage"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, func() bool { return h.e.ChatBusy(key) })
+	for _, s := range []string{"MERGE-B start with the left shelf", "MERGE-B then the boxes on top"} {
+		if err := h.e.UserMessage(ctx, UserMsg{Text: s}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.e.StopChat(key)
+	waitFor(t, 15*time.Second, func() bool { return !h.e.ChatBusy(key) })
+
+	sess, err := h.e.Sessions.Chat(ctx, "Atlas", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := h.e.Sessions.Messages(ctx, sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parked int
+	for _, m := range ms {
+		if m.Role == "user" && m.Content == "MERGE-B start with the left shelf\n\nMERGE-B then the boxes on top" {
+			parked++
+		}
+	}
+	if parked != 1 {
+		t.Fatalf("parked steers must be kept as one merged message, got %d", parked)
+	}
+	// the chat log still shows each line the user typed, as they typed it
+	for _, s := range []string{"MERGE-B start with the left shelf", "MERGE-B then the boxes on top"} {
+		if n := userRows(t, h, s); n != 1 {
+			t.Fatalf("each steered line must still be logged once, %q got %d rows", s, n)
+		}
+	}
+}
+
 func boolStr(b bool) string {
 	if b {
 		return "true"
