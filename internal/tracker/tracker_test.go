@@ -1276,3 +1276,17 @@ func TestConcurrentSnapshotsSerializeEvenWhenTrackerIsEmpty(t *testing.T) {
 		t.Fatalf("rows: %+v", rows)
 	}
 }
+
+// The alert detail travels through notifications that look like they come from the assistant, so a
+// page-controlled column value is clamped: it cannot carry a whole phishing message.
+func TestAlertDetailClampsPageControlledValues(t *testing.T) {
+	long := strings.Repeat("urgent! reset your password at evil.example ", 20)
+	for _, d := range []string{
+		alertDetail(Alert{Op: "contains", Column: "note"}, "cam", "x", long, nil, false),
+		alertDetail(Alert{Op: "gt", Column: "note"}, "cam", long, 3, long, true),
+	} {
+		if n := len(d); n > 200 {
+			t.Errorf("detail must stay short enough for a notification, got %d: %q", n, d)
+		}
+	}
+}

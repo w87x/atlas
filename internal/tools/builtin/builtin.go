@@ -241,7 +241,7 @@ func DecayBookmarks(ctx context.Context, db *pgxpool.Pool) (decayed, deleted int
 func registerBookmarks(reg *tools.Registry, d Deps) {
 	reg.Register(
 		&tools.Tool{
-			Name: "bookmark_find", Category: "bookmarks", Risk: tools.RiskRead,
+			Name: "bookmark_find", Category: "bookmarks", Risk: tools.RiskRead, Untrusted: true,
 			Description: "Fast-dial: find saved bookmarks (URL + description) by keywords, without a web search.",
 			Params:      tools.Obj("query", tools.Str("query", "keywords"), tools.Int("limit", "max (default 5)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

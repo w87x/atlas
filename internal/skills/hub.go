@@ -299,7 +299,7 @@ func (s *Store) Import(ctx context.Context, h Hub, remotePath, token string, ada
 	if err != nil {
 		return nil, fmt.Errorf("no SKILL.md in %s: %w", remotePath, err)
 	}
-	return s.installImported(ctx, h.Name, path.Base(remotePath), skillMd, adapt, func(dir string) error {
+	return s.installImported(ctx, h.Name, path.Base(remotePath), h.Trusted, skillMd, adapt, func(dir string) error {
 		for _, f := range files {
 			rel := strings.TrimPrefix(f.Path, remotePath+"/")
 			dst := filepath.Join(dir, filepath.Clean("/"+rel))
@@ -320,9 +320,16 @@ func (s *Store) Import(ctx context.Context, h Hub, remotePath, token string, ada
 // installImported registers a fetched skill directory under the data dir: SKILL.md becomes the
 // body, writeFiles materializes the bundled files next to it, and adapt rewrites it for atlas.
 // Both hub kinds end here, so ClawHub skills get the identical install treatment as GitHub ones.
-func (s *Store) installImported(ctx context.Context, hubName, fallbackName string, skillMd []byte, adapt func(context.Context, string) (string, error), writeFiles func(dir string) error) (*Skill, error) {
+// A package from an untrusted hub arrives DISABLED — its body is untrusted content that would be
+// replayed into prompts, so it is enabled only after the user has looked at it — and a package
+// that names itself like an existing skill never replaces it: the hub does not get to decide what
+// the user's own skills say.
+func (s *Store) installImported(ctx context.Context, hubName, fallbackName string, trusted bool, skillMd []byte, adapt func(context.Context, string) (string, error), writeFiles func(dir string) error) (*Skill, error) {
 	_, fm := ParseFrontmatter(string(skillMd))
 	name := SafeName(textutil.FirstNonEmpty(fm["name"], fallbackName))
+	if cur, err := s.Get(ctx, name); err == nil && cur.Source != "hub:"+hubName {
+		return nil, fmt.Errorf("a skill named %q already exists (from %s): the import would overwrite it. Remove or rename it first", name, cur.Source)
+	}
 	dir := filepath.Join(s.dataDir, name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
@@ -330,7 +337,7 @@ func (s *Store) installImported(ctx context.Context, hubName, fallbackName strin
 	if err := writeFiles(dir); err != nil {
 		return nil, err
 	}
-	sk := Skill{Name: name, Description: fm["description"], Body: string(skillMd), Source: "hub:" + hubName, Enabled: true, Dir: dir}
+	sk := Skill{Name: name, Description: fm["description"], Body: string(skillMd), Source: "hub:" + hubName, Enabled: trusted, Dir: dir}
 	if adapt != nil {
 		adapted, err := adapt(ctx, string(skillMd))
 		if err != nil {
@@ -344,6 +351,13 @@ func (s *Store) installImported(ctx context.Context, hubName, fallbackName strin
 	id, err := s.Save(ctx, sk)
 	if err != nil {
 		return nil, err
+	}
+	if !trusted { // Save turns new skills on by default (skill_write's contract); an untrusted hub's import does not
+		if _, err := s.db.Exec(ctx, `UPDATE skills SET enabled=false WHERE id=$1`, id); err != nil {
+			return nil, err
+		}
+	} else if _, err := s.db.Exec(ctx, `UPDATE skills SET enabled=true WHERE id=$1`, id); err != nil {
+		return nil, err // the update path would otherwise keep the row's previous state
 	}
 	return s.GetID(ctx, id)
 }
@@ -362,7 +376,7 @@ func (s *Store) importClawhub(ctx context.Context, h Hub, ref string, adapt func
 		return nil, err
 	}
 	if res.InstallKind == "github" {
-		return s.Import(ctx, Hub{Name: h.Name, Repo: res.Github.Repo, Ref: res.Github.Commit, Enabled: true}, res.Github.Path, "", adapt)
+		return s.Import(ctx, Hub{Name: h.Name, Repo: res.Github.Repo, Ref: res.Github.Commit, Enabled: true, Trusted: h.Trusted}, res.Github.Path, "", adapt)
 	}
 	if res.InstallKind != "archive" {
 		return nil, fmt.Errorf("clawhub: %s cannot be installed (%s)", ref, res.InstallKind)
@@ -375,7 +389,7 @@ func (s *Store) importClawhub(ctx context.Context, h Hub, ref string, adapt func
 	if err != nil {
 		return nil, fmt.Errorf("clawhub %s: %w", ref, err)
 	}
-	return s.installImported(ctx, h.Name, slug, skillMd, adapt, func(dir string) error {
+	return s.installImported(ctx, h.Name, slug, h.Trusted, skillMd, adapt, func(dir string) error {
 		return extractZip(dir, zipBytes, prefix)
 	})
 }

@@ -387,3 +387,51 @@ func TestZipExtraction(t *testing.T) {
 		}
 	}
 }
+
+// An import from an untrusted hub arrives DISABLED — its body is untrusted content that would be
+// replayed into prompts, so it is enabled only after the user has looked at it — and a package
+// that names itself like one of the user's own skills never replaces it.
+func TestImportArrivesDisabledFromUntrustedHubsAndRefusesCollisions(t *testing.T) {
+	d := testutil.DB(t)
+	s := NewStore(d.Pool, t.TempDir())
+	ctx := context.Background()
+	zipBytes := zipFixture(t, map[string]string{"SKILL.md": clawhubSkillMd})
+	fakeHTTP(t, func(r *http.Request) (int, string) {
+		if r.URL.Host != "clawhub.ai" {
+			return 404, ""
+		}
+		if r.URL.Path == "/api/v1/skills/web-scraper/install" {
+			return 200, `{"ok":true,"slug":"web-scraper","installKind":"archive","archive":{"version":"1.0.0","downloadUrl":"https://clawhub.ai/api/v1/download?slug=web-scraper&ownerHandle=steipete&version=1.0.0"}}`
+		}
+		if r.URL.Path == "/api/v1/download" {
+			return 200, string(zipBytes)
+		}
+		return 404, ""
+	})
+	k, err := s.Import(ctx, clawhubPreset(), "steipete/web-scraper", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k.Enabled {
+		t.Fatal("a skill from an untrusted hub must arrive disabled")
+	}
+	// once the hub is trusted, the same import is enabled (and updates the row in place)
+	if _, err := s.SaveHub(ctx, Hub{ID: clawhubID, Name: "clawhub", Repo: "https://clawhub.ai", Trusted: true}); err != nil {
+		t.Fatal(err)
+	}
+	hubs, _ := s.Hubs(ctx)
+	k, err = s.Import(ctx, hubs[0], "steipete/web-scraper", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !k.Enabled {
+		t.Fatal("a trusted hub's import arrives enabled")
+	}
+	// a package that names itself like one of the user's own skills is refused, not merged over it
+	if _, err := s.db.Exec(ctx, `UPDATE skills SET source='local' WHERE name='web-scraper'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Import(ctx, hubs[0], "steipete/web-scraper", "", nil); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("an import must not overwrite a skill from another source, got: %v", err)
+	}
+}

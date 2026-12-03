@@ -14,7 +14,7 @@ import (
 // already been tried?" comes up in any specialist's work, not just Atlas's.
 func RegisterTools(reg *tools.Registry, s *Store) {
 	reg.Register(&tools.Tool{
-		Name: "task_summary_find", Category: "memory", Risk: tools.RiskRead,
+		Name: "task_summary_find", Category: "memory", Risk: tools.RiskRead, Untrusted: true,
 		Description: "Search past finished tasks by what they were trying to do: goal, decisions made, approaches attempted — including ones that failed or were abandoned — outcome, and anything left unfinished. Use before starting work that might already have been tried, or when asked what was done before and why.",
 		Params:      tools.Obj("query", tools.Str("query", "what to look for"), tools.Int("limit", "max results (default 5)")),
 		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

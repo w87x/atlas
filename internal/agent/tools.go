@@ -366,7 +366,7 @@ const scratchCap = 4000
 
 func (e *Engine) toolScratchRead() *tools.Tool {
 	return &tools.Tool{
-		Name: "scratchpad_read", Category: "core", Base: true, Risk: tools.RiskRead,
+		Name: "scratchpad_read", Category: "core", Base: true, Risk: tools.RiskRead, Untrusted: true,
 		Description: "Read your private scratchpad (persists across turns of this session).",
 		Params:      tools.Obj(""),
 		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

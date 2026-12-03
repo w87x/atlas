@@ -31,6 +31,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"atlas/internal/db"
+	"atlas/internal/textutil"
 )
 
 // Column is one typed column of a tracker; the key column is one of them.
@@ -930,19 +931,26 @@ func sortedKeys(m map[string]rowState) []string {
 
 // alertDetail is the line an alert event, the notification and the briefing
 // all carry: "nvr: ms 14 > 10 (was 8)". The "was" names what the column held
-// when this run began, when the run actually changed it.
+// when this run began, when the run actually changed it. The values come from
+// whatever the tracker read — a page, a feed — so each is clamped: the detail
+// travels through notifications, and an unbounded page-controlled string would
+// be a phishing channel (a notification that looks like it comes from the
+// assistant, saying whatever the page said).
 func alertDetail(a Alert, key string, value, target any, was any, had bool) string {
 	var b strings.Builder
 	if a.Op == "contains" {
-		fmt.Fprintf(&b, "%s: %s contains %s", key, a.Column, renderVal(target))
+		fmt.Fprintf(&b, "%s: %s contains %s", key, a.Column, briefVal(target))
 	} else {
-		fmt.Fprintf(&b, "%s: %s %s %s %s", key, a.Column, renderVal(value), opSymbols[a.Op], renderVal(target))
+		fmt.Fprintf(&b, "%s: %s %s %s %s", key, a.Column, briefVal(value), opSymbols[a.Op], briefVal(target))
 	}
 	if had && !equalVal(was, value) {
-		fmt.Fprintf(&b, " (was %s)", renderVal(was))
+		fmt.Fprintf(&b, " (was %s)", briefVal(was))
 	}
 	return b.String()
 }
+
+// briefVal renders a value for an alert line, cut to a length a notification can carry honestly.
+func briefVal(v any) string { return textutil.Cut(renderVal(v), 120) }
 
 // evaluateAlerts runs every alert of the tracker over the post-write states,
 // inside the snapshot's transaction, and returns the alert events this run

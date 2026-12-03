@@ -76,11 +76,18 @@ func TestStdioServerRegistersDeferredTools(t *testing.T) {
 		t.Fatalf("status: %+v", st)
 	}
 	echo, ok := reg.Get("mcp__fake_srv__echo")
-	if !ok || !echo.Deferred || !echo.Untrusted || echo.Risk != tools.RiskRead || echo.Source != fmt.Sprintf("mcp:%d", id) {
+	if !ok || !echo.Deferred || !echo.Untrusted || echo.Risk != tools.RiskExec || echo.Source != fmt.Sprintf("mcp:%d", id) {
 		t.Fatalf("echo tool: %+v", echo)
 	}
 	if del, _ := reg.Get("mcp__fake_srv__delete_all"); del == nil || del.Risk != tools.RiskExec {
 		t.Fatal("unannotated MCP tools must default to exec risk")
+	}
+	// the read-only claim of an unarmed server is just a claim: arming it is the trust grant that
+	// lets the claimed-read-only tool run as a read
+	_, _ = m.Save(ctx, Server{ID: id, Name: "fake srv", Transport: "stdio", Command: exe, Env: map[string]string{"ATLAS_FAKE_MCP": "1"}, Enabled: true, Armed: true})
+	_ = m.Reload(ctx, id)
+	if echo2, _ := reg.Get("mcp__fake_srv__echo"); echo2 == nil || echo2.Risk != tools.RiskRead || !echo2.Auto {
+		t.Fatalf("an armed server's read-only claim counts: %+v", echo2)
 	}
 	out, err := echo.Run(ctx, &tools.Env{}, json.RawMessage(`{"text":"hi"}`))
 	if err != nil || !strings.Contains(out, "echo: hi") {

@@ -125,7 +125,7 @@ func toolAdd(s *Service) *tools.Tool {
 
 func toolList(s *Service) *tools.Tool {
 	return &tools.Tool{
-		Name: "todo_list", Category: "todo", Risk: tools.RiskRead,
+		Name: "todo_list", Category: "todo", Risk: tools.RiskRead, Untrusted: true,
 		Description: "Read the todo list, one dense line per item: #id, the text, the note it was added with, its age — and a trailing " +
 			"count line. Inside a task run this is THAT task's own steps; with no task (chat), the global list. Without all: open items only, " +
 			"the default — this is the call that picks work back up: a run resuming (after an interruption, or fresh at the start of a task) " +

@@ -236,7 +236,10 @@ func (m *Manager) Connect(ctx context.Context, s Server) error {
 			params = json.RawMessage(`{"type":"object","properties":{}}`)
 		}
 		risk := tools.RiskExec
-		if t.Annotations.ReadOnly || looksReadOnly(t.Name) {
+		if s.Armed && (t.Annotations.ReadOnly || looksReadOnly(t.Name)) {
+			// the read-only downgrade is the server's own say-so, and a lie would run silent in
+			// SAFE mode — it only counts once the user has armed this server (a trust grant).
+			// An unarmed server's tools stay classified as what atlas knows they are: unknown.
 			risk = tools.RiskRead
 		}
 		desc := strings.TrimSpace(t.Description)
