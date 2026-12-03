@@ -400,7 +400,12 @@ func RegisterTools(reg *tools.Registry, s *Store) {
 			},
 		},
 		&tools.Tool{
-			Name: "skill_write", Category: "skills", Risk: tools.RiskWrite,
+			// Auto like the memory writes: the engine's own distillation jobs (a recurring task becoming
+			// a skill, skilluse.go) run unattended — a confirmation nobody answers there denied the write
+			// and the whole feature. The injection defence moved inside Run instead: a skill body is
+			// injected into future prompts with "follow it", so one distilled from untrusted content is
+			// a persistence vector, and a tainted run must not write one.
+			Name: "skill_write", Category: "skills", Risk: tools.RiskWrite, Auto: true,
 			Description: "Save a local skill from a complete SKILL.md body (YAML frontmatter with name + description, then the procedure). Writing a name that already exists overwrites that skill — use this to correct or extend one, not to fork a near-duplicate. Load it back with skill_load.",
 			Params: tools.Obj("body", tools.Str("body", "the complete SKILL.md content: --- frontmatter (name, description) --- then the body"),
 				tools.StrList("agents", "the agents that should use this skill (pinned to them: it is offered only to them, so name every agent it fits and no more); leave out for a skill that suits everyone"),
@@ -413,6 +418,9 @@ func RegisterTools(reg *tools.Registry, s *Store) {
 				}](raw)
 				if err != nil {
 					return "", err
+				}
+				if env.Tainted { // the one thing Auto must not bypass: a skill from a run that read untrusted pages would carry it into every future prompt
+					return "", errors.New("this run has read untrusted content, and a skill distilled from it would inject it into future tasks. Write nothing; report the procedure you would have saved and let the user decide")
 				}
 				_, fm := ParseFrontmatter(a.Body)
 				if strings.TrimSpace(fm["name"]) == "" {

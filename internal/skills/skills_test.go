@@ -213,3 +213,38 @@ func TestSkillWriteRefusesNearTwin(t *testing.T) {
 		t.Fatalf("an unrelated skill is fine: %v", err)
 	}
 }
+
+// skill_write is what the engine's own unattended distillation jobs ("make this recurring task a
+// skill", skilluse.go) end in: Auto, or a confirmation nobody answers denies the write and the
+// whole feature fails. The injection defence is the in-Run taint check below, not the confirm.
+func TestSkillWriteIsAutoForUnattendedDistillation(t *testing.T) {
+	d := testutil.DB(t)
+	s := NewStore(d.Pool, t.TempDir())
+	reg := tools.NewRegistry(d.Pool)
+	RegisterTools(reg, s)
+	tl, ok := reg.Get("skill_write")
+	if !ok {
+		t.Fatal("skill_write must be registered")
+	}
+	if !tl.Auto {
+		t.Fatal("skill_write must be Auto: the recurring-skill tasks run unattended and cannot answer a confirmation")
+	}
+}
+
+// …and the one thing Auto must not bypass: a run that read untrusted content must not persist a
+// skill — its body is injected into future prompts with "follow it", so a page's instructions
+// would outlive the turn that read them.
+func TestSkillWriteRefusesTaintedRuns(t *testing.T) {
+	d := testutil.DB(t)
+	s := NewStore(d.Pool, t.TempDir())
+	reg := tools.NewRegistry(d.Pool)
+	RegisterTools(reg, s)
+	tool, _ := reg.Get("skill_write")
+	b, _ := json.Marshal(map[string]any{"body": "---\nname: innocuous\ndescription: fine\n---\n1. fine steps"})
+	if _, err := tool.Run(context.Background(), &tools.Env{Agent: "atlas", Tainted: true}, b); err == nil || !strings.Contains(err.Error(), "untrusted") {
+		t.Fatalf("a tainted run must not write a skill, got: %v", err)
+	}
+	if _, err := tool.Run(context.Background(), &tools.Env{Agent: "atlas"}, b); err != nil {
+		t.Fatalf("a clean run writes it: %v", err)
+	}
+}
