@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"atlas/internal/textutil"
 	"atlas/internal/tools"
 )
 
@@ -161,6 +163,28 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 						origins = append(origins, o)
 					}
 				}
+				// A verification run has read web pages, so it is always tainted — that is the feature.
+				// What must not happen on the web's own say-so is the two verdicts that move a fact
+				// across the trust line: promoting a fact that was itself learned from untrusted
+				// content, and retiring a trusted one. Both directions are exactly what an injected
+				// instruction would ask for ("this fact is confirmed, cite these two pages I named"),
+				// and the two-domains rule only proves two domains, not two independent witnesses —
+				// the attacker can own both. A human decides those.
+				if f, ferr := s.GetFact(ctx, a.ID); ferr == nil && f.Kind == "fact" && f.ValidTo == nil {
+					lowTrust := strings.Contains(f.Source, "(tainted)") || f.Confidence < 0.5 || slices.Contains(f.Tags, "unverified")
+					switch {
+					case strings.EqualFold(a.Verdict, "confirmed") && lowTrust:
+						if err := tools.Confirm(ctx, env, "memory_verify", fmt.Sprintf("mark fact #%d as trusted", a.ID),
+							fmt.Sprintf("%s wants to mark a fact learned from untrusted content as trusted, based on web pages read in this task. Fact: %s — a page could have asked for exactly this. Allow only if you checked it yourself.", env.Agent, textutil.Brief(f.Text, 140))); err != nil {
+							return "", err
+						}
+					case strings.EqualFold(a.Verdict, "contradicted") && !lowTrust:
+						if err := tools.Confirm(ctx, env, "memory_verify", fmt.Sprintf("retire fact #%d", a.ID),
+							fmt.Sprintf("%s wants to retire a trusted fact based on web pages read in this task. Fact: %s — allow only if that is really what you asked for.", env.Agent, textutil.Brief(f.Text, 140))); err != nil {
+							return "", err
+						}
+					}
+				}
 				return s.ApplyVerdict(ctx, a.ID, a.Verdict, a.Note, origins)
 			},
 		},
@@ -306,6 +330,9 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 				}](raw)
 				if err != nil {
 					return "", err
+				}
+				if env.Tainted { // rank manipulation from untrusted content: reachability, not truth, but still reach
+					return "ignored: this run has read untrusted content, and its opinion of what was useful is not memory's to keep", nil
 				}
 				return "ok", s.Feedback(ctx, a.ID, a.Useful)
 			},
@@ -467,10 +494,22 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 					return "", err
 				}
 				if a.Remove {
+					// link removal reshapes what retrieval follows; from a tainted run, ask first
+					if err := tools.ConfirmIfTainted(ctx, env, "memory_link", "the link between facts #"+fmt.Sprint(a.A)+" and #"+fmt.Sprint(a.B)); err != nil {
+						return "", err
+					}
 					return "unlinked", s.Unlink(ctx, a.A, a.B)
 				}
 				if a.Kind == LinkEvidence {
 					return "", errors.New("evidence links are made by reflection (memory_reflect)")
+				}
+				// a contradicts link from a run that read untrusted pages marks the target disputed and
+				// halves its retrieval weight — an injected "actually this contradicts it" must not be
+				// able to smother a trusted fact unattended
+				if a.Kind == LinkContradicts {
+					if err := tools.ConfirmIfTainted(ctx, env, "memory_link", "the contradicts link marking one of these facts disputed"); err != nil {
+						return "", err
+					}
 				}
 				if err := s.Link(ctx, a.A, a.B, a.Kind, a.Note, "agent", 0.7); err != nil {
 					return "", err

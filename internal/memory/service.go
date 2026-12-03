@@ -6,6 +6,7 @@ package memory
 
 import (
 	"atlas/internal/redact"
+	"atlas/internal/textutil"
 	"context"
 	"encoding/json"
 	"errors"
@@ -159,6 +160,9 @@ func ParseSpec(spec, agent string) (kind, name, owner string, err error) {
 }
 
 func (s *Service) EnsureBank(ctx context.Context, kind, name, owner, desc string) (*Bank, error) {
+	// bank labels are replayed into prompts (recall lines, namedBanks) and the UI: keep them short
+	// enough that they cannot smuggle instructions in, wherever they were created from
+	name, desc = textutil.Cut(name, 120), textutil.Cut(desc, 300)
 	var b Bank
 	err := s.db.QueryRow(ctx, `INSERT INTO memory_banks(kind,name,owner,description) VALUES($1,$2,$3,$4)
 		ON CONFLICT (kind,name,owner) DO UPDATE SET status = CASE WHEN memory_banks.status='archived' THEN 'active' ELSE memory_banks.status END

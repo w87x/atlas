@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"time"
@@ -106,8 +107,17 @@ func (s *Service) Audit(ctx context.Context, factID int64, limit int) ([]AuditEn
 // ── lifecycle operations ────────────────────────────────────────────────────────────────────────────────────
 
 // Retract withdraws a fact that turned out not to be true or no longer matters, with a reason. The row stays as
-// history (valid_to set, status retracted) — it is never silently overwritten or deleted.
+// history (valid_to set, status retracted) — it is never silently overwritten or deleted. Pinned and
+// user-confirmed facts are refused, like Fade: what the user vouched for is not retired by a verdict
+// (an injected "that fact is contradicted" must not be able to destroy it) — unpin it first.
 func (s *Service) Retract(ctx context.Context, actor string, id int64, reason string) error {
+	var pinned, confirmed bool
+	if err := s.db.QueryRow(ctx, `SELECT pinned, confirmation='user_confirmed' FROM memory_facts WHERE id=$1 AND valid_to IS NULL`, id).Scan(&pinned, &confirmed); err != nil {
+		return errors.New("that fact is not current")
+	}
+	if pinned || confirmed {
+		return errors.New("you pinned or confirmed this fact: unpin it first, or retire it from the Memory page")
+	}
 	tag, err := s.db.Exec(ctx, `UPDATE memory_facts SET valid_to=now(), status='retracted' WHERE id=$1 AND valid_to IS NULL`, id)
 	if err != nil {
 		return err

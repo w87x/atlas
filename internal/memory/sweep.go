@@ -144,11 +144,19 @@ func (s *Service) Sweep(ctx context.Context, dry bool) (SweepResult, error) {
 		if v.Keep == p.b {
 			keep, drop = drop, keep
 		}
+		swapped := false
 		if drop.pinned || drop.userConf { // never retire what the user vouched for or pinned
 			if keep.pinned || keep.userConf {
 				verdict[v.N] = "protected"
 				continue
 			}
+			keep, drop = drop, keep
+			swapped = true
+		}
+		if !swapped && keep.conf < 0.5 && drop.conf >= 0.5 {
+			// an unverified fact never supersedes its trusted twin, however better-worded: the judge
+			// sees only the texts, and one of them may have been stored under a poisoned page's
+			// influence — the trusted wording wins the merge, the unverified one retires
 			keep, drop = drop, keep
 		}
 		item := SweepItem{Keep: keep.id, Drop: drop.id, KeepText: keep.text, DropText: drop.text, Sim: p.sim, Verdict: kind, Note: strings.TrimSpace(v.Note)}

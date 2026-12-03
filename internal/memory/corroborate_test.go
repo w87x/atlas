@@ -41,16 +41,22 @@ func TestSameFactFromIndependentSitesGainsTrust(t *testing.T) {
 		t.Fatal("an unattributed report proves nothing")
 	}
 	second := web("price-watch.org")
-	if !second.Corroborated || second.Fact.ID != first.Fact.ID || second.Fact.Confidence < 0.63 || len(second.Fact.Origins) != 2 {
-		t.Fatalf("second site: %+v", second)
+	// two TAINTED reports from different sites are two pages, not two independent witnesses — the
+	// attacker can own both domains. The fact gains a little but stays below the trust line.
+	if second.Fact.ID != first.Fact.ID || second.Fact.Confidence > 0.46 || len(second.Fact.Origins) != 2 {
+		t.Fatalf("a second tainted site must not lift the fact past trust: %+v", second)
 	}
+	stillTagged := false
 	for _, tag := range second.Fact.Tags {
 		if tag == "unverified" {
-			t.Fatal("a fact over the line loses its unverified tag")
+			stillTagged = true
 		}
 	}
-	if third := web("dairy.example.net"); third.Fact.Confidence < 0.78 {
-		t.Fatalf("third site: %+v", third.Fact)
+	if !stillTagged {
+		t.Fatal("a fact below the trust line keeps its unverified tag")
+	}
+	if third := web("dairy.example.net"); third.Fact.Confidence > 0.46 {
+		t.Fatalf("a third tainted site changes nothing: %+v", third)
 	}
 
 	// a trusted confirmation (the user) lifts a web-learned fact at once
@@ -91,14 +97,14 @@ func TestMemoryStoreToolChecksTheSourceURL(t *testing.T) {
 		t.Fatalf("first: %q %v", out, err)
 	}
 	out, err := call("https://price-watch.org/list")
-	if err != nil || !strings.Contains(out, "second source raised its confidence to 64%") {
-		t.Fatalf("second: %q %v", out, err)
+	if err != nil || !strings.Contains(out, "45%") {
+		t.Fatalf("a second tainted source raises the confidence but not past the trust line: %q %v", out, err)
 	}
-	// the search result shows the earned trust
+	// the search result shows what the fact really is: still below the trust line
 	find, _ := reg.Get("memory_find")
 	b, _ := json.Marshal(map[string]any{"query": "milk ShopA", "banks": []string{"domain:Market"}})
 	got, _ := find.Run(ctx, &tools.Env{Agent: "Scout"}, b)
-	if !strings.Contains(got, "confirmed by independent sources") || strings.Contains(got, "unverified") {
-		t.Fatalf("find: %q", got)
+	if strings.Contains(got, "confirmed by independent sources") || !strings.Contains(got, "unverified") {
+		t.Fatalf("two tainted pages are not independent witnesses, find: %q", got)
 	}
 }

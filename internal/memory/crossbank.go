@@ -67,6 +67,7 @@ type crossFact struct {
 	bankLabel string
 	pinned    bool
 	userConf  bool
+	conf      float64
 }
 
 // AnalyzeAcross runs the pass. force ignores the "enough new facts" threshold.
@@ -338,7 +339,7 @@ func (s *Service) crossFacts(ctx context.Context, ids map[int64]bool) (map[int64
 	for id := range ids {
 		list = append(list, id)
 	}
-	rows, err := s.db.Query(ctx, `SELECT f.id, f.bank_id, f.text, f.pinned, f.confirmation='user_confirmed', b.kind, b.name
+	rows, err := s.db.Query(ctx, `SELECT f.id, f.bank_id, f.text, f.pinned, f.confirmation='user_confirmed', b.kind, b.name, f.confidence
 		FROM memory_facts f JOIN memory_banks b ON b.id=f.bank_id WHERE f.id=ANY($1)`, list)
 	if err != nil {
 		return nil, err
@@ -348,7 +349,7 @@ func (s *Service) crossFacts(ctx context.Context, ids map[int64]bool) (map[int64
 	for rows.Next() {
 		var f crossFact
 		var kind, name string
-		if rows.Scan(&f.id, &f.bank, &f.text, &f.pinned, &f.userConf, &kind, &name) == nil {
+		if rows.Scan(&f.id, &f.bank, &f.text, &f.pinned, &f.userConf, &kind, &name, &f.conf) == nil {
 			f.bankLabel = kind
 			if name != "" {
 				f.bankLabel = kind + ":" + name
