@@ -729,3 +729,67 @@ func TestTelegramDropsRedeliveredMessages(t *testing.T) {
 	send(3, 100, "the same id after the window")
 	waitFor(t, "the third answer", func() bool { return replies() == 3 && rows("the same id after the window") == 1 })
 }
+
+// The interim pusher throttles: the first progress line goes out, a second inside the window does
+// not, and the window passing opens the next slot. Without the throttle a browser traversal's
+// narration would buzz a pocket every few seconds.
+func TestInterimPusherThrottles(t *testing.T) {
+	d := testutil.DB(t)
+	fakeLLM := testutil.NewFakeLLM(t)
+	_, st := testutil.Setup(t, d, fakeLLM)
+	tg := &fakeTG{}
+	srv := httptest.NewServer(tg.handler())
+	defer srv.Close()
+	bot := &Bot{Settings: st, APIBase: srv.URL}
+	old := interimEvery
+	interimEvery = 60 * time.Millisecond
+	defer func() { interimEvery = old }()
+	push := bot.interimPusher(context.Background(), "TOKEN", 5, 0)
+	push("Atlas", "Opening the page.")
+	push("Atlas", "Clicking through.")
+	if n := len(tg.sentTexts()); n != 1 {
+		t.Fatalf("the second line inside the window must be held back, sent %v", tg.sentTexts())
+	}
+	time.Sleep(80 * time.Millisecond)
+	push("Atlas", "Downloading now.")
+	if n := len(tg.sentTexts()); n != 2 {
+		t.Fatalf("a line after the window must go out, sent %v", tg.sentTexts())
+	}
+}
+
+// End to end: a Telegram DM whose run narrates before a tool call pushes that line to the phone
+// while the run is still working, and the final answer follows as its own message. The stored
+// config has no "interims" field — the default must be on.
+func TestTelegramPushesInterimProgress(t *testing.T) {
+	d := testutil.DB(t)
+	fakeLLM := testutil.NewFakeLLM(t)
+	r, st := testutil.Setup(t, d, fakeLLM)
+	reg := tools.NewRegistry(d.Pool)
+	reg.Register(&tools.Tool{Name: "ping_step", Category: "test", Risk: tools.RiskRead, Base: true,
+		Description: "test fixture: returns ok", Params: tools.Obj("x", tools.Str("x", "ignored")),
+		Run: func(_ context.Context, _ *tools.Env, _ json.RawMessage) (string, error) { return "ok", nil }})
+	e := agent.NewEngine(agent.Deps{DB: d.Pool, LLM: r, Tools: reg, Sessions: agent.NewSessionStore(d.Pool),
+		Tasks: tasks.NewStore(d.Pool), Memory: memory.New(d.Pool, r, st), Settings: st})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	tg := &fakeTG{}
+	srv := httptest.NewServer(tg.handler())
+	defer srv.Close()
+	// an old config saved before the feature existed: no "interims" key — the load default must
+	// turn it on (a map, not the struct, so the key is genuinely absent from the stored JSON)
+	_ = st.Set(ctx, settings.KeyTelegram, map[string]any{"enabled": true, "token": "TOKEN", "owner_id": 5})
+	_ = st.Set(ctx, settings.KeyGeneral, settings.General{PlannerOff: true}) // else classify eats the fake LLM's first reply
+	bot := &Bot{Settings: st, Engine: e, DB: d.Pool, APIBase: srv.URL}
+	go bot.Run(ctx)
+	waitFor(t, "connection", func() bool { s, _ := bot.State(); return s == "ok" })
+
+	fakeLLM.Handler = func(req map[string]any, call int) testutil.Reply {
+		if call == 0 {
+			return testutil.Reply{Content: "Opening the site.", Tools: []llm.ToolCall{{ID: "c1", Name: "ping_step", Arguments: "{}"}}}
+		}
+		return testutil.Reply{Content: "Here is the file."}
+	}
+	tg.push(msg(7, 5, "private", 0, 5, "grab that file"))
+	waitFor(t, "interim pushed", func() bool { return tg.sawSent("5|<nil>|Opening the site.") })
+	waitFor(t, "final answer", func() bool { return tg.sawSent("5|<nil>|Here is the file.") })
+}

@@ -61,7 +61,7 @@ type pendingAsk struct {
 }
 
 func (b *Bot) cfg(ctx context.Context) settings.Telegram {
-	return settings.Load(ctx, b.Settings, settings.KeyTelegram, settings.Telegram{MirrorNotices: true})
+	return settings.Load(ctx, b.Settings, settings.KeyTelegram, settings.Telegram{MirrorNotices: true, Interims: true})
 }
 
 func (b *Bot) logf(level, format string, args ...any) {
@@ -695,9 +695,40 @@ func (b *Bot) handle(ctx context.Context, token string, u update) {
 			}
 		}
 	}()
-	err := b.Engine.UserMessage(ctx, agent.UserMsg{Text: text, Images: ups, Channel: "telegram", Topic: channelTopic, Reply: func(ag, t string) { reply(t) }})
+	// interims (UserMsg.Narrate): the run's progress lines pushed to the phone as they happen —
+	// the setting off restores the old behavior of silence until the final answer
+	var narr func(string, string)
+	if c.Interims {
+		narr = b.interimPusher(ctx, token, chatID, thread)
+	}
+	err := b.Engine.UserMessage(ctx, agent.UserMsg{Text: text, Images: ups, Channel: "telegram", Topic: channelTopic,
+		Reply: func(ag, t string) { reply(t) }, Narrate: narr})
 	if err != nil {
 		reply("⚠ " + err.Error())
+	}
+}
+
+// interimEvery is how long the bot waits between pushed progress lines (a var so tests can shrink it).
+// The model narrates deliberately but often — a browser traversal can emit a line every few seconds —
+// which is watchable in a web UI and a pocket-buzzing flood on a phone. One line per window is
+// presence without noise; the first line always goes out and the final answer follows regardless.
+var interimEvery = 30 * time.Second
+
+// interimPusher is the Narrate callback a Telegram chat's UserMessage gets (UserMsg.Narrate → RunSpec →
+// postInterim): the model's progress lines pushed to the phone as they happen. A run's narration is
+// emitted from the run's single goroutine, so the closure needs no lock of its own.
+func (b *Bot) interimPusher(ctx context.Context, token string, chatID, thread int64) func(agent, text string) {
+	var last time.Time
+	return func(_, text string) {
+		if strings.TrimSpace(text) == "" {
+			return
+		}
+		now := time.Now()
+		if !last.IsZero() && now.Sub(last) < interimEvery {
+			return
+		}
+		last = now
+		_, _ = b.send(ctx, token, chatID, thread, text, nil)
 	}
 }
 

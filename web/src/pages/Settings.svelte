@@ -222,7 +222,7 @@
   async function testSearch() { wres = null; wres = (await call('web.search', { query: wq || 'personal assistant' })) || { error: true }; }
 
   // ── integrations ──
-  let tg = $state({ enabled: false, token: '', owner_id: 0, group_id: 0, pair_code: '', mirror_notices: true });
+  let tg = $state({ enabled: false, token: '', owner_id: 0, group_id: 0, pair_code: '', mirror_notices: true, interims: true });
   let tgs = $state(null);
   let dc = $state({ enabled: false, token: '', mirror_notices: true });
   let dcs = $state(null);
@@ -235,7 +235,7 @@
   let btest = $state(null);
   const sounds = ['Glass', 'Ping', 'Pop', 'Tink', 'Submarine', 'Hero', 'Funk', 'Basso', ''].map((s) => ({ value: s, label: s || '(silent)' }));
   async function loadInt() {
-    tg = await loadSetting('telegram', { ...tg, mirror_notices: true });
+    tg = await loadSetting('telegram', { ...tg, mirror_notices: true, interims: true });
     tgs = await call('telegram.status', {}, { quiet: true });
     dc = await loadSetting('discord', { ...dc, mirror_notices: true });
     dcs = await call('discord.status', {}, { quiet: true });
@@ -516,6 +516,7 @@
           <Switch bind:checked={tg.enabled} label="enabled" />
           <Field label="Bot token" hint="from @BotFather"><div class="row"><div class="grow"><Input type="password" bind:value={tg.token} /></div><Button size="sm" onclick={testTg} disabled={!tg.token}>Test</Button></div></Field>
           <Switch bind:checked={tg.mirror_notices} label="also send agent notices to my DM" />
+          <Switch bind:checked={tg.interims} label="send progress lines while Atlas works (throttled, off restores silence until the answer)" />
           <div class="row"><Button variant="primary" onclick={saveTg}>Save</Button></div>
           <hr />
           <div class="kv"><span>Owner</span><b>{tgs?.paired ? `paired (id ${tgs.owner_id})` : 'not paired'}</b></div>

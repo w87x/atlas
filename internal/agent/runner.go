@@ -263,6 +263,9 @@ type RunSpec struct {
 	Interactive bool
 	// Steer receives user messages that arrive while this run is working: they steer the turn.
 	Steer chan string
+	// Narrate receives interim progress lines (see UserMsg.Narrate): the push channel for chats
+	// with no live view. May be nil.
+	Narrate func(agent, text string)
 	// Preamble is extra guidance in front of the volatile context block.
 	Preamble  string
 	ParentRun int64
@@ -786,10 +789,15 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 
 // postInterim mirrors the run's live narration into the chat it belongs to: a progress line the model
 // says while calling tools (or while about to take another turn) becomes a dimmed interim message, so the
-// dialog the user watched stream past survives after the run's thinking tile closes. Web chats only —
-// delegated subtasks carry no chat channel and stay silent, and non-interactive engines post nothing.
+// dialog the user watched stream past survives after the run's thinking tile closes. Web chats log it for
+// the UI; a Telegram chat has no live view, so its interims are also pushed out as they happen
+// (spec.Narrate, throttled by the sender) — without that, a long browser traversal is silence until
+// the end. Delegated subtasks carry no chat channel and stay silent, and non-interactive engines post nothing.
 func postInterim(ctx context.Context, e *Engine, spec RunSpec, agent, text string) {
-	if !spec.Interactive || spec.Channel != "web" || strings.TrimSpace(text) == "" {
+	if !spec.Interactive || strings.TrimSpace(text) == "" {
+		return
+	}
+	if spec.Channel != "web" && spec.Narrate == nil {
 		return
 	}
 	var taskID int64
@@ -797,4 +805,7 @@ func postInterim(ctx context.Context, e *Engine, spec RunSpec, agent, text strin
 		taskID = spec.Task.ID
 	}
 	e.logChatFull(ctx, "agent", agent, text, spec.Channel, spec.Topic, taskID, nil, false, true)
+	if spec.Narrate != nil {
+		spec.Narrate(agent, text)
+	}
 }

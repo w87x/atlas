@@ -205,7 +205,7 @@ func (e *Engine) chatLoop(ctx context.Context, m UserMsg, images []int64, key st
 		}
 		ar.task.Store(textutil.Brief(input, 90))
 		spec := RunSpec{Profile: atlas, Session: sess, Input: input, InputImages: images, Provenance: "user", Channel: m.Channel, Topic: m.Topic,
-			Interactive: true, Steer: ar.steer, Run: ar}
+			Interactive: true, Steer: ar.steer, Narrate: m.Narrate, Run: ar}
 		if terr == nil {
 			spec.Task = &task
 		}

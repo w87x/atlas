@@ -126,6 +126,10 @@ type UserMsg struct {
 	Topic   string
 	// Reply receives the assistant's final answer (used by Telegram); may be nil.
 	Reply func(agent, text string)
+	// Narrate receives the assistant's interim progress lines as they happen (used by Telegram to
+	// push them to the phone); may be nil. A channel with no live view — a phone — would otherwise
+	// be silence from "typing…" to the final answer, which reads as a hang on long tool chains.
+	Narrate func(agent, text string)
 }
 
 // PostSystem writes a system message (command output) into the visible conversation.

@@ -316,7 +316,7 @@ func (s *Server) registerIntegrations() {
 	a := s.App
 	rpc(s, "telegram.status", func(ctx context.Context, _ none) (map[string]any, error) {
 		st, d := a.Ext.Telegram.State()
-		cfg := settings.Load(ctx, a.Settings, settings.KeyTelegram, settings.Telegram{MirrorNotices: true})
+		cfg := settings.Load(ctx, a.Settings, settings.KeyTelegram, settings.Telegram{MirrorNotices: true, Interims: true})
 		rows, _ := a.DB.Query(ctx, `SELECT chat_id, thread_id, name, purpose, created_by FROM telegram_topics ORDER BY id DESC LIMIT 50`)
 		type topic struct {
 			ChatID    int64  `json:"chat_id"`
@@ -374,7 +374,7 @@ func (s *Server) registerIntegrations() {
 	})
 	rpc(s, "telegram.pair", func(ctx context.Context, _ none) (string, error) { return a.Ext.Telegram.NewPairCode(ctx) })
 	rpc(s, "telegram.unpair", func(ctx context.Context, _ none) (bool, error) {
-		c := settings.Load(ctx, a.Settings, settings.KeyTelegram, settings.Telegram{MirrorNotices: true})
+		c := settings.Load(ctx, a.Settings, settings.KeyTelegram, settings.Telegram{MirrorNotices: true, Interims: true})
 		c.OwnerID, c.PairCode = 0, ""
 		return true, a.Settings.Set(ctx, settings.KeyTelegram, c)
 	})

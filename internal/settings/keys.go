@@ -106,6 +106,9 @@ type Telegram struct {
 	BotName     string `json:"bot_name"`
 	// MirrorNotices sends agent notices (background results, briefings) to the DM as well as the UI.
 	MirrorNotices bool `json:"mirror_notices"`
+	// Interims pushes the agent's progress lines to the phone while it works (throttled), instead
+	// of going quiet until the final answer. Off restores the old silent behavior.
+	Interims bool `json:"interims"`
 }
 
 type Obsidian struct {
