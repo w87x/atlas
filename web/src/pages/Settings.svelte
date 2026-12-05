@@ -373,6 +373,7 @@
         </Panel>
       </div>
     {:else if tab === 'models'}
+      <div class="panels">
       <Panel title="Model check">
         <div class="sm mute">Tries a model on what Atlas relies on — a plain answer, valid JSON, a real tool call (not one written out as text) and staying silent when told to — and says what it is fit for. It takes up to a minute or two on a local model.</div>
         <div class="row wrap gap-8" style="margin-top:6px">
@@ -407,6 +408,7 @@
         </div>
       </Panel>
 
+      <div class="wide">
       <Panel title="Providers & keys">
         {#snippet right()}<Button size="sm" variant="ghost" onclick={() => { prov = { id: 0, name: '', kind: 'openai', base_url: presets.openai || '', enabled: true }; pOpen = true; }}><Icon name="plus" size={11} /> Provider</Button>{/snippet}
         {#each provs as p (p.id)}
@@ -432,7 +434,9 @@
           </div>
         {:else}<Empty>no providers — add OpenAI, Gemini, Grok, OpenRouter, LM Studio or any OpenAI-compatible endpoint</Empty>{/each}
       </Panel>
+      </div>
 
+      <div class="wide">
       <Panel title="Models" flush>
         {#snippet right()}<Button size="sm" variant="ghost" onclick={() => { mdl = { id: 0, name: '', provider_id: provs[0]?.id || 0, model_id: '', kind: 'chat', context_window: 32768, supports_tools: true, vision: true, max_output: 0 }; mOpen = true; }}><Icon name="plus" size={11} /> Model</Button>{/snippet}
         <div class="scroll" style="max-height:300px"><table class="t">
@@ -445,7 +449,9 @@
             {:else}<tr><td colspan="8"><Empty>no models — use “Discover models” on a provider</Empty></td></tr>{/each}
           </tbody></table></div>
       </Panel>
+      </div>
 
+      <div class="wide">
       <Panel title="Fallback lists">
         {#snippet right()}<Button size="sm" variant="ghost" onclick={() => { lst = { id: 0, name: '', kind: 'chat', models: [] }; lOpen = true; }}><Icon name="plus" size={11} /> List</Button>{/snippet}
         <div class="sm mute">A list is an ordered chain: if the first model or all its keys fail, the next is tried. Use a list name anywhere a model is chosen (roles, agents).</div>
@@ -453,6 +459,9 @@
           <div class="row"><span class="hi">⛓ {l.name}</span><Badge tone="mute">{l.kind}</Badge><span class="sm dim grow ellipsis">{l.models.join(' → ')}</span><Button size="sm" variant="ghost" onclick={() => { lst = structuredClone($state.snapshot(l)); lOpen = true; }}>Edit</Button><Button size="sm" variant="ghost" onclick={() => delList(l)}><Icon name="trash" size={11} /></Button></div>
         {/each}
       </Panel>
+      </div>
+
+      <div class="wide">
       <Panel title="Which model does what" id="model-actions" collapsible open={false}>
         <div class="sm mute">What Atlas asks a model to do behind the scenes: “main” is the chat model, “aux” the fast one, “default” is Atlas's own choice. An agent's own answers use the model on its profile.</div>
         <div class="acts">
@@ -467,6 +476,8 @@
           {/each}
         </div>
       </Panel>
+      </div>
+      </div>
     {:else if tab === 'web'}
       <div class="masonry" use:masonry style="--mw:380px">
         <Panel title="Search providers (fallback order)">
@@ -480,25 +491,23 @@
           <h4>Tavily</h4>
           <Field label="API key"><Input type="password" bind:value={web.tavily_key} /></Field>
         </Panel>
-        <div class="col">
-          <Panel title="Fetching & extraction">
-            <Field label="FlareSolverr URL" hint="solves Cloudflare challenges for web_fetch (optional)"><Input bind:value={web.flaresolverr_url} placeholder="http://localhost:8191" /></Field>
-            <Field label="User agent" hint="empty = a current Safari UA"><Input bind:value={web.user_agent} /></Field>
-            <Switch bind:checked={web.allow_private} label="allow fetching localhost / LAN addresses" tone="attn" />
-            <Switch checked={!web.guard_off} onchange={(v) => (web.guard_off = !v)} label="guard web searches: cut private details (addresses, emails, keys) out of a query, refuse repeats and runaway search runs" />
-            {#if !web.guard_off}<Switch checked={!web.guard_model_off} onchange={(v) => (web.guard_model_off = !v)} label="…and ask the model, in one word, whether each search is worth making (SEARCH / REWRITE / PRIVATE / SKIP) — a private query is rewritten, one that only your own data can answer is held back" />{/if}
-            <div class="sm mute">Blocked by default so a web page cannot steer an agent at your local network.</div>
-          </Panel>
-          <Panel title="Language tools">
-            <Field label="Google Cloud Translation API key" hint="for the lexicon tool; without it the fast model translates"><Input type="password" bind:value={web.translate_key} /></Field>
-          </Panel>
-          <div class="row"><Button variant="primary" onclick={saveWeb}>Save web settings</Button></div>
-          <Panel title="Test search">
-            <div class="row"><div class="grow"><Input bind:value={wq} placeholder="query" onenter={testSearch} /></div><Button onclick={testSearch}>Search</Button></div>
-            {#if wres?.results}<div class="sm hi">via {wres.provider}</div>{#each wres.results as r}<div class="sm"><a href={r.url} target="_blank" rel="noopener noreferrer">{r.title}</a><div class="mute ellipsis">{r.snippet}</div></div>{/each}{/if}
-          </Panel>
-        </div>
+        <Panel title="Fetching & extraction">
+          <Field label="FlareSolverr URL" hint="solves Cloudflare challenges for web_fetch (optional)"><Input bind:value={web.flaresolverr_url} placeholder="http://localhost:8191" /></Field>
+          <Field label="User agent" hint="empty = a current Safari UA"><Input bind:value={web.user_agent} /></Field>
+          <Switch bind:checked={web.allow_private} label="allow fetching localhost / LAN addresses" tone="attn" />
+          <Switch checked={!web.guard_off} onchange={(v) => (web.guard_off = !v)} label="guard web searches: cut private details (addresses, emails, keys) out of a query, refuse repeats and runaway search runs" />
+          {#if !web.guard_off}<Switch checked={!web.guard_model_off} onchange={(v) => (web.guard_model_off = !v)} label="…and ask the model, in one word, whether each search is worth making (SEARCH / REWRITE / PRIVATE / SKIP) — a private query is rewritten, one that only your own data can answer is held back" />{/if}
+          <div class="sm mute">Blocked by default so a web page cannot steer an agent at your local network.</div>
+        </Panel>
+        <Panel title="Language tools">
+          <Field label="Google Cloud Translation API key" hint="for the lexicon tool; without it the fast model translates"><Input type="password" bind:value={web.translate_key} /></Field>
+        </Panel>
+        <Panel title="Test search">
+          <div class="row"><div class="grow"><Input bind:value={wq} placeholder="query" onenter={testSearch} /></div><Button onclick={testSearch}>Search</Button></div>
+          {#if wres?.results}<div class="sm hi">via {wres.provider}</div>{#each wres.results as r}<div class="sm"><a href={r.url} target="_blank" rel="noopener noreferrer">{r.title}</a><div class="mute ellipsis">{r.snippet}</div></div>{/each}{/if}
+        </Panel>
       </div>
+      <div class="save-bar"><Button variant="primary" onclick={saveWeb}>Save web settings</Button></div>
     {:else if tab === 'integrations'}
       <div class="masonry" use:masonry style="--mw:380px">
         <Panel title="Telegram">
@@ -755,17 +764,15 @@
         </Panel>
       </div>
     {:else if tab === 'notify'}
-      <div class="masonry" use:masonry style="--mw:380px">
-        <Panel title="What notifies you" id="set.what-notifies-you" collapsible resizable>
-          <div class="sm mute">Notifications appear under the bell in the top bar and as a toast. “Also push” sends them to macOS and Telegram (when those are configured).</div>
-          <table class="t nt"><thead><tr><th>Event</th><th>Show</th><th>Also push</th></tr></thead><tbody>
-            {#each [['ask', 'Atlas needs you (question or approval)', false], ['error', 'A task fails for good', true], ['connection', 'A client connects from another machine, or a connection is denied', true]] as [k, label, ext]}
-              <tr><td>{label}</td><td><Switch bind:checked={nf[k].show} /></td><td>{#if ext}<Switch bind:checked={nf[k].external} disabled={!nf[k].show} />{:else}<span class="mute sm" title="Approvals and questions already reach Telegram and macOS on their own">built in</span>{/if}</td></tr>
-            {/each}
-          </tbody></table>
-          <div class="row"><Button variant="primary" onclick={() => saveSetting('notifications', nf, 'Saved')}>Save</Button></div>
-        </Panel>
-      </div>
+      <Panel title="What notifies you" id="set.what-notifies-you" collapsible resizable>
+        <div class="sm mute">Notifications appear under the bell in the top bar and as a toast. “Also push” sends them to macOS and Telegram (when those are configured).</div>
+        <table class="t nt"><thead><tr><th>Event</th><th>Show</th><th>Also push</th></tr></thead><tbody>
+          {#each [['ask', 'Atlas needs you (question or approval)', false], ['error', 'A task fails for good', true], ['connection', 'A client connects from another machine, or a connection is denied', true]] as [k, label, ext]}
+            <tr><td>{label}</td><td><Switch bind:checked={nf[k].show} /></td><td>{#if ext}<Switch bind:checked={nf[k].external} disabled={!nf[k].show} />{:else}<span class="mute sm" title="Approvals and questions already reach Telegram and macOS on their own">built in</span>{/if}</td></tr>
+          {/each}
+        </tbody></table>
+        <div class="row"><Button variant="primary" onclick={() => saveSetting('notifications', nf, 'Saved')}>Save</Button></div>
+      </Panel>
     {:else}
       <div class="row"><div class="w"><Select bind:value={level} options={[{ value: '', label: 'all levels' }, 'info', 'warn', 'error']} size="sm" /></div><Button size="sm" onclick={loadLogs}><Icon name="refresh" size={11} /></Button></div>
       <Panel flush>
@@ -851,13 +858,16 @@ all settings</div>
 </Modal>
 
 <style>
-  .pg { display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 0; }
+  .pg { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; }
   .body { flex: 1; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
-  .col { display: flex; flex-direction: column; gap: 8px; }
-  /* integrations: panels flow into as many columns as fit and balance their heights. overflow:hidden here
-     (not on Panel itself, which relies on its corner-accent glow bleeding slightly elsewhere) because a
-     status LED's box-shadow glow otherwise paints straight across the narrow column-gap into the next
-     panel — CSS multi-column layout doesn't clip overflowing paint at column boundaries on its own. */
+  /* the Models tab's grid, the Overseer dashboards' way: form panels pair up in equal-width
+     columns with their headers on one line, tables and long lists span the full row — a wide
+     panel never orphans a half-width one beside it */
+  .panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: start; }
+  .panels > * { min-width: 0; }
+  .wide { grid-column: 1 / -1; display: grid; }
+  /* a section-level save footer: full width, right-aligned — the shared Save & apply idiom */
+  .save-bar { display: flex; justify-content: flex-end; flex: none; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .row { flex-wrap: wrap; } /* button rows wrap instead of overflowing a narrow panel */
   .kv { display: flex; justify-content: space-between; color: var(--fg-dim); }
@@ -878,4 +888,6 @@ all settings</div>
   .acts { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); column-gap: 18px; row-gap: 0; margin-top: 6px; }
   .acts .gk { grid-column: 1 / -1; margin-top: 8px; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--fg-mute); }
   .actrow { display: flex; align-items: center; gap: 8px; padding: 2px 0; border-bottom: 1px solid var(--line-2); font-size: 11px; min-width: 0; }
+  /* phones: the Models tab's pairs stack into one column, like the masonry tabs' single column */
+  @media (max-width: 820px) { .panels { grid-template-columns: 1fr; } }
 </style>
