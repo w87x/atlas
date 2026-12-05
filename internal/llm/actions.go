@@ -21,7 +21,6 @@ var Actions = []Action{
 	{"plan", "Classify and decompose each message (the front door)", "Chat", "aux"},
 	{"chat_routing", "Route new Main messages to conversations", "Chat", "aux"},
 	{"chat_naming", "Name chats, suggest projects, summarise merged chats", "Chat", "aux"},
-	{"tool_pick", "Pick a tool for a task and suggest its arguments (tool_pick experiment)", "Chat", "aux"},
 	{"background_summary", "Summarise finished background work", "Chat", "aux"},
 	{"compaction", "Compact a long conversation", "Chat", "aux"},
 	{"transcribe", "Transcribe voice notes (STT)", "Chat", "aux"},
