@@ -4,7 +4,6 @@
   // The agent submits snapshots; rows missing from a complete one are kept dimmed, never deleted; alerts
   // are conditions that fire on a real transition. This page reads and deletes — everything else happens in chat.
   import { S, call, confirmBox, ago, stamp, go, toast, listen } from '../lib/store.svelte.js';
-  import { masonry } from '../lib/masonry.js';
   import Panel from '../lib/ui/Panel.svelte';
   import Button from '../lib/ui/Button.svelte';
   import Badge from '../lib/ui/Badge.svelte';
@@ -185,7 +184,7 @@
         <div class="row end"><Button size="sm" variant="ghost" onclick={load}><Icon name="refresh" size={11} /> Refresh</Button></div>
       </Panel>
     {:else}
-      <div class="masonry" use:masonry style="--mw: 430px">
+      <div class="cards">
         {#each list as t (t.id)}
           <Panel title={t.name} collapsible bind:open={exp[t.id]}>
             {#snippet right()}
@@ -325,6 +324,10 @@
   .pg { display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 0; }
   .bar { display: flex; align-items: center; gap: 8px; flex: none; }
   .body { flex: 1; min-height: 0; }
+  /* full-width stack, one card per row: a masonry grid kept the cards at ~430px wide no matter how
+     wide the window got (auto-fill added columns instead of widening them), so their header button
+     rows and wide tables ran out of room; spanning the page keeps them fitting at any width */
+  .cards { display: flex; flex-direction: column; gap: 8px; }
   .eg { padding: 6px 9px; background: var(--bg-2); border: 1px dashed var(--line-2); color: var(--fg-dim); font-size: var(--fs-sm); overflow-wrap: anywhere; }
   table.t { font-size: var(--fs-sm); }
   th.num, td.num { text-align: right; }
