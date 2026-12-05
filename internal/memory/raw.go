@@ -425,16 +425,27 @@ func (s *Service) distil(ctx context.Context, owner string, raws []rawRow, proje
 				bank = project
 			}
 		}
-		if _, _, _, err := ParseSpec(bank, owner); err != nil {
-			bank = "domain:General"
-		}
 		personal := bank == "user" || bank == "profile" || strings.HasPrefix(bank, "profile:")
 		unverified := tainted || (personal && !hasUser)
 		conf, tags, src := rawFactPolicy(unverified, f.Confidence, f.Tags, "raw")
-		if _, err := s.Store(ctx, StoreReq{Bank: bank, Agent: owner, Text: f.Text, Tags: tags, Source: src, Confidence: conf, ValueRatio: f.ValueRatio, TaskID: taskID, TTLDays: clampTTL(f.TTLDays), Subject: f.Subject, Predicate: f.Predicate, Object: f.Object}); err != nil {
+		// bank routing happens before ParseSpec's fallback so a malformed spec still lands
+		// somewhere sane, and before Store so duplicates in the right bank are found
+		routeFrom := ""
+		if rb, from := s.routeBank(ctx, bank, owner, f.Text); from != "" {
+			routeFrom, bank = from, rb
+		}
+		if _, _, _, err := ParseSpec(bank, owner); err != nil {
+			bank = "domain:General"
+		}
+		res, err := s.Store(ctx, StoreReq{Bank: bank, Agent: owner, Text: f.Text, Tags: tags, Source: src, Confidence: conf, ValueRatio: f.ValueRatio, TaskID: taskID, TTLDays: clampTTL(f.TTLDays), Subject: f.Subject, Predicate: f.Predicate, Object: f.Object})
+		if err != nil {
 			s.queuePendingFact(ctx, ids, bank, owner, f.Text, tags, conf, f.ValueRatio, unverified, err)
 			pending++
 			continue
+		}
+		if routeFrom != "" && !res.Duplicate {
+			_, _ = s.db.Exec(ctx, `INSERT INTO memory_audit(actor,action,fact_id,detail) VALUES('system','move',$1,$2)`,
+				res.Fact.ID, "routed at store: proposed "+routeFrom+", filed in "+bank)
 		}
 		stored++
 	}

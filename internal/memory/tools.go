@@ -254,7 +254,9 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 				}
 				// a probationary agent may only keep notes for itself; for a shared bank it can propose
 				propose := env.Restricted && !strings.HasPrefix(strings.ToLower(a.Bank), "profile")
-				r, err := s.Store(ctx, StoreReq{Propose: propose, Bank: a.Bank, Agent: env.Agent, Text: a.Text, Tags: a.Tags, Source: src, Confidence: conf, Origin: origin, TaskID: env.TaskID, TTLDays: clampTTL(a.TTL), SourceRef: a.URL})
+				// routed: a project/domain bank name the agent invented that is really an existing
+				// bank gets snapped to it at write time (see routing.go) instead of forking a new bank
+				r, err := s.storeRouted(ctx, StoreReq{Propose: propose, Bank: a.Bank, Agent: env.Agent, Text: a.Text, Tags: a.Tags, Source: src, Confidence: conf, Origin: origin, TaskID: env.TaskID, TTLDays: clampTTL(a.TTL), SourceRef: a.URL})
 				if err != nil {
 					return "", err
 				}

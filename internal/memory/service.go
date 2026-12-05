@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -124,10 +125,18 @@ type Service struct {
 	AskUser func(ctx context.Context, bank, title, body string, importance int) error
 	// VectorOn makes similarity search run inside Postgres (pgvector) instead of in-process.
 	VectorOn bool
+
+	// bank-routing state (routing.go): cached bank centroids with the model that made them,
+	// and remembered confirmations for proposed-name/existing-bank pairs.
+	routeMu             sync.Mutex
+	routeCentroids      map[int64][]float32
+	routeCentroidsAt    time.Time
+	routeCentroidsModel string
+	routeVerdicts       map[string]bool
 }
 
 func New(db *pgxpool.Pool, r *llm.Router, st *settings.Store) *Service {
-	return &Service{db: db, llm: r, settings: st}
+	return &Service{db: db, llm: r, settings: st, routeVerdicts: map[string]bool{}}
 }
 
 // ── banks ───────────────────────────────────────────────────────────────────
