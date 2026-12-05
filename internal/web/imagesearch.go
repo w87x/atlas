@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"atlas/internal/settings"
 	"atlas/internal/textutil"
@@ -76,7 +77,7 @@ func searchImagesTavily(ctx context.Context, c settings.Web, q string, limit int
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, tavilySearchURL, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.TavilyKey)
-	resp, err := client.Do(req)
+	resp, err := apiClient(c, 30*time.Second).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +114,7 @@ func searchImagesDDG(ctx context.Context, c settings.Web, q string, limit int) (
 	ua := userAgent(c)
 	page, _ := http.NewRequestWithContext(ctx, http.MethodGet, ddgImagePageURL+"?"+url.Values{"q": {q}, "iax": {"images"}, "ia": {"images"}}.Encode(), nil)
 	page.Header.Set("User-Agent", ua)
-	resp, err := client.Do(page)
+	resp, err := apiClient(c, 30*time.Second).Do(page)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +128,7 @@ func searchImagesDDG(ctx context.Context, c settings.Web, q string, limit int) (
 	api.Header.Set("User-Agent", ua)
 	api.Header.Set("Referer", ddgImagePageURL)
 	api.Header.Set("Accept", "application/json")
-	resp, err = client.Do(api)
+	resp, err = apiClient(c, 30*time.Second).Do(api)
 	if err != nil {
 		return nil, err
 	}

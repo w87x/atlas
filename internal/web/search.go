@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/net/html"
 
+	"atlas/internal/netguard"
 	"atlas/internal/settings"
 	"atlas/internal/textutil"
 )
@@ -33,7 +34,13 @@ type provider struct {
 	search    func(ctx context.Context, c settings.Web, q string, limit int) ([]Result, error)
 }
 
-var client = &http.Client{Timeout: 30 * time.Second}
+// apiClient is the HTTP client for search-provider calls. It goes through netguard — like every
+// other atlas egress — so an environment proxy is honored (web_fetch already dials that way; on a
+// proxied network a bare client is why every provider "failed" while the archive tools worked)
+// and a self-hosted provider URL on a private host keeps working when "allow private" is set.
+func apiClient(c settings.Web, timeout time.Duration) *http.Client {
+	return netguard.Client(c.AllowPrivate, timeout)
+}
 
 func readAll(r io.Reader) []byte { b, _ := io.ReadAll(io.LimitReader(r, 4<<20)); return b }
 
@@ -108,7 +115,7 @@ func searchDDG(ctx context.Context, c settings.Web, q string, limit int) ([]Resu
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://html.duckduckgo.com/html/", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("User-Agent", userAgent(c))
-	resp, err := client.Do(req)
+	resp, err := apiClient(c, 30*time.Second).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +175,7 @@ func searchTavily(ctx context.Context, c settings.Web, q string, limit int) ([]R
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.tavily.com/search", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.TavilyKey)
-	resp, err := client.Do(req)
+	resp, err := apiClient(c, 30*time.Second).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +208,7 @@ func searchAnySearch(ctx context.Context, c settings.Web, q string, limit int) (
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/search", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.AnySearchKey)
-	resp, err := client.Do(req)
+	resp, err := apiClient(c, 30*time.Second).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +255,7 @@ func ExtractAnySearch(ctx context.Context, c settings.Web, target string) (strin
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.AnySearchKey)
-	resp, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
+	resp, err := apiClient(c, 60*time.Second).Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -290,7 +297,7 @@ func searchYandex(ctx context.Context, c settings.Web, q string, limit int) ([]R
 	body, _ := json.Marshal(payload)
 	do := func(req *http.Request) ([]byte, int, error) {
 		req.Header.Set("Authorization", "Api-Key "+c.YandexKey)
-		resp, err := client.Do(req)
+		resp, err := apiClient(c, 30*time.Second).Do(req)
 		if err != nil {
 			return nil, 0, err
 		}

@@ -310,12 +310,15 @@ func archiveTimestamp(raw string) string {
 	return ""
 }
 
-// viaFlare solves Cloudflare-style challenges through a FlareSolverr instance.
+// viaFlare solves Cloudflare-style challenges through a FlareSolverr instance. The client is
+// netguard's (proxy-aware): a remote FlareSolverr behind an environment proxy stays reachable,
+// while a local one (127.0.0.1) is never sent through a proxy — Go's ProxyFromEnvironment keeps
+// loopback direct. Private addresses stay allowed: FlareSolverr usually runs on this host.
 func (f *Fetcher) viaFlare(ctx context.Context, cfg settings.Web, target string) (*Page, error) {
 	body, _ := json.Marshal(map[string]any{"cmd": "request.get", "url": target, "maxTimeout": 60000})
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(cfg.FlareSolverrURL, "/")+"/v1", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := (&http.Client{Timeout: 75 * time.Second}).Do(req)
+	resp, err := netguard.Client(true, 75*time.Second).Do(req)
 	if err != nil {
 		return nil, err
 	}

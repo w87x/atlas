@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/net/http/httpproxy"
+
 	"atlas/internal/redact"
 )
 
@@ -67,6 +69,16 @@ func CheckURL(ctx context.Context, raw string) error {
 }
 
 // Dialer returns a dialer that refuses private destinations at connect time (unless allowPrivate).
+// httpProxyFunc reads the proxy environment when a client is built rather than once per process:
+// http.ProxyFromEnvironment caches the very first read, so a process (or a test) that sets
+// HTTP_PROXY after any request has already flowed would be silently ignored. httpproxy is the
+// same machinery net/http itself delegates to — same precedence, same localhost exemption —
+// without the cache.
+func httpProxyFunc() func(*http.Request) (*url.URL, error) {
+	pf := httpproxy.FromEnvironment().ProxyFunc()
+	return func(r *http.Request) (*url.URL, error) { return pf(r.URL) }
+}
+
 func Dialer(allowPrivate bool) *net.Dialer {
 	d := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
 	if !allowPrivate {
@@ -90,7 +102,7 @@ func Client(allowPrivate bool, timeout time.Duration) *http.Client {
 	d := Dialer(allowPrivate)
 	return &http.Client{
 		Timeout:   timeout,
-		Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: d.DialContext, TLSHandshakeTimeout: 15 * time.Second},
+		Transport: &http.Transport{Proxy: httpProxyFunc(), DialContext: d.DialContext, TLSHandshakeTimeout: 15 * time.Second},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 8 {
 				return fmt.Errorf("too many redirects")

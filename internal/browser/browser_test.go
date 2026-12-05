@@ -496,3 +496,24 @@ func TestBrowserTypeAndEvalAcceptModernPages(t *testing.T) {
 		t.Fatalf("a paragraph cannot take text and the error says so: %v", err)
 	}
 }
+
+func TestProxyServerFromEnv(t *testing.T) {
+	cases := []struct{ env, want string }{
+		{"", ""},
+		{"http://10.0.0.1:3128", "http://10.0.0.1:3128"},
+		{"10.0.0.1:3128", "http://10.0.0.1:3128"}, // a bare host:port gains the scheme Chrome needs
+		{"  ", ""},
+	}
+	for _, c := range cases {
+		t.Setenv("HTTPS_PROXY", c.env)
+		t.Setenv("HTTP_PROXY", "")
+		if got := proxyServerFromEnv(); got != c.want {
+			t.Errorf("HTTPS_PROXY=%q: got %q, want %q", c.env, got, c.want)
+		}
+	}
+	t.Setenv("HTTPS_PROXY", "")
+	t.Setenv("HTTP_PROXY", "http://10.0.0.2:3128")
+	if got := proxyServerFromEnv(); got != "http://10.0.0.2:3128" {
+		t.Errorf("HTTP_PROXY fallback: got %q", got)
+	}
+}

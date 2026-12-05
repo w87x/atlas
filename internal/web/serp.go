@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"golang.org/x/net/html"
 
@@ -39,7 +40,7 @@ func httpHTML(ctx context.Context, c settings.Web, rawURL string) (string, error
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	req.Header.Set("User-Agent", userAgent(c))
 	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
-	resp, err := client.Do(req)
+	resp, err := apiClient(c, 30*time.Second).Do(req)
 	if err != nil {
 		return "", err
 	}

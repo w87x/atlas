@@ -487,3 +487,29 @@ func TestAHostThatKeepsBlockingIsLeftAloneUnlessTheTaskNamesIt(t *testing.T) {
 		t.Fatalf("a host that blocked many times lately is left alone: %v", err)
 	}
 }
+
+// A search-provider call must reach the internet the same way web_fetch does: through the
+// environment proxy. Before apiClient existed the providers shared a bare http.Client, so on a
+// proxied network every one of them failed at the socket while the archive tools (netguard's
+// client, proxy-aware) kept working — the "search is broken, everything falls back to
+// webarchive" symptom.
+func TestAPIClientDialsThroughEnvironmentProxy(t *testing.T) {
+	var seen atomic.Value
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen.Store(r.RequestURI) // an HTTP proxy receives the absolute target URI
+		_, _ = w.Write([]byte(`ok`))
+	}))
+	defer proxy.Close()
+	t.Setenv("HTTP_PROXY", proxy.URL)
+	t.Setenv("HTTPS_PROXY", "")
+	t.Setenv("NO_PROXY", "")
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://provider.example/search", nil)
+	resp, err := apiClient(settings.Web{AllowPrivate: true}, 30*time.Second).Do(req)
+	if err != nil {
+		t.Fatalf("the provider call must go through the proxy: %v", err)
+	}
+	resp.Body.Close()
+	if got, _ := seen.Load().(string); got != "http://provider.example/search" {
+		t.Fatalf("the proxy saw %q, not the absolute target URI", got)
+	}
+}

@@ -168,6 +168,13 @@ func (m *Manager) launch(cfg settings.Browser) error {
 			chromedp.Flag("hide-scrollbars", true),
 			chromedp.WindowSize(1366, 900),
 		)
+		// Chrome does not read the environment proxy itself. On a network where egress only
+		// works through one (atlas's own HTTP egress already dials via HTTP_PROXY/HTTPS_PROXY),
+		// an unflagged browser renders every page to a timeout — and every fetch then falls
+		// to the web archive as the only route left that worked.
+		if ps := proxyServerFromEnv(); ps != "" {
+			opts = append(opts, chromedp.Flag("proxy-server", ps))
+		}
 		alloc, acancel = chromedp.NewExecAllocator(context.Background(), opts...)
 	}
 	bctx, bcancel := chromedp.NewContext(alloc)
@@ -183,6 +190,24 @@ func (m *Manager) launch(cfg settings.Browser) error {
 	}
 	m.alloc, m.browser, m.bcancel, m.lastErr, m.started = acancel, bctx, bcancel, "", time.Now()
 	return nil
+}
+
+// proxyServerFromEnv reads the proxy atlas's own egress uses (netguard.Client dials through
+// HTTP_PROXY/HTTPS_PROXY) and shapes it into Chrome's --proxy-server form: a scheme is added to
+// a bare host:port, the first of the usual variables wins, and an unset environment means no
+// flag — the browser dials directly, as before.
+func proxyServerFromEnv() string {
+	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} {
+		v := strings.TrimSpace(os.Getenv(k))
+		if v == "" {
+			continue
+		}
+		if !strings.Contains(v, "://") {
+			v = "http://" + v
+		}
+		return v
+	}
+	return ""
 }
 
 // Stop closes the browser (or detaches from a remote one) and every open tab.

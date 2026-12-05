@@ -37,7 +37,9 @@ func TestImageSearchDuckDuckGoAndTavily(t *testing.T) {
 	ddgImagePageURL, ddgImageJSONURL = ddg.URL+"/", ddg.URL+"/i.js"
 	defer func() { ddgImagePageURL, ddgImageJSONURL = oldP, oldJ }()
 
-	res, used, err := SearchImages(context.Background(), settings.Web{}, "red panda", 5)
+	// AllowPrivate: the emulated providers run on loopback httptest servers — the same opt-in
+	// production code asks for when a self-hosted provider URL is on a private host.
+	res, used, err := SearchImages(context.Background(), settings.Web{AllowPrivate: true}, "red panda", 5)
 	if err != nil || used != "DuckDuckGo" || len(res) != 2 || res[0].Image != "https://img.example/panda.jpg" || res[0].W != 1200 || res[0].Page != "https://example.org/panda" {
 		t.Fatalf("ddg: %+v %q %v", res, used, err)
 	}
@@ -52,7 +54,7 @@ func TestImageSearchDuckDuckGoAndTavily(t *testing.T) {
 	old := tavilySearchURL
 	tavilySearchURL = tav.URL
 	defer func() { tavilySearchURL = old }()
-	res, used, err = SearchImages(context.Background(), settings.Web{TavilyKey: "k"}, "x", 5)
+	res, used, err = SearchImages(context.Background(), settings.Web{TavilyKey: "k", AllowPrivate: true}, "x", 5)
 	if err != nil || used != "Tavily" || len(res) != 2 || res[1].Title != "B" {
 		t.Fatalf("tavily: %+v %q %v", res, used, err)
 	}
