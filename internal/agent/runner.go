@@ -704,6 +704,23 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 			"context": ar.ctxTokens.Load(), "window": window})
 		res.Iterations = iter + 1
 
+		// A provider that does not parse its own chat template (local OpenAI-compatible servers
+		// behind Qwen-style models) delivers the model's tool call as REPLY TEXT: leaked marker
+		// runes around a JSON body, an XML wrapper, a bare JSON object naming the tool. Recover
+		// the call and run it for real, and strip the wrappers from everything that stays
+		// behind — narration, history, the final answer — so raw markers never reach the user.
+		// Without this the reply looks finished (no structured calls arrived), the run ends, and
+		// the user is handed markers as the answer while nothing was executed.
+		written := "" // a written call naming a tool the engine does not have: nudge, don't drop it
+		if len(resp.ToolCalls) == 0 {
+			calls, stripped, unparsed := e.writtenToolCalls(resp.Content)
+			resp.ToolCalls, resp.Content, written = calls, stripped, unparsed
+		} else if s := e.scrubWrittenCalls(resp.Content); s != resp.Content {
+			// real calls arrived through the interface: a written-out echo of them in the
+			// narration is noise, and recovering it would run every call twice
+			resp.Content = s
+		}
+
 		am := Msg{Message: llm.Message{Role: "assistant", Content: resp.Content, ToolCalls: resp.ToolCalls}, Provenance: "agent", Tainted: tainted}
 		if err := add(am); err != nil {
 			status, errMsg = "failed", err.Error()
@@ -725,7 +742,11 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 			// A model that cannot (or will not) use the tool-calling interface sometimes WRITES the call — "[Tool: x] → done" or a line
 			// "x(args)" — and then invents the result, ending the run with a report of things that never happened. Send it back, up
 			// to twice, to make the real call.
-			if name := e.pseudoToolCall(resp.Content); name != "" && pseudoNudges < 2 {
+			name := e.pseudoToolCall(resp.Content)
+			if name == "" {
+				name = written // a written call naming an unregistered tool: same nudge — it just could not be executed
+			}
+			if name != "" && pseudoNudges < 2 {
 				pseudoNudges++
 				// the claim is surfaced as one derived line, not by posting the reply itself: raw
 				// call syntax dumped into the chat reads as a tool call arriving as a message (and,
