@@ -29,6 +29,7 @@ type Router struct {
 	snap    *snapshot
 	cool    map[int64]time.Time // key id → cooldown end
 	learned map[string]int      // model name → context window learned from overflow errors
+	outEwma map[string]float64  // model name → typical completion size (tokens, EWMA over successful calls)
 	usage   func(model string, u Usage)
 	onCall  func(Call)
 
@@ -47,7 +48,7 @@ type snapshot struct {
 }
 
 func NewRouter(db *pgxpool.Pool, st *settings.Store) *Router {
-	r := &Router{db: db, settings: st, client: NewClient(), cool: map[int64]time.Time{}, learned: map[string]int{}}
+	r := &Router{db: db, settings: st, client: NewClient(), cool: map[int64]time.Time{}, learned: map[string]int{}, outEwma: map[string]float64{}}
 	r.store = NewStore(db, r.Invalidate)
 	return r
 }
@@ -202,6 +203,52 @@ func (r *Router) Window(ctx context.Context, ref string) int {
 		return l
 	}
 	return w
+}
+
+// MaxOut reports the output cap configured for the first model in ref's chain (0 = none set,
+// meaning the provider's own default governs). The agent loop scales this per phase — a mid-run
+// tool iteration needs a fraction of the room a plan or a final answer does.
+func (r *Router) MaxOut(ctx context.Context, ref string) int {
+	ts, err := r.resolve(ctx, ref, "chat")
+	if err != nil || len(ts) == 0 {
+		return 0
+	}
+	return ts[0].model.MaxOutput
+}
+
+// minOutCeiling is the lowest output cap the router will tighten a request to: below this, even a
+// terse reply risks losing its tail (and on reasoning models, max_tokens is spent on thinking
+// before a single visible token is produced).
+const minOutCeiling = 1024
+
+// outCeiling tightens an explicit per-call cap towards what this model actually writes. A ceiling
+// the agent sets is a guess about response length; the observed EWMA is the model's own answer.
+// Only calls that already carry a reduced cap are tightened (a full cap means "unknowable in
+// advance" — planning, first replies, final answers — and is left alone). The 3× headroom keeps
+// the ceiling generous, and a misjudged one is caught by the caller's regenerate-at-full-cap
+// retry, so a tight guess costs one stream break, never a cut-off answer.
+func (r *Router) outCeiling(model string, cap int) int {
+	r.mu.RLock()
+	ew := r.outEwma[model]
+	r.mu.RUnlock()
+	if ew <= 0 {
+		return cap
+	}
+	return min(cap, max(int(ew*3), minOutCeiling))
+}
+
+// noteOut folds a finished (non-truncated) completion into the model's EWMA of typical output size.
+func (r *Router) noteOut(model string, completion int) {
+	if model == "" || completion <= 0 {
+		return
+	}
+	r.mu.Lock()
+	if r.outEwma[model] == 0 {
+		r.outEwma[model] = float64(completion) // seed with the first observation, then smooth
+	} else {
+		r.outEwma[model] = 0.7*r.outEwma[model] + 0.3*float64(completion)
+	}
+	r.mu.Unlock()
 }
 
 var ctxLimitRe = regexp.MustCompile(`(?i)(?:context (?:length|size|window)|n_ctx|max(?:imum)? context)[^0-9]{0,50}(\d{3,8})`)
@@ -391,6 +438,9 @@ func (r *Router) Chat(ctx context.Context, ref string, req Request, onDelta func
 			wrapped = func(d Delta) { streamed = true; onDelta(d) }
 		}
 		rq := req
+		if rq.MaxTokens > 0 { // a reduced ceiling is a length guess: tighten it towards observed output
+			rq.MaxTokens = r.outCeiling(t.model.Name, rq.MaxTokens)
+		}
 		if !t.model.Vision { // a text-only model would reject image parts: tell it instead of failing the turn
 			rq.Messages = stripImages(req.Messages)
 		}
@@ -414,6 +464,11 @@ func (r *Router) Chat(ctx context.Context, ref string, req Request, onDelta func
 	}
 	if r.usage != nil {
 		r.usage(resp.Model, resp.Usage)
+	}
+	// feed the output-size estimator — but never with a truncated completion, which would drag the
+	// "typical size" down towards whatever cap cut it and tighten the next ceiling for the wrong reason
+	if resp.FinishReason != "length" {
+		r.noteOut(resp.Model, resp.Usage.Completion)
 	}
 	return resp, nil
 }

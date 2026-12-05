@@ -60,10 +60,12 @@ func (e *Engine) msgsForModel(ctx context.Context, ms []Msg, window int64) []llm
 
 // chat performs one model call with the concurrency semaphore, streaming
 // deltas to the UI. onOverflow is invoked once on a context-length error.
-// effort is the reasoning effort to request ("" = provider default).
-func (e *Engine) chat(ctx context.Context, modelRef, system string, history []Msg, specs []llm.ToolSpec, ar *activeRun, agent string, calib *float64, effort string, onOverflow func()) (*llm.Response, error) {
+// effort is the reasoning effort to request ("" = provider default). maxOut is
+// the output ceiling for this call (0 = none: the endpoint's cap governs).
+func (e *Engine) chat(ctx context.Context, modelRef, system string, history []Msg, specs []llm.ToolSpec, ar *activeRun, agent string, calib *float64, effort string, maxOut int, onOverflow func()) (*llm.Response, error) {
 	var lastErr error
 	overflowed := false
+	uncapped := false // a length-truncated answer is regenerated once at the full cap
 	ar.touch()
 	for attempt := 0; attempt < 3; attempt++ {
 		if attempt > 0 {
@@ -87,7 +89,11 @@ func (e *Engine) chat(ctx context.Context, modelRef, system string, history []Ms
 		}
 		meta := &llm.CallMeta{Agent: agent, WaitMS: int(time.Since(queued).Milliseconds()), TaskID: ar.Info.TaskID, RunID: ar.Info.ID, ParentRun: ar.Info.ParentRun}
 		est := llm.EstimateMessages(msgs) + llm.EstimateTools(specs)
-		resp, err := e.LLM.Chat(llm.WithMeta(ctx, meta), modelRef, llm.Request{Messages: msgs, Tools: specs, ReasoningEffort: effort}, func(d llm.Delta) {
+		req := llm.Request{Messages: msgs, Tools: specs, ReasoningEffort: effort}
+		if maxOut > 0 && !uncapped {
+			req.MaxTokens = maxOut
+		}
+		resp, err := e.LLM.Chat(llm.WithMeta(ctx, meta), modelRef, req, func(d llm.Delta) {
 			if d.Reasoning != "" || d.Content != "" {
 				ar.touch()
 			}
@@ -100,6 +106,26 @@ func (e *Engine) chat(ctx context.Context, modelRef, system string, history []Ms
 		})
 		if sem != nil {
 			<-sem
+		}
+		// A reduced output ceiling is a length guess; when the guess is wrong the answer comes back
+		// cut (finish_reason "length") or a tool call is severed outright (ErrTruncated). The cap,
+		// not the model, failed — regenerate once at the endpoint's full cap instead of showing the
+		// user half an answer or failing the run. The UI sees a stream break between the cut and the
+		// complete answer; history keeps only the complete one. A call made without a ceiling never
+		// retries this way: its cap is the endpoint's own, so regenerating would cut at the same byte.
+		if req.MaxTokens > 0 && !uncapped {
+			if err == nil && resp.FinishReason == "length" {
+				uncapped = true
+				e.Emit("run.delta", map[string]any{"run": ar.Info.ID, "agent": agent, "kind": "break"})
+				attempt-- // retry without burning an attempt
+				continue
+			}
+			if errors.Is(err, llm.ErrTruncated) {
+				uncapped = true
+				e.Emit("run.delta", map[string]any{"run": ar.Info.ID, "agent": agent, "kind": "break"})
+				attempt--
+				continue
+			}
 		}
 		if err == nil {
 			if resp.Usage.Prompt > 0 && est > 0 {
