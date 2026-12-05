@@ -710,7 +710,12 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 			return res, err
 		}
 		if len(resp.ToolCalls) > 0 {
-			postInterim(ctx, e, spec, p.Name, resp.Content)
+			// narration that rides along with real calls; content that is itself the call written
+			// out (some models emit both) is not narration — the call already shows in the
+			// thinking tile, and as a chat message it reads as a tool call arriving as text
+			if e.pseudoToolCall(resp.Content) == "" {
+				postInterim(ctx, e, spec, p.Name, resp.Content)
+			}
 		}
 		if len(resp.ToolCalls) == 0 {
 			if pending := drainPeek(spec.Steer); pending {
@@ -722,7 +727,10 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 			// to twice, to make the real call.
 			if name := e.pseudoToolCall(resp.Content); name != "" && pseudoNudges < 2 {
 				pseudoNudges++
-				postInterim(ctx, e, spec, p.Name, resp.Content) // it claimed actions it did not take: the user should see the claim
+				// the claim is surfaced as one derived line, not by posting the reply itself: raw
+				// call syntax dumped into the chat reads as a tool call arriving as a message (and,
+				// on Telegram, lands on the phone) — the user still learns what happened
+				postInterim(ctx, e, spec, p.Name, fmt.Sprintf("(it wrote out a call to %s as text — nothing was executed; I asked it to make the real call)", name))
 				_ = add(Msg{Message: llm.Message{Role: "user", Content: fmt.Sprintf("[system] Your reply contains a call to %s written out as text. Nothing was executed, so any result in it is invented. Make the call now through the tool-calling interface (not as text), wait for its real result, then continue. If you do not have that tool, say so plainly instead of pretending.", name)}, Provenance: "system"})
 				continue
 			}

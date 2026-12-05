@@ -337,17 +337,46 @@ func isYes(a string) bool {
 var (
 	pseudoMarkerRe = regexp.MustCompile(`(?i)\[\s*tool(?:\s*call)?\s*:\s*([a-z][a-z0-9_]*)`)
 	pseudoLineRe   = regexp.MustCompile(`(?m)^[\s>*\-•]*([a-z][a-z0-9_]{3,})\(`)
+	// code is stripped before the pseudo patterns run — see pseudoToolCall
+	pseudoFenceRe = regexp.MustCompile("(?s)```.*?```|~~~.*?~~~")
+	pseudoSpanRe  = regexp.MustCompile("`[^`\n]*`")
 )
 
-// pseudoToolCall returns the name of a registered tool that text calls as if it were a tool call — a "[Tool: name]" marker, or a
-// line that starts with "name(" — or "" when there is none.
+// pseudoToolCall returns the name of a registered tool that text calls as if it were a tool call —
+// a "[Tool: name]" marker, a line that starts with "name(", or a JSON body naming the tool — or ""
+// when there is none.
+//
+// Code is stripped first, because a call inside a code fence or span is documentation ("you would
+// call it like this"), not a call the model is trying to make. Without that, an ordinary answer
+// that shows a tool-using code sample is hijacked into the nudge loop: the model is told to "make
+// the real call", rewrites its answer with the same sample in it, and the run dies as a loop
+// detection abort while the user sees raw call syntax posted as a message.
 func (e *Engine) pseudoToolCall(text string) string {
 	if strings.TrimSpace(text) == "" || e.Tools == nil {
 		return ""
 	}
+	text = pseudoFenceRe.ReplaceAllString(text, " ")
+	text = pseudoSpanRe.ReplaceAllString(text, " ")
 	if m := pseudoMarkerRe.FindStringSubmatch(text); m != nil {
 		if _, ok := e.Tools.Get(m[1]); ok {
 			return m[1]
+		}
+	}
+	// a whole-body JSON call — the shape a model emits when it writes the request out as text
+	// instead of using the tool-calling interface ({"name": "web_fetch", "arguments": {...}})
+	if t := strings.TrimSpace(text); strings.HasPrefix(t, "{") && strings.HasSuffix(t, "}") {
+		var c struct {
+			Name string `json:"name"`
+			Tool string `json:"tool"`
+		}
+		if json.Unmarshal([]byte(t), &c) == nil {
+			for _, n := range []string{c.Name, c.Tool} {
+				if n != "" {
+					if _, ok := e.Tools.Get(n); ok {
+						return n
+					}
+				}
+			}
 		}
 	}
 	for _, m := range pseudoLineRe.FindAllStringSubmatch(text, -1) {
