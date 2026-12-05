@@ -41,6 +41,16 @@ type Tool struct {
 	Only []string
 	// Concurrent overrides the default (Risk==RiskRead ⇒ concurrent-safe).
 	Concurrent *bool
+	// BigResult marks tools whose output IS the work product — whole-page fetches,
+	// DOM snapshots, structured extractions. The runner caps every tool result as a
+	// fraction of the remaining model window so one huge reply cannot crowd out the
+	// rest of the conversation; for most tools that cap safely overrides whatever
+	// budget the tool set for itself. For these tools it is the other way round: a
+	// web_fetch that asked for 16000 chars must not come back truncated to a few
+	// thousand because the runner-level cap is tighter than the tool's own. The
+	// executor therefore gives BigResult tools a wider allowance (see toolResultCap)
+	// instead of the ordinary one.
+	BigResult bool
 	// Timeout bounds one call (0 → the runner's default of 9 minutes).
 	Timeout time.Duration
 	Run     func(ctx context.Context, env *Env, args json.RawMessage) (string, error)

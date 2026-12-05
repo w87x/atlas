@@ -632,8 +632,11 @@ func waitParams() []tools.Prop {
 // RegisterTools installs the interactive browser tools.
 func (m *Manager) RegisterTools(reg *tools.Registry) {
 	reg.Register(
+		// Base: "look whatever and get" is the web-facing core — an interactive chat must be able to
+		// open a page without a tool_search round trip first, or a plain "check this site" request
+		// cannot even start.
 		&tools.Tool{
-			Name: "browser_open", Category: "browser", Risk: tools.RiskRead, Untrusted: true,
+			Name: "browser_open", Category: "browser", Base: true, Risk: tools.RiskRead, Untrusted: true,
 			Description: "Open a URL in an interactive browser tab (persistent profile: logins survive) and return a snapshot: page text plus numbered interactive elements you can click/type into by ref. " +
 				"By default this is your own tab for this task — reuse it by calling browser_open/browser_snapshot/etc. again without 'tab'; pass 'tab' explicitly to work with more than one page at once.",
 			Params: tools.Obj("url", append([]tools.Prop{tools.Str("url", "http(s) URL"), tabParam()}, waitParams()...)...),
@@ -670,8 +673,13 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 				return m.snapshot(tab, 5000)
 			},
 		},
+		// Base: the read half of "look whatever" — after browser_open (or any click) the
+		// snapshot is how the model sees the page at all; hiding it behind tool_search would
+		// strand every interactive traversal after its first step.
+		// BigResult: a snapshot is the page, asked for by size (max_chars) — the runner-level
+		// cap must not shrink it below what the tool itself was told to return.
 		&tools.Tool{
-			Name: "browser_snapshot", Category: "browser", Risk: tools.RiskRead, Untrusted: true,
+			Name: "browser_snapshot", Category: "browser", Base: true, Risk: tools.RiskRead, Untrusted: true, BigResult: true,
 			Description: "Snapshot a browser tab: visible text and numbered interactive elements.",
 			Params:      tools.Obj("", tabParam(), tools.Int("max_chars", "max page text chars (default 5000)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -692,8 +700,11 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 				return m.snapshot(tab, a.MaxChars)
 			},
 		},
+		// Base: acting on what was looked at — follow a link, press a button. Traversal
+		// means open → click → snapshot; any tool in that chain that needs a search first
+		// breaks the whole point of an interactive browser.
 		&tools.Tool{
-			Name: "browser_click", Category: "browser", Risk: tools.RiskExec, Untrusted: true,
+			Name: "browser_click", Category: "browser", Base: true, Risk: tools.RiskExec, Untrusted: true,
 			Description: "Click an element by ref (from the latest snapshot) or CSS selector; returns a fresh snapshot.",
 			Params: tools.Obj("", append([]tools.Prop{tools.Int("ref", "element number from the snapshot"), tools.Str("selector", "CSS selector (alternative)"),
 				tabParam()}, waitParams()...)...),
@@ -724,8 +735,10 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 				return m.snapshot(tab, 3500)
 			},
 		},
+		// Base: filling a search box or a login field is as core as clicking — a browser the
+		// model can look at but not type into cannot traverse anything with a form in the way.
 		&tools.Tool{
-			Name: "browser_type", Category: "browser", Risk: tools.RiskExec, Untrusted: true,
+			Name: "browser_type", Category: "browser", Base: true, Risk: tools.RiskExec, Untrusted: true,
 			Description: "Type text into an input by ref or selector (replacing its content); optionally press Enter. Returns a fresh snapshot.",
 			Params: tools.Obj("text", append([]tools.Prop{tools.Int("ref", "element number from the snapshot"), tools.Str("selector", "CSS selector (alternative)"),
 				tools.Str("text", "text to type"), tools.Bool("submit", "press Enter afterwards"), tabParam()}, waitParams()...)...),
@@ -819,8 +832,11 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 				return m.snapshot(tab, 3500)
 			},
 		},
+		// Base: some downloads only start from a click inside the page (a JS button, a
+		// "download" that is really a POST) — waiting for the file that click produced is
+		// the "get" half of look-and-get, not a rare extra.
 		&tools.Tool{
-			Name: "browser_download_wait", Category: "browser", Risk: tools.RiskRead, Untrusted: true, Auto: true,
+			Name: "browser_download_wait", Category: "browser", Base: true, Risk: tools.RiskRead, Untrusted: true, Auto: true,
 			Description: "Wait for a file download started in this tab (e.g. by a preceding browser_click on a download link) to finish, then save it as an artifact and return its id/path. Downloads in a browser tab are private to that tab.",
 			Params:      tools.Obj("", tabParam(), tools.Int("timeout_s", "max seconds to wait (default 30)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -874,8 +890,11 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 				return fmt.Sprintf("Download saved as artifact #%d (%s).", id, p), nil
 			},
 		},
+		// Base: seeing the page is sometimes the only way forward (a canvas app, a layout
+		// the text snapshot cannot describe) — a screenshot the model cannot take is a
+		// browser it is driving half-blind.
 		&tools.Tool{
-			Name: "browser_screenshot", Category: "browser", Risk: tools.RiskWrite, Auto: true,
+			Name: "browser_screenshot", Category: "browser", Base: true, Risk: tools.RiskWrite, Auto: true,
 			Description: "Take a PNG screenshot of a browser tab and save it as an artifact (returns its id and path).",
 			Params:      tools.Obj("", tabParam(), tools.Bool("full_page", "capture the whole page")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -910,8 +929,10 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 				return fmt.Sprintf("Screenshot saved as artifact #%d (%s).", id, p), nil
 			},
 		},
+		// Base: the escape hatch for pages whose data the snapshot does not expose — the
+		// natural continuation of "look at this site" when looking is not enough.
 		&tools.Tool{
-			Name: "browser_eval", Category: "browser", Risk: tools.RiskExec, Untrusted: true,
+			Name: "browser_eval", Category: "browser", Base: true, Risk: tools.RiskExec, Untrusted: true,
 			Description: "Evaluate JavaScript in a tab and return the JSON result (for scraping data the snapshot does not expose). An expression works, and so does a function body that ends in return; promises are awaited.",
 			Params:      tools.Obj("js", tools.Str("js", "JavaScript expression"), tabParam()),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

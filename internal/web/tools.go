@@ -189,7 +189,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 			},
 		},
 		&tools.Tool{
-			Name: "web_fetch", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true,
+			Name: "web_fetch", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true, BigResult: true,
 			Description: "Fetch a web page and return it as markdown (default), text, links, raw html, or a JSON DOM tree. Uses plain HTTP and escalates to a real browser / FlareSolverr for JS-heavy or protected pages (render=auto; render=browser forces the browser — Cloudflare-style challenges are solved for you, and the browser keeps its cookies, so a method that worked for a site keeps working). A site that still hard-blocks you (403 on every method) is a door to go around, not to pound: find an archived snapshot (web_archive_search or the archive options below), look for the site's RSS/JSON API surface, or try the same data at a friendlier source — and never retry a hard-blocked URL more than once. For research, record the page's link and fetch date when citing it. For historical pages set archive_source with archive_date or archive_timestamp. Common Crawl checks at most three indexes. Long pages are paged with offset. For structured data prefer web_structured (free, exact) then web_extract; for images, video and stream URLs use web_media.",
 			Params: tools.Obj("url",
 				tools.Str("url", "http(s) URL"),
@@ -201,7 +201,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 				tools.Str("archive_collection", "Common Crawl collection ID from web_archive_search"),
 				tools.Str("wait_selector", "CSS selector to wait for when rendering in the browser"),
 				tools.Int("wait_ms", "extra wait after load in the browser (ms)"),
-				tools.Int("max_chars", "max characters to return (default 12000)"),
+				tools.Int("max_chars", "max characters to return (default 16000)"),
 				tools.Int("offset", "character offset for paging")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				a, err := tools.Decode[struct {
@@ -259,7 +259,10 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 				}
 				body, title := renderPage(page, a.Format)
 				if a.MaxChars <= 0 {
-					a.MaxChars = 12000
+					// 16000 (not the historical 12000): a page the model explicitly sized via
+					// max_chars should survive the runner-level cap with room to spare, and the
+					// offset paging makes a too-large page cheap to continue rather than refetch.
+					a.MaxChars = 16000
 				}
 				r := []rune(body)
 				total := len(r)
@@ -294,7 +297,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 			},
 		},
 		&tools.Tool{
-			Name: "web_extract", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true,
+			Name: "web_extract", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true, BigResult: true,
 			Description: "Extract structured JSON from a web page: describe what you want (e.g. 'all articles with title, link, description') and optionally the object shape. It reads the page's own structured data first (JSON-LD, embedded JSON, tables — cheap and exact) and only reads the visible text when that is not enough. Values are coerced to the schema's types (numbers from '1 299,90 €', absolute URLs). It can follow next-page links (max_pages) and include image / table listings. Costs model calls — use web_fetch when you only need to read a page, web_structured to see the raw structured data.",
 			Params: tools.Obj("url,instruction",
 				tools.Str("url", "http(s) URL"),
@@ -357,7 +360,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 			},
 		},
 		&tools.Tool{
-			Name: "web_structured", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true,
+			Name: "web_structured", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true, BigResult: true,
 			Description: "Read what a page already says about itself in machine-readable form, without any model call: OpenGraph / meta tags, JSON-LD (products, articles, events, videos, recipes…), microdata, JSON embedded in the page (Next.js __NEXT_DATA__, Nuxt, window.__STATE__, script tags), tables, feed links and the main article text with author and date. Use it before web_extract: if the data you need is here, you have it exactly. sections limits the output.",
 			Params: tools.Obj("url",
 				tools.Str("url", "http(s) URL"),
@@ -403,7 +406,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 			},
 		},
 		&tools.Tool{
-			Name: "web_media", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true,
+			Name: "web_media", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true, BigResult: true,
 			Description: "List the images, videos, audio, streams (HLS .m3u8 / DASH .mpd), embedded players and downloadable files of a page, with absolute URLs, sizes, alt text and where each was found. capture=true also records what the page's player requests over the network — often the only place a stream URL appears. Use download_start (or the shell with yt-dlp for video sites) to fetch what you pick.",
 			Params: tools.Obj("url",
 				tools.Str("url", "http(s) URL"),

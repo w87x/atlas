@@ -161,10 +161,23 @@ func ctxBreakdown(sys, toolSpecs int, view []llm.Message) map[string]int {
 const toolResultCapTight = 6000
 const toolResultCapMax = 100000
 
-func toolResultCap(ctxTokens, window int64) int {
+// BigResult tools (web_fetch, web_structured, web_media, web_extract, browser_snapshot —
+// see tools.Tool.BigResult) get a wider lane: their payload is the work product the
+// model asked for by size, and the runner cap must not silently override the tool's
+// own max_chars budget. Half the remaining window instead of a quarter, a higher
+// floor and ceiling — still a fraction, so even a big fetch cannot crowd out the
+// rest of the conversation.
+const bigResultCapTight = 12000
+const bigResultCapMax = 200000
+
+func toolResultCap(big bool, ctxTokens, window int64) int {
+	tight, ceiling, share := int64(toolResultCapTight), int64(toolResultCapMax), int64(4)
+	if big {
+		tight, ceiling, share = int64(bigResultCapTight), int64(bigResultCapMax), 2
+	}
 	if window <= 0 {
-		return toolResultCapTight
+		return int(tight)
 	}
 	remaining := max(int64(0), window-ctxTokens)
-	return int(min(int64(toolResultCapMax), max(int64(toolResultCapTight), remaining/4)))
+	return int(min(ceiling, max(tight, remaining/share)))
 }

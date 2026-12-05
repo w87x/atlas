@@ -66,17 +66,53 @@ func TestFoldFailuresLeavesSuccessesAndShortHistoryAlone(t *testing.T) {
 }
 
 func TestToolResultCapScalesWithRemainingWindow(t *testing.T) {
-	early := toolResultCap(10_000, 262_144)
-	mid := toolResultCap(120_000, 262_144)
-	full := toolResultCap(260_000, 262_144)
+	early := toolResultCap(false, 10_000, 262_144)
+	mid := toolResultCap(false, 120_000, 262_144)
+	full := toolResultCap(false, 260_000, 262_144)
 	if early <= mid || mid <= toolResultCapTight || full != toolResultCapTight {
 		t.Fatalf("caps early=%d mid=%d full=%d", early, mid, full)
 	}
-	if got := toolResultCap(0, 0); got != toolResultCapTight {
+	if got := toolResultCap(false, 0, 0); got != toolResultCapTight {
 		t.Fatalf("unknown window: %d", got)
 	}
-	if got := toolResultCap(0, 1_000_000); got != toolResultCapMax {
+	if got := toolResultCap(false, 0, 1_000_000); got != toolResultCapMax {
 		t.Fatalf("max cap: %d", got)
+	}
+}
+
+// BigResult tools (whole-page fetches, snapshots) must get the larger allowance — a
+// bigger share of the remaining window plus higher floor and ceiling — while the
+// ordinary formula stays untouched for everything else.
+func TestToolResultCapBigResultToolsGetLargerAllowance(t *testing.T) {
+	// same remaining window on both sides of the comparison
+	earlyBig := toolResultCap(true, 10_000, 262_144)
+	early := toolResultCap(false, 10_000, 262_144)
+	midBig := toolResultCap(true, 120_000, 262_144)
+	mid := toolResultCap(false, 120_000, 262_144)
+	if earlyBig <= early || midBig <= mid {
+		t.Fatalf("BigResult cap must exceed the ordinary one: early %d vs %d, mid %d vs %d", earlyBig, early, midBig, mid)
+	}
+	// the big allowance is exactly min(200000, max(12000, remaining/2))
+	if want := min(200_000, max(12_000, (262_144-10_000)/2)); earlyBig != want {
+		t.Fatalf("big early cap = %d, want %d", earlyBig, want)
+	}
+	// floor: window exhausted / unknown → the big floor, not the ordinary one
+	if got := toolResultCap(true, 260_000, 262_144); got != bigResultCapTight {
+		t.Fatalf("big floor: %d", got)
+	}
+	if got := toolResultCap(true, 0, 0); got != bigResultCapTight {
+		t.Fatalf("big unknown window: %d", got)
+	}
+	// ceiling: an enormous window still clamps at the big ceiling
+	if got := toolResultCap(true, 0, 10_000_000); got != bigResultCapMax {
+		t.Fatalf("big max cap: %d", got)
+	}
+	// the ordinary tool's behaviour is unchanged by the flag existing at all
+	if got := toolResultCap(false, 0, 10_000_000); got != toolResultCapMax {
+		t.Fatalf("ordinary max cap: %d", got)
+	}
+	if got := toolResultCap(false, 260_000, 262_144); got != toolResultCapTight {
+		t.Fatalf("ordinary floor: %d", got)
 	}
 }
 

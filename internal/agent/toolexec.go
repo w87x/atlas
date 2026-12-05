@@ -302,7 +302,10 @@ func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc 
 			warn = strings.TrimSpace(warn + "\n" + w)
 		}
 	}
-	if cp := toolResultCap(ar.ctxTokens.Load(), ar.window.Load()); len([]rune(out)) > cp {
+	// The cap is per-tool: a BigResult tool (whole-page fetch, snapshot) is allowed a wider
+	// allowance than an ordinary one, so the runner does not silently shrink the payload the
+	// tool itself was told to produce.
+	if cp := toolResultCap(tool.BigResult, ar.ctxTokens.Load(), ar.window.Load()); len([]rune(out)) > cp {
 		r := []rune(out)
 		out = string(r[:cp]) + fmt.Sprintf("\n…[truncated %d chars — narrow the request or page through it]", len(r)-cp)
 	}

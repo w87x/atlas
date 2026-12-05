@@ -356,8 +356,11 @@ func (dl *Downloader) runAria(ctx context.Context, x Download, dir string) {
 func registerDownloads(reg *tools.Registry, d Deps) *Downloader {
 	dl := &Downloader{d: d, cancels: map[int64]context.CancelFunc{}}
 	reg.Register(
+		// Base: "get" is half of look-and-get — a user asking to fetch a file or a video must
+		// not be told the assistant cannot download things because the tool hides behind a
+		// tool_search round trip it has no reason to make first.
 		&tools.Tool{
-			Name: "download_start", Category: "downloads", Risk: tools.RiskWrite,
+			Name: "download_start", Category: "downloads", Base: true, Risk: tools.RiskWrite,
 			Description: "Download in the background and get a download id at once; the user is notified when it finishes and download_status shows real progress. " +
 				"Handles plain files (http/https natively with resume), magnet/torrent/ftp (aria2c) and VIDEO/AUDIO pages — YouTube, Rutube, VK Video, Vimeo, Twitch, Dailymotion, Bilibili and 1000+ more — through yt-dlp (chosen automatically for the well-known sites, or set media). " +
 				"For a video use this, not a shell yt-dlp: progress, resume and notification come built in. Set playlist to fetch a whole playlist/season page; filename can be a folder for media.",
@@ -378,8 +381,10 @@ func registerDownloads(reg *tools.Registry, d Deps) *Downloader {
 				return fmt.Sprintf("Download #%d started.", x.ID), nil
 			},
 		},
+		// Base: the companion read of download_start — reporting progress on a download the
+		// model just started is part of the same visible core, not an exotic extra.
 		&tools.Tool{
-			Name: "download_status", Category: "downloads", Risk: tools.RiskRead,
+			Name: "download_status", Category: "downloads", Base: true, Risk: tools.RiskRead,
 			Description: "Progress of a download by id, or the list of recent downloads.",
 			Params:      tools.Obj("", tools.Int("id", "download id (omit to list)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
