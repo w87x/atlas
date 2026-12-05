@@ -2,14 +2,24 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
 
+	"atlas/internal/memory"
 	"atlas/internal/textutil"
 )
 
 // ── chat ───────────────────────────────────────────────────────────────────
+
+// RememberedFact is one durable memory fact that shaped an agent reply: the turn's auto-recall pack
+// carried it into the model's context (see (*Engine).recall). Text plus the bank it lives in — the rest
+// of a memory.Fact (ids, scores, flags) is prompt-side detail the chat has no use for.
+type RememberedFact struct {
+	Text string `json:"text"`
+	Bank string `json:"bank"`
+}
 
 type ChatMsg struct {
 	ID     int64   `json:"id"`
@@ -22,6 +32,11 @@ type ChatMsg struct {
 	// Interim marks an agent progress note posted between tool calls: rendered dimmed, it keeps the
 	// run's live narration in the dialog after the thinking tile is gone.
 	Interim bool `json:"interim,omitempty"`
+	// Remembered carries the durable facts that shaped this agent reply — the post-budget set of the
+	// turn's auto-recall pack (see (*Engine).recall), i.e. exactly what the model was actually given.
+	// The UI renders it as a dimmed, collapsed "remembered" footer, so recall is visible and wrong or
+	// creepy recall has a surface to be caught on. Nil on every other message.
+	Remembered []RememberedFact `json:"remembered,omitempty"`
 	// MovedFrom is the chat a message came from when chats were merged (MovedTitle its title).
 	MovedFrom  string    `json:"moved_from,omitempty"`
 	MovedTitle string    `json:"moved_title,omitempty"`
@@ -36,20 +51,49 @@ func (e *Engine) logChat(ctx context.Context, role, agent, text, channel, topic 
 }
 
 func (e *Engine) logChatImages(ctx context.Context, role, agent, text, channel, topic string, taskID int64, images []int64) ChatMsg {
-	return e.logChatFull(ctx, role, agent, text, channel, topic, taskID, images, false, false)
+	return e.logChatFull(ctx, role, agent, text, channel, topic, taskID, images, false, false, nil)
 }
 
-func (e *Engine) logChatFull(ctx context.Context, role, agent, text, channel, topic string, taskID int64, images []int64, steered, interim bool) ChatMsg {
-	m := ChatMsg{Role: role, Agent: agent, Text: text, Channel: channel, Topic: topic, Images: imgs(images), Steered: steered, Interim: interim}
+// logChatRemembered logs an agent reply with its "what I remembered" footer — the only kind of message
+// that carries one (see chatrun.go's final-answer branch).
+func (e *Engine) logChatRemembered(ctx context.Context, role, agent, text, channel, topic string, taskID int64, remembered []RememberedFact) ChatMsg {
+	return e.logChatFull(ctx, role, agent, text, channel, topic, taskID, nil, false, false, remembered)
+}
+
+func (e *Engine) logChatFull(ctx context.Context, role, agent, text, channel, topic string, taskID int64, images []int64, steered, interim bool, remembered []RememberedFact) ChatMsg {
+	m := ChatMsg{Role: role, Agent: agent, Text: text, Channel: channel, Topic: topic, Images: imgs(images), Steered: steered, Interim: interim, Remembered: remembered}
 	var tid *int64
 	if taskID != 0 {
 		tid = &taskID
 		m.TaskID = tid
 	}
-	_ = e.DB.QueryRow(ctx, `INSERT INTO chat_messages(role,agent,text,channel,topic,task_id,images,steered,interim) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,created_at`,
-		role, agent, textutil.Clean(text), channel, topic, tid, m.Images, steered, interim).Scan(&m.ID, &m.CreatedAt)
+	// the footer rides as jsonb (like tasks' ctx_breakdown and memory_ops' payload): display-only data
+	// the chat never queries by, so a column per future field would be pure migration churn. '[]' keeps
+	// non-footer messages uniform rather than NULL-special, and old rows pick it up from the default.
+	rec := []byte("[]")
+	if len(remembered) > 0 {
+		if raw, err := json.Marshal(remembered); err == nil {
+			rec = raw
+		}
+	}
+	_ = e.DB.QueryRow(ctx, `INSERT INTO chat_messages(role,agent,text,channel,topic,task_id,images,steered,interim,remembered) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,created_at`,
+		role, agent, textutil.Clean(text), channel, topic, tid, m.Images, steered, interim, rec).Scan(&m.ID, &m.CreatedAt)
 	e.Emit("chat.message", m)
 	return m
+}
+
+// rememberedOf projects the recall pack's surviving facts onto the footer's wire shape: the pack holds
+// full memory.Fact values for the prompt's benefit, while the footer needs only what a reader weighs a
+// recalled fact by — the sentence and where it lives.
+func rememberedOf(facts []memory.Fact) []RememberedFact {
+	if len(facts) == 0 {
+		return nil
+	}
+	out := make([]RememberedFact, len(facts))
+	for i, f := range facts {
+		out[i] = RememberedFact{Text: f.Text, Bank: f.Bank}
+	}
+	return out
 }
 
 // ChatHistory returns the latest messages of a channel/topic in chronological order.
@@ -57,7 +101,7 @@ func (e *Engine) ChatHistory(ctx context.Context, channel, topic string, limit i
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	rows, err := e.DB.Query(ctx, `SELECT x.id,x.role,x.agent,x.text,x.channel,x.topic,x.task_id,x.created_at,x.images,x.steered,x.interim,x.moved_from,CASE WHEN x.moved_from='' THEN '' ELSE COALESCE(NULLIF(c.title,''),'a merged chat') END FROM
+	rows, err := e.DB.Query(ctx, `SELECT x.id,x.role,x.agent,x.text,x.channel,x.topic,x.task_id,x.created_at,x.images,x.steered,x.interim,x.moved_from,x.remembered,CASE WHEN x.moved_from='' THEN '' ELSE COALESCE(NULLIF(c.title,''),'a merged chat') END FROM
 		(SELECT * FROM chat_messages WHERE channel=$1 AND topic=$2 ORDER BY id DESC LIMIT $3) x LEFT JOIN chats c ON c.topic=x.moved_from AND x.moved_from<>'' ORDER BY x.id`, channel, topic, limit)
 	if err != nil {
 		return nil, err
@@ -66,8 +110,12 @@ func (e *Engine) ChatHistory(ctx context.Context, channel, topic string, limit i
 	var out []ChatMsg
 	for rows.Next() {
 		var m ChatMsg
-		if err := rows.Scan(&m.ID, &m.Role, &m.Agent, &m.Text, &m.Channel, &m.Topic, &m.TaskID, &m.CreatedAt, &m.Images, &m.Steered, &m.Interim, &m.MovedFrom, &m.MovedTitle); err != nil {
+		var rec []byte
+		if err := rows.Scan(&m.ID, &m.Role, &m.Agent, &m.Text, &m.Channel, &m.Topic, &m.TaskID, &m.CreatedAt, &m.Images, &m.Steered, &m.Interim, &m.MovedFrom, &rec, &m.MovedTitle); err != nil {
 			return nil, err
+		}
+		if len(rec) > 2 { // '[]' is the empty footer; anything longer is the facts
+			_ = json.Unmarshal(rec, &m.Remembered)
 		}
 		out = append(out, m)
 	}

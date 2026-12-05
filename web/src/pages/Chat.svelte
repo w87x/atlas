@@ -36,6 +36,7 @@
   let menuOff = $state(false);
   let moreBtns = $state(false);
   let listOpen = $state(false); // narrow screens: the chat list is a drawer
+  let remOpen = $state({}); // message id → footer expanded: "what I remembered" starts collapsed
   let now = $state(Date.now());
   const busy = $derived(!!S.chatBusy[S.chatTopic]);
   const topic = $derived(S.chatTopic);
@@ -318,6 +319,21 @@
             <div class="m sys" class:bad={m.text.startsWith('Error')}><span class="who">system:</span><span class="tx pre">{m.text}</span></div>
           {:else}
             <div class="m agent" class:interim={m.interim}><span class="who"><span class="gl"><Glyph name={m.agent} /></span>{me}:</span><span class="tx"><RichMessage text={m.text} /></span><span class="ts" title={stamp(m.created_at)}>{clock(m.created_at)}</span></div>
+            {#if m.remembered?.length}
+              <!-- memory transparency: WHICH durable facts the recall pack actually fed this reply — dimmed
+                   and collapsed by default, so recall is visible without becoming noise; nothing about the
+                   reply itself changes -->
+              <div class="remem">
+                <button type="button" class="rtg" aria-expanded={!!remOpen[m.id]} title="the memory facts this reply leaned on — click to show them" onclick={() => (remOpen[m.id] = !remOpen[m.id])}>remembered · {m.remembered.length}</button>
+                {#if remOpen[m.id]}
+                  <div class="rfs">
+                    {#each m.remembered as f}
+                      <div class="rf"><span class="rb">{f.bank}</span> {f.text}</div>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+            {/if}
           {/if}
         {/if}
       {:else}
@@ -535,6 +551,14 @@
   .day { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; color: var(--fg-mute); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.1em; }
   .day::before, .day::after { content: ''; flex: 1; height: 1px; background: var(--line-2); }
   .mv { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-faint); margin: 4px 0 -2px 22px; }
+  /* the "remembered" footer under an agent reply: dimmer than the interim notes — a trail to inspect,
+     not part of the conversation — collapsed to a one-line toggle until the reader asks for it */
+  .remem { margin: -3px 0 0 22px; display: flex; flex-direction: column; gap: 2px; }
+  .rtg { background: none; border: 0; padding: 0; font: inherit; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-faint); cursor: pointer; }
+  .rtg:hover { color: var(--fg-dim); }
+  .rfs { display: flex; flex-direction: column; gap: 1px; margin-left: 10px; padding-left: 7px; border-left: 1px solid var(--line-3); }
+  .rf { font-size: var(--fs-sm); color: var(--fg-mute); line-height: 1.45; }
+  .rb { color: var(--fg-faint); }
   .page.drag .log { outline: 2px dashed var(--accent); outline-offset: -4px; }
   .pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
   .steertag { flex: none; align-self: flex-start; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--attn); border: 1px solid var(--attn-dim); padding: 0 5px; margin-right: 6px; }

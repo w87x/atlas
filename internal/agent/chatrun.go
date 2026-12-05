@@ -107,7 +107,7 @@ func (e *Engine) UserMessage(ctx context.Context, m UserMsg) error {
 	e.mu.Lock()
 	working := e.chatRun[key] != nil
 	e.mu.Unlock()
-	userMsg := e.logChatFull(ctx, "user", "", m.Text, m.Channel, m.Topic, 0, imageIDs, working, false)
+	userMsg := e.logChatFull(ctx, "user", "", m.Text, m.Channel, m.Topic, 0, imageIDs, working, false, nil)
 	e.touchChat(ctx, m.Channel, m.Topic)
 	if m.Channel == "web" && m.Topic != "" && m.Text != "" { // a provisional title straight from the first message; a model refines it later
 		if r, err := e.DB.Exec(ctx, `UPDATE chats SET title=$2 WHERE topic=$1 AND auto_title AND title=''`, m.Topic, briefText(m.Text, 40)); err == nil && r.RowsAffected() > 0 {
@@ -226,7 +226,13 @@ func (e *Engine) chatLoop(ctx context.Context, m UserMsg, images []int64, key st
 				text = "(no answer)"
 			}
 			text = e.embedWebImages(ctx, text, res.Sources, atlas.Name)
-			e.logChat(ctx, "agent", atlas.Name, text, m.Channel, m.Topic, task.ID)
+			// The "what I remembered" footer rides on the reply row itself, from RunResult.Remembered — the
+			// post-budget set of the recall pack, fixed before the iteration loop. Because recall is
+			// turn-scoped (computed once, before the loop), this set naturally survives any compaction of
+			// the session history that happened mid-run: compaction rewrites what the NEXT turns see, while
+			// the pack was already in this turn's prompt — so the footer stays an honest report of what this
+			// reply actually leaned on. A turn that recalled nothing logs no footer at all.
+			e.logChatRemembered(ctx, "agent", atlas.Name, text, m.Channel, m.Topic, task.ID, res.Remembered)
 			e.touchChat(ctx, m.Channel, m.Topic)
 			if m.Channel == "web" && m.Topic != "" {
 				go e.nameChat(llm.WithBackground(context.WithoutCancel(ctx)), m.Topic) // a title and a project suggestion after the first exchange
@@ -243,6 +249,10 @@ func (e *Engine) chatLoop(ctx context.Context, m UserMsg, images []int64, key st
 			}
 			_ = e.Tasks.Finish(ctx, task.ID, status, text, reason, question, res.Tainted)
 			if m.Reply != nil {
+				// No footer on Telegram, by choice: Reply carries only the answer text (extending its
+				// signature for a dimmed fact list is not worth it), and pushing the recall trail as a
+				// second message per turn would be noise on a phone. The footer stays in the chat log —
+				// the web view of the very same conversation — where it can be inspected at leisure.
 				m.Reply(atlas.Name, text)
 			}
 		}

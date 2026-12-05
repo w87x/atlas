@@ -279,6 +279,9 @@ type RunSpec struct {
 	// recall is the auto-recalled context pack for this turn (see (*Engine).recall), computed once before the
 	// iteration loop and read by buildSystem on every iteration — never re-fetched mid-turn.
 	recall string
+	// recallFacts is the post-budget subset of the recall pack — the facts that actually reached the model
+	// this turn. The chat's "what I remembered" footer rides on it (see RunResult.Remembered).
+	recallFacts []memory.Fact
 }
 
 type RunResult struct {
@@ -299,6 +302,10 @@ type RunResult struct {
 	// Sources are the web hosts this run read (see tools.Sources); the chat uses them to decide which image links in
 	// an answer may be fetched and shown.
 	Sources *tools.Sources
+	// Remembered is the "what I remembered" footer for this turn's chat reply: the durable facts the
+	// auto-recall pack actually carried into the model's context (post-truncation — see (*Engine).recall).
+	// Only chat turns log it (chatrun.go); every other caller ignores it.
+	Remembered []RememberedFact
 }
 
 const defaultToolTimeout = 3 * time.Minute
@@ -503,10 +510,14 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 	// instruction, fetched once and reused for every iteration — agents are told to call memory_find, but
 	// nothing was ever actually supplied to them, so an agent that didn't think to search started cold.
 	if spec.Input != "" && !spec.NoRecall {
-		spec.recall = e.recall(ctx, spec, p.Name)
+		spec.recall, spec.recallFacts = e.recall(ctx, spec, p.Name)
 		if spec.recall != "" {
 			e.Emit("run.recall", map[string]any{"run": ar.Info.ID, "agent": p.Name})
 		}
+		// The footer set is fixed here, before the iteration loop: recall is turn-scoped, so it is already
+		// settled before any mid-run compaction of the session history — whatever compaction later folds
+		// away, the footer keeps reporting the facts THIS turn actually started from. See chatrun.go.
+		res.Remembered = rememberedOf(spec.recallFacts)
 	}
 
 	grCfg := settings.Load(ctx, e.Settings, settings.KeyGuardrails, settings.DefaultGuardrails())
@@ -804,7 +815,7 @@ func postInterim(ctx context.Context, e *Engine, spec RunSpec, agent, text strin
 	if spec.Task != nil {
 		taskID = spec.Task.ID
 	}
-	e.logChatFull(ctx, "agent", agent, text, spec.Channel, spec.Topic, taskID, nil, false, true)
+	e.logChatFull(ctx, "agent", agent, text, spec.Channel, spec.Topic, taskID, nil, false, true, nil)
 	if spec.Narrate != nil {
 		spec.Narrate(agent, text)
 	}

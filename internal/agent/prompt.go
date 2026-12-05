@@ -105,10 +105,12 @@ func factIDsOf(fs []memory.Fact) []int64 {
 // recall fetches a small, budgeted set of the most relevant durable facts for this turn's instruction —
 // essential preferences, project decisions, learned lessons — across the same banks memory_find would search
 // by default. It is best-effort and silent on failure: a bad embedding call or empty memory must never fail
-// or slow down a run beyond its own timeout.
-func (e *Engine) recall(ctx context.Context, spec RunSpec, agent string) string {
+// or slow down a run beyond its own timeout. Beside the rendered pack it returns the facts that ACTUALLY
+// made it into it — the post-budget subset, not the candidates — because the chat's "what I remembered"
+// footer reports what influenced the reply, and a fact the token budget dropped never reached the model.
+func (e *Engine) recall(ctx context.Context, spec RunSpec, agent string) (string, []memory.Fact) {
 	if e.Memory == nil {
-		return ""
+		return "", nil
 	}
 	var banks []string
 	if e.DefaultBanks != nil {
@@ -121,7 +123,7 @@ func (e *Engine) recall(ctx context.Context, spec RunSpec, agent string) string 
 	defer cancel()
 	facts, err := e.Memory.Find(rctx, memory.FindReq{Query: spec.Input, Banks: banks, Agent: agent, K: 6, MinRel: 0.4, NoLinks: true, Scope: recallScope(spec)})
 	if err != nil || len(facts) == 0 {
-		return ""
+		return "", nil
 	}
 	// cross-bank recall through the entity graph: facts mentioning the identity siblings of what
 	// was found share neither wording nor bank with the query, so similarity search cannot reach
@@ -133,7 +135,7 @@ func (e *Engine) recall(ctx context.Context, spec RunSpec, agent string) string 
 	// facts about another named thing than the task's (a different title) go behind the rest, and derived conclusions are left to memory_find
 	facts = memory.RankForRequest(spec.Input, facts, infraWords(e.profile(ctx)))
 	if len(facts) == 0 {
-		return ""
+		return "", nil
 	}
 	// what core memory already puts in the prompt is not recalled a second time
 	if core := strings.ToLower(strings.Join(strings.Fields(e.Memory.CoreText(ctx)), " ")); core != "" {
@@ -144,12 +146,13 @@ func (e *Engine) recall(ctx context.Context, spec RunSpec, agent string) string 
 			}
 		}
 		if facts = kept; len(facts) == 0 {
-			return ""
+			return "", nil
 		}
 	}
 	var sb strings.Builder
 	sb.WriteString("\n## Relevant memory (auto-recalled for this turn — not exhaustive; memory_find can search further)\n")
 	used := 0
+	var packed []memory.Fact // what survived the budget — the footer's set, gathered as lines are written
 	for _, b := range memory.BundleFacts(facts) {
 		line := b.Line()
 		cost := llm.EstimateTokens(line)
@@ -158,8 +161,9 @@ func (e *Engine) recall(ctx context.Context, spec RunSpec, agent string) string 
 		}
 		sb.WriteString(line)
 		used += cost
+		packed = append(packed, b.Facts...)
 	}
-	return sb.String()
+	return sb.String(), packed
 }
 
 // recallScope makes the auto-recall reinforce a fact at most once per task (or per chat-day for a conversation
