@@ -349,6 +349,19 @@ func (s *Service) upsertEntity(ctx context.Context, bankID int64, name, kind str
 			kind=CASE WHEN memory_entities.kind='entity' THEN EXCLUDED.kind ELSE memory_entities.kind END,
 			mentions=memory_entities.mentions+EXCLUDED.mentions, last_seen=now()
 		RETURNING id, (xmax=0)`, bankID, kind, name, mentionDelta).Scan(&id, &isNew)
+	if err != nil || !isNew {
+		return id, isNew, err
+	}
+	// identity inheritance (identities.go): a new entity with the same name and kind as one in
+	// another bank joins that identity immediately, instead of waiting for the next LinkGlobalEntities
+	// pass — extraction cannot see other banks' entities, so without this the same recurring name
+	// starts a second group every time it lands in a new bank.
+	var root int64
+	if err := s.db.QueryRow(ctx, `SELECT COALESCE(e.ident,e.id) FROM memory_entities e
+		WHERE e.id<>$1 AND e.bank_id<>$2 AND lower(e.name)=lower($3) AND (e.kind=$4 OR e.kind='entity' OR $4='entity')
+		ORDER BY e.mentions DESC LIMIT 1`, id, bankID, name, kind).Scan(&root); err == nil && root != id {
+		_, _ = s.db.Exec(ctx, `UPDATE memory_entities SET ident=$2 WHERE id=$1`, id, root)
+	}
 	return id, isNew, err
 }
 
@@ -549,8 +562,10 @@ func (s *Service) EntityGraph(ctx context.Context, bankID int64, history bool, l
 
 // EntityFacts lists the facts an entity was mentioned in — "why do you know this".
 func (s *Service) EntityFacts(ctx context.Context, entityID int64) ([]Fact, error) {
+	// identity-aware: facts mentioning any cross-bank sibling of this entity count too (see
+	// identities.go) — a bank-scoped query would hide exactly the facts identity was built for.
 	rows, err := s.db.Query(ctx, `SELECT `+factCols+` FROM memory_facts f JOIN memory_banks b ON b.id=f.bank_id
-		JOIN memory_entity_mentions m ON m.fact_id=f.id WHERE m.entity_id=$1 ORDER BY f.id DESC`, entityID)
+		JOIN memory_entity_mentions m ON m.fact_id=f.id WHERE m.entity_id=ANY($1) ORDER BY f.id DESC`, s.identityIDs(ctx, entityID))
 	if err != nil {
 		return nil, err
 	}

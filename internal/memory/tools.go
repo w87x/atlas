@@ -137,6 +137,37 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
+			Name: "memory_entity", Category: "memory", Base: true, Risk: tools.RiskRead,
+			Description: "Everything memory holds about one named thing (a person, organisation, product, place, event), across ALL banks at once — the facts that mention it, gathered by the entity graph. " +
+				"Use it when a subject has a name: it reaches facts in banks memory_find would not search by default, including other projects' and domains' banks. Nothing is invented: only what was extracted from stored facts.",
+			Params: tools.Obj("", tools.Str("name", "the entity's name, as it appeared in conversation (an alias works too)")),
+			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
+				a, err := tools.Decode[struct{ Name string }](raw)
+				if err != nil {
+					return "", err
+				}
+				name, kind, facts, err := s.EntityLookup(ctx, a.Name)
+				if err != nil {
+					return err.Error(), nil
+				}
+				var sb strings.Builder
+				fmt.Fprintf(&sb, "%s (%s):\n", name, kind)
+				n := 0
+				for _, b := range BundleFacts(facts) {
+					if n >= 15 {
+						fmt.Fprintf(&sb, "…and %d more (memory_find can dig further)\n", len(facts)-n)
+						break
+					}
+					sb.WriteString(b.Line())
+					n++
+				}
+				if n == 0 {
+					return fmt.Sprintf("%s (%s) is in memory's entity graph, but no live fact mentions it.", name, kind), nil
+				}
+				return sb.String(), nil
+			},
+		},
+		&tools.Tool{
 			Name: "memory_verify", Category: "memory", Base: true, Risk: tools.RiskWrite, Auto: true,
 			Description: "Record the result of checking a memory fact or hypothesis against the web. verdict: confirmed (needs source_urls of pages from TWO different websites that you read in this task: the fact becomes trusted), contradicted (it is retired) or unclear (left as it is, not re-queued for two weeks).",
 			Params: tools.Obj("id,verdict",

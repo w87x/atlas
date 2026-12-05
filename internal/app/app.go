@@ -36,7 +36,7 @@ import (
 // (see .github/workflows/release.yml); a plain `go build` keeps this default. The number is
 // bumped as we build: a shipped feature round bumps the minor, a fix round the patch — the
 // status bar shows it, so what is running is always one glance away.
-var Version = "0.8.7"
+var Version = "0.9.0"
 
 type App struct {
 	Cfg *config.Config
@@ -734,6 +734,26 @@ func (a *App) memoryLoop(ctx context.Context) {
 				}
 			}
 			a.memJob("entities", fmt.Sprintf("%d banks due, %d entities/relations", len(rs), cnt), cnt > 0, err)
+
+			// global entity identity (identities.go): the deterministic link runs every pass —
+			// no model, cheap; the model pass only runs when extraction produced something new,
+			// mirroring how bank auto-merge is gated.
+			linked, lerr := a.Memory.LinkGlobalEntities(ctx)
+			if lerr != nil {
+				a.Logf("warn", "memory", "entity identity linking failed: %v", lerr)
+			}
+			if linked > 0 {
+				a.Logf("info", "memory", "entity identities — %d rows linked to cross-bank groups", linked)
+			}
+			if cnt > 0 {
+				groups, gerr := a.Memory.AutoLinkIdentities(ctx)
+				if gerr != nil {
+					a.Logf("warn", "memory", "entity identity suggestion failed: %v", gerr)
+				}
+				for _, g := range groups {
+					a.Logf("info", "memory", "entity identities — model linked group %v into one thing", []int64(g.IDs))
+				}
+			}
 		}
 
 		if cfg.BookmarksOff {

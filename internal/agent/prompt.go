@@ -93,6 +93,15 @@ func (e *Engine) buildSystem(ctx context.Context, spec RunSpec, env *tools.Env, 
 // cold on things it was already told.
 const recallBudget = 250
 
+// factIDsOf is the id list of a fact slice, for RelatedByIdentity's exclusions.
+func factIDsOf(fs []memory.Fact) []int64 {
+	ids := make([]int64, len(fs))
+	for i, f := range fs {
+		ids[i] = f.ID
+	}
+	return ids
+}
+
 // recall fetches a small, budgeted set of the most relevant durable facts for this turn's instruction —
 // essential preferences, project decisions, learned lessons — across the same banks memory_find would search
 // by default. It is best-effort and silent on failure: a bad embedding call or empty memory must never fail
@@ -113,6 +122,13 @@ func (e *Engine) recall(ctx context.Context, spec RunSpec, agent string) string 
 	facts, err := e.Memory.Find(rctx, memory.FindReq{Query: spec.Input, Banks: banks, Agent: agent, K: 6, MinRel: 0.4, NoLinks: true, Scope: recallScope(spec)})
 	if err != nil || len(facts) == 0 {
 		return ""
+	}
+	// cross-bank recall through the entity graph: facts mentioning the identity siblings of what
+	// was found share neither wording nor bank with the query, so similarity search cannot reach
+	// them — but they are exactly the same subject ("GLM-5.3" the model vs the same chip chosen
+	// in a project). A few of them join the candidates; the token budget below still decides.
+	if rel := e.Memory.RelatedByIdentity(rctx, factIDsOf(facts), nil, 3); len(rel) > 0 {
+		facts = append(facts, rel...)
 	}
 	// facts about another named thing than the task's (a different title) go behind the rest, and derived conclusions are left to memory_find
 	facts = memory.RankForRequest(spec.Input, facts, infraWords(e.profile(ctx)))
