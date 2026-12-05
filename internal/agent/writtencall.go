@@ -362,6 +362,31 @@ func writtenSnippet(el string) string {
 	return s
 }
 
+// recoverWritten recovers written-out calls from BOTH channels a reply arrives on. Content is
+// scanned first; when it holds nothing recoverable, the reasoning channel is scanned too. A
+// server that does not parse its own chat template can park the whole reply — the tool call
+// included — in the reasoning channel: an unclosed think tag the splitter routes there, or a
+// reasoning_content field the template renders as text. A call living only there recovers
+// nothing from content, the run ends, and the final-answer fallback prints the reasoning raw —
+// XML shown as text. When the reasoning channel yields the call, its scrubbed narration
+// replaces empty content (the reply lived entirely there) and the reasoning itself is
+// scrubbed so the thinking tile shows no call syntax either.
+func (e *Engine) recoverWritten(content, reasoning string) (calls []llm.ToolCall, outContent, outReasoning, unparsed string) {
+	calls, outContent, unparsed = e.writtenToolCalls(content)
+	if len(calls) == 0 && unparsed == "" && strings.TrimSpace(reasoning) != "" {
+		var rc []llm.ToolCall
+		var rs, ru string
+		rc, rs, ru = e.writtenToolCalls(reasoning)
+		if len(rc) > 0 || ru != "" {
+			if strings.TrimSpace(outContent) == "" {
+				outContent = rs
+			}
+			return rc, outContent, rs, ru
+		}
+	}
+	return calls, outContent, reasoning, unparsed
+}
+
 // processWritten walks the reply once, fence by fence: fence contents are copied through
 // untouched, and each fence-free stretch between them has its call spans cut out (parsed into
 // calls when recover is set) and its stray marker runes stripped. A reply with nothing to

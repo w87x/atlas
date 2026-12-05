@@ -706,19 +706,28 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 
 		// A provider that does not parse its own chat template (local OpenAI-compatible servers
 		// behind Qwen-style models) delivers the model's tool call as REPLY TEXT: leaked marker
-		// runes around a JSON body, an XML wrapper, a bare JSON object naming the tool. Recover
-		// the call and run it for real, and strip the wrappers from everything that stays
-		// behind — narration, history, the final answer — so raw markers never reach the user.
-		// Without this the reply looks finished (no structured calls arrived), the run ends, and
-		// the user is handed markers as the answer while nothing was executed.
+		// runes around a JSON body, an XML wrapper or invoke element, a bare JSON object
+		// naming the tool — and sometimes it lands in the reasoning channel instead of the
+		// content one (an unclosed think tag, or reasoning_content rendered as text). Recover
+		// the call from either channel and run it for real, and strip the wrappers from
+		// everything that stays behind — narration, history, the final answer — so raw markers
+		// never reach the user. Without this the reply looks finished (no structured calls
+		// arrived), the run ends, and the user is handed markers as the answer while nothing
+		// was executed.
 		written := "" // a written call naming a tool the engine does not have: nudge, don't drop it
 		if len(resp.ToolCalls) == 0 {
-			calls, stripped, unparsed := e.writtenToolCalls(resp.Content)
-			resp.ToolCalls, resp.Content, written = calls, stripped, unparsed
-		} else if s := e.scrubWrittenCalls(resp.Content); s != resp.Content {
+			var content, reasoning string
+			resp.ToolCalls, content, reasoning, written = e.recoverWritten(resp.Content, resp.Reasoning)
+			resp.Content, resp.Reasoning = content, reasoning
+		} else {
 			// real calls arrived through the interface: a written-out echo of them in the
-			// narration is noise, and recovering it would run every call twice
-			resp.Content = s
+			// narration or the reasoning is noise, and recovering it would run every call twice
+			if s := e.scrubWrittenCalls(resp.Content); s != resp.Content {
+				resp.Content = s
+			}
+			if r := e.scrubWrittenCalls(resp.Reasoning); r != resp.Reasoning {
+				resp.Reasoning = r
+			}
 		}
 
 		am := Msg{Message: llm.Message{Role: "assistant", Content: resp.Content, ToolCalls: resp.ToolCalls}, Provenance: "agent", Tainted: tainted}

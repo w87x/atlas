@@ -200,3 +200,52 @@ func TestXMLCallArgsTypedAndUnescaped(t *testing.T) {
 		t.Errorf("boolean parameter arrived as a string: %s", calls[0].Arguments)
 	}
 }
+
+// A server that does not parse its chat template can park the whole reply — the tool call
+// included — in the reasoning channel: an unclosed think tag the splitter routes there, or a
+// reasoning_content field rendered as text. The call living only there must still run, and
+// the XML must not come back out as the final answer through the reasoning fallback.
+func TestRecoverWrittenFromReasoning(t *testing.T) {
+	e := newWrittenEngine(t)
+
+	// the reply lived entirely in the reasoning channel: the call is recovered, and the
+	// scrubbed narration becomes the content so the reasoning fallback never shows raw XML
+	reasoning := "Let me fetch that.\n<invoke name=\"web_fetch\">\n<parameter name=\"url\">https://x</parameter>\n</invoke>"
+	calls, content, outReasoning, unparsed := e.recoverWritten("", reasoning)
+	if len(calls) != 1 || calls[0].Name != "web_fetch" {
+		t.Fatalf("expected one web_fetch call from the reasoning channel, got %+v", calls)
+	}
+	if content != "Let me fetch that." {
+		t.Errorf("content = %q, want the narration promoted from reasoning", content)
+	}
+	if outReasoning != "Let me fetch that." {
+		t.Errorf("reasoning = %q, want the call scrubbed out of it", outReasoning)
+	}
+	if unparsed != "" {
+		t.Errorf("unparsed = %q, want none", unparsed)
+	}
+
+	// the call in reasoning, narration in content: both keep their roles, both scrubbed
+	calls, content, outReasoning, _ = e.recoverWritten("Fetching it now.", reasoning)
+	if len(calls) != 1 || calls[0].Name != "web_fetch" {
+		t.Fatalf("expected one web_fetch call from the reasoning channel, got %+v", calls)
+	}
+	if content != "Fetching it now." {
+		t.Errorf("content = %q, want the original narration untouched", content)
+	}
+
+	// the call in content: the reasoning channel is not scanned at all
+	calls, content, outReasoning, _ = e.recoverWritten("<invoke name=\"web_fetch\">\n<parameter name=\"url\">https://x</parameter>\n</invoke>", "ordinary thinking about the task")
+	if len(calls) != 1 || calls[0].Name != "web_fetch" {
+		t.Fatalf("expected one web_fetch call from content, got %+v", calls)
+	}
+	if outReasoning != "ordinary thinking about the task" {
+		t.Errorf("reasoning = %q, want it untouched when content carried the call", outReasoning)
+	}
+
+	// nothing written anywhere: both channels come back byte-identical
+	calls, content, outReasoning, unparsed = e.recoverWritten("Just an answer.", "Just thinking.")
+	if calls != nil || content != "Just an answer." || outReasoning != "Just thinking." || unparsed != "" {
+		t.Errorf("clean reply was altered: calls=%+v content=%q reasoning=%q unparsed=%q", calls, content, outReasoning, unparsed)
+	}
+}
