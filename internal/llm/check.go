@@ -106,11 +106,18 @@ func (r *Router) CheckModel(ctx context.Context, ref string) CheckReport {
 			return "", err
 		}
 		if len(resp.ToolCalls) == 0 {
-			low := strings.ToLower(resp.Content)
-			if strings.Contains(low, "get_time(") || strings.Contains(low, "[tool") || strings.Contains(low, "<tool_call") {
-				return "", fmt.Errorf("wrote the tool call as text instead of making it (agents on this model would invent results)")
+			// Both channels, raw text in the note: a server that does not parse its own chat
+			// template can park the call in the reasoning channel, and the exact shape it
+			// arrived in is the one thing this report exists to reveal.
+			raw := strings.TrimSpace(resp.Content + "\n" + resp.Reasoning)
+			low := strings.ToLower(raw)
+			wrote := strings.Contains(low, "get_time(") || strings.Contains(low, "[tool") ||
+				strings.Contains(low, "<tool_call") || strings.Contains(low, "<invoke") ||
+				strings.Contains(low, "function_name") || strings.Contains(low, `"name"`)
+			if wrote {
+				return "", fmt.Errorf("wrote the tool call as text instead of making it: %q", clipStr(raw, 240))
 			}
-			return "", fmt.Errorf("did not call the tool: %q", clipStr(resp.Content, 80))
+			return "", fmt.Errorf("did not call the tool: %q", clipStr(raw, 240))
 		}
 		tc := resp.ToolCalls[0]
 		var args struct {

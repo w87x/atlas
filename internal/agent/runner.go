@@ -761,7 +761,7 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 				// call syntax dumped into the chat reads as a tool call arriving as a message (and,
 				// on Telegram, lands on the phone) — the user still learns what happened
 				postInterim(ctx, e, spec, p.Name, fmt.Sprintf("(it wrote out a call to %s as text — nothing was executed; I asked it to make the real call)", name))
-				_ = add(Msg{Message: llm.Message{Role: "user", Content: fmt.Sprintf("[system] Your reply contains a call to %s written out as text. Nothing was executed, so any result in it is invented. Make the call now through the tool-calling interface (not as text), wait for its real result, then continue. If you do not have that tool, say so plainly instead of pretending.", name)}, Provenance: "system"})
+				_ = add(Msg{Message: llm.Message{Role: "user", Content: fmt.Sprintf("[system] Your reply contains a call to %s written out as text. Nothing was executed, so any result in it is invented. Make the call now through the tool-calling interface (not as text), wait for its real result, then continue. If the tool-calling interface does not work on your server, write the call as one JSON object alone on its own line, exactly like {\"name\": \"tool_name\", \"arguments\": {...}} — it is picked up and run. If you do not have that tool, say so plainly instead of pretending.", name)}, Provenance: "system"})
 				continue
 			}
 			if warn := guard.noteText(resp.Content); warn != "" {
