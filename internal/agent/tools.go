@@ -25,6 +25,7 @@ func (e *Engine) RegisterTools(reg *tools.Registry) {
 		e.toolTaskTranscript(),
 		e.toolNotify(),
 		e.toolToolSearch(),
+		e.toolResearch(),
 		e.toolScratchRead(),
 		e.toolScratchWrite(),
 		e.toolScript(),

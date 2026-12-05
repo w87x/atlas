@@ -54,6 +54,8 @@ var Actions = []Action{
 	{"entities", "Extract and merge entities", "Memory", "aux"},
 	{"web_guard", "Check a web search for private details before it is sent, and rewrite or hold it back", "Web", "aux"},
 	{"web_extract", "Pull data out of web pages", "Web", "aux"},
+	{"research_plan", "Break a research topic into search queries", "Web", "aux"},
+	{"research", "Write the cited report of a research pass", "Web", "main"},
 }
 
 // ActionRef is the model reference an action runs on: the user's choice for it (settings.ModelActions) or def ("chat" for the main
