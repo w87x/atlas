@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"sort"
 	"strconv"
@@ -30,8 +31,12 @@ type Router struct {
 	cool    map[int64]time.Time // key id → cooldown end
 	learned map[string]int      // model name → context window learned from overflow errors
 	outEwma map[string]float64  // model name → typical completion size (tokens, EWMA over successful calls)
-	usage   func(model string, u Usage)
-	onCall  func(Call)
+	// embedFails counts consecutive embedding failures per model name since the last success. A dead
+	// embedding model is silent everywhere else — Embed returns nil and memory keeps going without
+	// vectors — so this counter is what turns "search quietly got worse" into a log line (noteEmbed).
+	embedFails map[string]int
+	usage      func(model string, u Usage)
+	onCall     func(Call)
 
 	health   health
 	priority inferencePriority
@@ -48,7 +53,7 @@ type snapshot struct {
 }
 
 func NewRouter(db *pgxpool.Pool, st *settings.Store) *Router {
-	r := &Router{db: db, settings: st, client: NewClient(), cool: map[int64]time.Time{}, learned: map[string]int{}, outEwma: map[string]float64{}}
+	r := &Router{db: db, settings: st, client: NewClient(), cool: map[int64]time.Time{}, learned: map[string]int{}, outEwma: map[string]float64{}, embedFails: map[string]int{}}
 	r.store = NewStore(db, r.Invalidate)
 	return r
 }
@@ -518,20 +523,90 @@ func (r *Router) Complete(ctx context.Context, ref, system, user string, jsonOut
 }
 
 // Embed embeds inputs with the embedding model ref (empty → role default).
-func (r *Router) Embed(ctx context.Context, ref string, inputs []string) ([][]float32, error) {
+//
+// Embeddings report no usage of their own, but a finished call is still recorded through onCall —
+// a dead embedding model is otherwise invisible: memory stores facts with no vector, similarity
+// search quietly degrades to lexical-only, and nothing on the Usage page or in the logs says why.
+// The return semantics are untouched (memory depends on them): nil vectors and the error on failure.
+func (r *Router) Embed(ctx context.Context, ref string, inputs []string) (out [][]float32, callErr error) {
 	if ref == "" {
 		ref = r.RoleRef(ctx, "embedding")
 	}
-	var out [][]float32
-	err := r.each(ctx, ref, "embedding", func(ep Endpoint, t target) error {
+	model := ref // the model that actually answered is only known on success; until then the ref is the best guess
+	started := time.Now()
+	defer func() {
+		if ctx.Err() == nil {
+			r.noteEmbed(model, callErr)
+		}
+		if r.onCall == nil || ctx.Err() != nil {
+			return // nobody is counting, or the caller gave up (a stop button is not a failure)
+		}
+		c := Call{TS: started, Model: model, Action: "embedding", In: len(inputs), Out: 0, // an embed produces no output tokens to count
+			MS: max(0, int(time.Since(started).Milliseconds())), OK: callErr == nil}
+		if callErr != nil {
+			c.Err = callErr.Error()
+			if len(c.Err) > 300 {
+				c.Err = c.Err[:300]
+			}
+		}
+		if m := metaFrom(ctx); m != nil {
+			c.Agent, c.WaitMS, c.TaskID, c.RunID, c.ParentRun = m.Agent, m.WaitMS, m.TaskID, m.RunID, m.ParentRun
+		}
+		r.onCall(c)
+	}()
+	callErr = r.each(ctx, ref, "embedding", func(ep Endpoint, t target) error {
 		v, err := r.client.Embed(ctx, ep, inputs)
 		if err != nil {
 			return err
 		}
 		out = v
+		model = t.model.Name // record the model that actually answered, like Chat does
 		return nil
 	})
-	return out, err
+	return out, callErr
+}
+
+// embedFailAfter is how many consecutive embedding failures it takes before the router says so out
+// loud: one flaky call can be anything, a streak means the model is gone.
+const embedFailAfter = 3
+
+// noteEmbed folds the outcome of one embedding call into the per-model failure streak. A dead
+// embedding model fails silently by design — Embed's callers keep working without vectors — so
+// this is the one place the degradation becomes visible: a single warning when the streak is long
+// enough (memory digestion embeds texts in a burst; repeating the line per text would be noise),
+// and a single recovery line when the first success clears an announced streak. Cancelled callers
+// never get here; Embed skips the call when the context is already gone, so giving up is not
+// counted as failing.
+func (r *Router) noteEmbed(model string, err error) {
+	if model == "" {
+		return // nothing to attribute the streak to
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.embedFails == nil {
+		r.embedFails = map[string]int{} // lazily: &Router{} built in tests has no NewRouter behind it
+	}
+	if err == nil {
+		// the counter resets on any success, but the recovery line only follows a streak that was
+		// announced — a lone flaky failure that never warned shouldn't print a recovery either
+		if n := r.embedFails[model]; n > 0 {
+			announced := n >= embedFailAfter
+			delete(r.embedFails, model)
+			if announced {
+				log.Printf("llm: embedding model %s recovered after %d failed call(s)", model, n)
+			}
+		}
+		return
+	}
+	n := r.embedFails[model] + 1
+	r.embedFails[model] = n
+	if n == embedFailAfter {
+		msg := err.Error()
+		if len(msg) > 300 {
+			msg = msg[:300]
+		}
+		log.Printf("llm: embedding model %s failing: last error: %s", model, msg)
+	}
 }
 
 // HasEmbedding reports whether an embedding model is configured.
