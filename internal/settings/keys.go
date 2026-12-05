@@ -46,6 +46,11 @@ type General struct {
 	DeferredMCP bool `json:"deferred_mcp"` // reveal assigned MCP schemas on request
 	// ChatHousekeepingOff stops the daily pass that suggests merging, splitting, archiving and re-titling chats (empty chats are still removed).
 	ChatHousekeepingOff bool `json:"chat_housekeeping_off"`
+	// ToolPick turns on the tool_pick experiment: a fast model pre-routes a described task to one
+	// tool — picked from a constant, byte-stable catalog so providers can cache the prompt prefix —
+	// and mounts it with suggested arguments. Opt-in and off by default; the toolset is built at
+	// startup, so a change takes effect on the next start (set it via the settings.set RPC).
+	ToolPick bool `json:"tool_pick"`
 }
 
 // Heartbeat is the user's standing checklist, looked through quietly every so often (see internal/scheduler/heartbeat.go).

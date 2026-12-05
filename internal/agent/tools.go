@@ -30,6 +30,14 @@ func (e *Engine) RegisterTools(reg *tools.Registry) {
 		e.toolScript(),
 		e.toolchainCreate(),
 	)
+	// tool_pick is an opt-in experiment (General.tool_pick, default off): it only exists for
+	// users who asked for it, so it must not grow the base schema — or the catalog it sends to
+	// the fast model — for anyone else. Registration happens once at startup, where no request
+	// context exists; the settings read is a single keyed lookup, so a background context is
+	// the honest choice here, not a smell borrowed from request handling.
+	if settings.Load(context.Background(), e.Settings, settings.KeyGeneral, settings.General{}).ToolPick {
+		reg.Register(e.toolToolPick())
+	}
 	e.registerToolchains() // saved toolchains become real tools (see toolchain.go)
 }
 
@@ -324,15 +332,11 @@ func (e *Engine) toolToolSearch() *tools.Tool {
 				return "", err
 			}
 			if name := strings.TrimSpace(a.Load); name != "" {
-				if env.LoadAssignedTool == nil || env.ToolIsDeferred == nil {
-					return "", errors.New("deferred tool loading is not enabled for this run")
-				}
-				// one loader, one verdict: unknown names and non-deferred tools are
-				// refused by LoadAssignedTool with a message that names the problem
-				if err := env.LoadAssignedTool(name); err != nil {
+				t, err := e.mountDeferredTool(env, name)
+				if err != nil {
 					return "", err
 				}
-				if t, ok := e.Tools.Get(name); ok {
+				if t != nil {
 					return tools.Describe(t) + "\nMounted for this run: call it by its exact name.", nil
 				}
 				return "Mounted for this run: call " + name + " by its exact name.", nil
@@ -360,6 +364,147 @@ func (e *Engine) toolToolSearch() *tools.Tool {
 			return sb.String(), nil
 		},
 	}
+}
+
+// mountDeferredTool is the one shared path behind tool_search's `load` and tool_pick's pick: it
+// reveals an already-authorized deferred tool for this run. One loader, one verdict — unknown
+// names and non-deferred tools are refused by LoadAssignedTool with a message that names the
+// problem. It returns the registry entry when there is one, so the caller can render the schema;
+// a nil tool means the mount itself succeeded (callers say so plainly instead of failing).
+func (e *Engine) mountDeferredTool(env *tools.Env, name string) (*tools.Tool, error) {
+	if env.LoadAssignedTool == nil || env.ToolIsDeferred == nil {
+		return nil, errors.New("deferred tool loading is not enabled for this run")
+	}
+	if err := env.LoadAssignedTool(name); err != nil {
+		return nil, err
+	}
+	t, _ := e.Tools.Get(name)
+	return t, nil
+}
+
+// pickCatalog renders the constant tool catalog that is tool_pick's system prompt: every
+// registered tool as name, risk class, one-line description and parameter schema, sorted by name
+// (Registry.All sorts) and formatted by the same Describe tool_search uses.
+//
+// The bytes must be identical on every call — the catalog is the prompt-cacheable prefix of every
+// tool_pick model call, so the provider serves it from cache after the first one. Two properties
+// follow from that, deliberately:
+//   - it ignores on/off and armed state, which the user can flip at any time: a pick of a tool
+//     that is disabled or reserved is caught afterwards, when the answer is validated against
+//     the live registry (see pickFallback);
+//   - it carries no per-run "deferred" annotations (those depend on the run's interactive flag).
+//
+// The registry is static while runs are being served (everything registers at startup), so the
+// catalog is computed once per tool and reused — see the sync.Once in toolToolPick.
+func pickCatalog(reg *tools.Registry) string {
+	var sb strings.Builder
+	sb.WriteString(`You are the tool router of a personal assistant. Below is the full catalog of tools the assistant can call: name, risk class, one-line description, and the parameter schema (JSON).
+
+Given a task, pick the ONE tool that best does the job and fill in its arguments. Reply with JSON only:
+{"tool":"<exact tool name from the catalog>","args":{<the arguments as a JSON object>}}
+If no tool fits the task, reply {"tool":"","args":{}}. Use exact parameter names from the schema; omit anything the task does not settle.` + "\n\n")
+	for _, t := range reg.All() {
+		sb.WriteString(tools.Describe(t))
+		sb.WriteString("\n")
+	}
+	return sb.String()
+}
+
+// toolToolPick is the opt-in "smart tool connector" experiment (General.tool_pick, default off).
+// A cheap fast model is handed a task description plus the constant tool catalog (see
+// pickCatalog) and picks one tool with suggested arguments; tool_pick then mounts that tool the
+// way tool_search's load does and hands back the schema and the suggestion. It never runs the
+// picked tool itself — the agent validates the arguments and calls it — so a wrong pick costs one
+// round trip, not a surprise execution. With no fast model configured it steps aside gracefully
+// and points at tool_search rather than erroring.
+func (e *Engine) toolToolPick() *tools.Tool {
+	serial := false // mounting mutates the run's active toolset, exactly like tool_search's load
+	var once sync.Once
+	var catalog string // built on first use, when every startup registration has settled
+	return &tools.Tool{
+		Name: "tool_pick", Category: "agents", Base: true, Risk: tools.RiskRead, Concurrent: &serial, Timeout: 2 * time.Minute,
+		Description: "Go straight from 'what I want' to the right tool: a fast model reads the task, picks the one tool that fits from a constant catalog and suggests its arguments; the tool is then mounted (like tool_search's load) with its schema and the suggestion returned. " +
+			"It does not run the picked tool — validate the suggested arguments against the schema and call the tool yourself. " +
+			"When it cannot pick, it falls back to a keyword listing like tool_search's. Prefer it over tool_search when you already know the job and want the one tool for it.",
+		Params: tools.Obj("task", tools.Str("task", "what you want to accomplish, in plain words")),
+		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
+			a, err := tools.Decode[struct{ Task string }](raw)
+			if err != nil {
+				return "", err
+			}
+			task := strings.TrimSpace(a.Task)
+			if task == "" {
+				return "", errors.New(`say what you want to accomplish, e.g. {"task":"download this file: …"}`)
+			}
+			// no fast model → no pre-router: say so and point at the deterministic path instead of failing
+			if e.LLM == nil || e.LLM.RoleRef(ctx, "fast") == "" {
+				return "tool_pick has no fast model configured to ask. Find the tool yourself with tool_search.", nil
+			}
+			once.Do(func() { catalog = pickCatalog(e.Tools) })
+			var pick struct {
+				Tool string          `json:"tool"`
+				Args json.RawMessage `json:"args"`
+			}
+			// the system prompt is the constant catalog (cached by the provider); only the task varies
+			if err := e.LLM.CompleteJSON(ctx, e.LLM.ActionRef(ctx, "tool_pick", "fast"), catalog, "TASK:\n"+task, &pick); err != nil {
+				return "", err
+			}
+			name := strings.TrimSpace(pick.Tool)
+			if name == "" {
+				return e.pickFallback(env, task, "the model found no tool for the task"), nil
+			}
+			t, ok := e.Tools.Get(name)
+			if !ok || !e.Tools.State(name).Enabled || !t.AllowedFor(env.Agent) {
+				return e.pickFallback(env, task, fmt.Sprintf("%q is not an available tool here", name)), nil
+			}
+			mounted := false
+			if env.ToolIsDeferred != nil && env.ToolIsDeferred(name) {
+				if _, err := e.mountDeferredTool(env, name); err != nil {
+					return "", err
+				}
+				mounted = true
+			}
+			args := strings.TrimSpace(string(pick.Args))
+			if args == "" {
+				args = "{}"
+			}
+			if !json.Valid([]byte(args)) { // never hand the agent malformed JSON to copy blindly
+				args = "(the model's suggestion was not valid JSON — take the argument names from the schema)"
+			}
+			var sb strings.Builder
+			fmt.Fprintf(&sb, "Picked tool: %s\n%s\n", name, tools.Describe(t))
+			if mounted {
+				sb.WriteString("Mounted for this run: call it by its exact name.\n")
+			}
+			fmt.Fprintf(&sb, "Suggested arguments: %s\n", args)
+			sb.WriteString("The suggestion comes from a fast model: validate the arguments against the schema above and adjust them before calling " + name + ".")
+			return sb.String(), nil
+		},
+	}
+}
+
+// pickFallback answers a tool_pick the registry could not honour — an invented name, a disabled
+// or reserved tool, or no pick at all — with the same listing tool_search would have produced for
+// the task, so the agent keeps moving instead of dead-ending on a bad pick.
+func (e *Engine) pickFallback(env *tools.Env, task, why string) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "tool_pick could not use its pick (%s). Closest tools for the task:\n", why)
+	n := 0
+	for _, t := range e.Tools.Search(task, 15) {
+		if !e.Tools.State(t.Name).Enabled || !t.AllowedFor(env.Agent) || n >= 5 {
+			continue
+		}
+		sb.WriteString(tools.Describe(t))
+		if env.ToolIsDeferred != nil && env.ToolIsDeferred(t.Name) {
+			sb.WriteString("\n  deferred: not mounted yet — call tool_search again with load:" + t.Name)
+		}
+		sb.WriteString("\n")
+		n++
+	}
+	if n == 0 {
+		sb.WriteString("No matching tools; try tool_search with different keywords.")
+	}
+	return sb.String()
 }
 
 const scratchCap = 4000
