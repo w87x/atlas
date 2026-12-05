@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -79,15 +80,71 @@ func httpProxyFunc() func(*http.Request) (*url.URL, error) {
 	return func(r *http.Request) (*url.URL, error) { return pf(r.URL) }
 }
 
+// proxyIPs returns the addresses an environment proxy makes the transport dial. When a proxy is
+// in play the TCP connection goes to the PROXY, not the request's target — and a LAN proxy
+// (10.x, 192.168.x, a loopback FlareSolverr…) is a private address the dial-time guard would
+// refuse, killing every request on networks whose only egress is that proxy. Exempting the
+// proxy's own address gives up nothing the guard was protecting: where a proxied request
+// ultimately goes is decided by the proxy and was never visible to the dialer anyway, while
+// direct dials (requests that bypass the proxy, e.g. NO_PROXY targets) still land on their real
+// destination and are checked as before. Resolutions are cached per proxy string so building a
+// client does not become a DNS lookup storm.
+func proxyIPs() map[string]bool {
+	ips := map[string]bool{}
+	cfg := httpproxy.FromEnvironment()
+	for _, raw := range []string{cfg.HTTPProxy, cfg.HTTPSProxy} {
+		if raw == "" {
+			continue
+		}
+		if cached, ok := proxyIPCache.Load(raw); ok {
+			for _, ip := range cached.([]net.IP) {
+				ips[ip.String()] = true
+			}
+			continue
+		}
+		var list []net.IP
+		if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
+			if ip := net.ParseIP(u.Hostname()); ip != nil {
+				list = []net.IP{ip}
+			} else {
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				if addrs, err := net.DefaultResolver.LookupIPAddr(ctx, u.Hostname()); err == nil {
+					for _, a := range addrs {
+						list = append(list, a.IP)
+					}
+				}
+				cancel()
+			}
+		}
+		proxyIPCache.Store(raw, list)
+		for _, ip := range list {
+			ips[ip.String()] = true
+		}
+	}
+	return ips
+}
+
+var proxyIPCache sync.Map // raw proxy URL string → resolved []net.IP
+
 func Dialer(allowPrivate bool) *net.Dialer {
 	d := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
 	if !allowPrivate {
+		// computed here, at build time, so the exemption is exactly as fresh as the proxy
+		// function below — both read the environment when a client is constructed
+		exempt := proxyIPs()
 		d.Control = func(network, address string, _ syscall.RawConn) error {
 			host, _, err := net.SplitHostPort(address)
 			if err != nil {
 				return err
 			}
-			if ip := net.ParseIP(host); ip != nil && Private(ip) {
+			ip := net.ParseIP(host)
+			if ip == nil {
+				return nil
+			}
+			if exempt[ip.String()] {
+				return nil // the configured proxy itself (see proxyIPs)
+			}
+			if Private(ip) {
 				return fmt.Errorf("refusing to connect to private address %s", host)
 			}
 			return nil

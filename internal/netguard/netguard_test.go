@@ -58,6 +58,30 @@ func TestClientRefusesLoopbackAndRedirects(t *testing.T) {
 	}
 }
 
+// A private-address proxy is how proxy-only networks actually run (a LAN box at 10.x), yet with
+// a proxy configured the transport dials the PROXY, not the target — the guard must let the
+// proxy's own address through (see proxyIPs) while still refusing every other private dial.
+func TestDialerAllowsTheConfiguredProxyButNothingElse(t *testing.T) {
+	t.Setenv("HTTP_PROXY", "http://10.8.148.3:3128")
+	t.Setenv("HTTPS_PROXY", "")
+	t.Setenv("NO_PROXY", "")
+	// Nothing here asserts the proxy answers — only WHICH error comes back: a dial refused by
+	// the guard ("refusing to connect") means the exemption failed; anything else (connection
+	// refused, timeout, even success through a real proxy) means the dial was allowed.
+	_, err := Client(false, 5*time.Second).Get("http://example.com/")
+	if err != nil && strings.Contains(err.Error(), "refusing to connect") {
+		t.Fatalf("the configured proxy's own address must be dialable, got: %v", err)
+	}
+	// and the exemption is narrow: with the proxy set, other private addresses are still refused
+	d := Dialer(false)
+	if err := d.Control("tcp", "192.168.88.2:80", nil); err == nil {
+		t.Error("a private address that is not the proxy must still be refused")
+	}
+	if err := d.Control("tcp", "127.0.0.1:9", nil); err == nil {
+		t.Error("loopback that is not the proxy must still be refused")
+	}
+}
+
 func TestPrivateInTextFindsTheUsersOwnNetworkInAQuery(t *testing.T) {
 	for q, want := range map[string]string{
 		`Jackett "192.168.88.2:8080" torrent`: "192.168.88.2",
