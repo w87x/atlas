@@ -169,7 +169,13 @@ func (c *Client) Chat(ctx context.Context, ep Endpoint, r Request, onDelta func(
 	if r.NoThinking && ep.Kind == "lmstudio" && strings.Contains(strings.ToLower(ep.Model), "qwen3.5") {
 		body["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
 	}
-	if len(r.Tools) > 0 && ep.Tools {
+	// Tools are always sent when a request carries them. The discovered "supports tools"
+	// capability is informational only: honoring it here once silently stripped the schema
+	// from every request for models whose server did not advertise the capability — the
+	// model then truthfully answered that no tools were registered, narrated "making tool
+	// calls" and stalled, and nothing on the atlas side ever said why. A server that truly
+	// rejects the field says so with an error, and the retry below drops it for that call.
+	if len(r.Tools) > 0 {
 		tools := make([]map[string]any, 0, len(r.Tools))
 		for _, t := range r.Tools {
 			params := t.Parameters
@@ -228,6 +234,21 @@ func (c *Client) Chat(ctx context.Context, ep Endpoint, r Request, onDelta func(
 		ae := apiError(resp).(*APIError)
 		if strings.Contains(ae.Body, "response_format") {
 			delete(body, "response_format")
+			resp.Body.Close()
+			if resp, err = do(); err != nil {
+				return nil, err
+			}
+			defer resp.Body.Close()
+		} else {
+			return nil, ae
+		}
+	}
+	// Tools are sent unconditionally (see above); a server that genuinely rejects the field
+	// gets one retry without it, so a hard "no tools here" server still answers.
+	if resp.StatusCode == 400 && body["tools"] != nil {
+		ae := apiError(resp).(*APIError)
+		if strings.Contains(ae.Body, "tool") {
+			delete(body, "tools")
 			resp.Body.Close()
 			if resp, err = do(); err != nil {
 				return nil, err

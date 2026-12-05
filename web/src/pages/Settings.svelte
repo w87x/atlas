@@ -821,7 +821,7 @@
     <div class="two"><Field label="Provider"><Select bind:value={mdl.provider_id} options={provs.map((p) => ({ value: p.id, label: p.name }))} /></Field><Field label="Kind"><Select bind:value={mdl.kind} options={['chat', 'embedding']} /></Field></div>
     <Field label="Model id" hint="sent to the API"><Input bind:value={mdl.model_id} mono /></Field>
     <div class="two"><Field label="Context window (tokens)"><NumberInput bind:value={mdl.context_window} min={512} max={4000000} step={1024} /></Field><Field label="Max output (0 = default)"><NumberInput bind:value={mdl.max_output} min={0} max={200000} step={256} /></Field></div>
-    {#if mdl.kind === 'chat'}<Switch bind:checked={mdl.supports_tools} label="supports tool calling" />
+    {#if mdl.kind === 'chat'}<div class="sm mute">Tool schemas are always sent to chat models — the "supports tools" note from discovery is informational only. This model: {mdl.supports_tools ? 'advertised tool calling' : 'did not advertise tool calling (schemas are sent anyway)'}.</div>
       <Switch bind:checked={mdl.vision} label="can see images" />{/if}
   {/if}
   {#snippet footer()}<Button variant="ghost" onclick={() => (mOpen = false)}>Cancel</Button><Button variant="primary" disabled={!mdl?.name?.trim() || !mdl?.model_id?.trim()} onclick={saveModel}>Save</Button>{/snippet}
