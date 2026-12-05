@@ -251,7 +251,7 @@
                   {#each ev as e (e.id)}
                     <div class="ev">
                       <Badge tone={evTone[e.kind] || 'mute'}>{e.kind}</Badge>
-                      <span class="hi ellipsis" title={e.key}>{e.key}</span>
+                      <span class="hi ellipsis" title={e.data?.keys?.length ? e.data.keys.join(', ') : e.key}>{e.data?.keys?.length ? `${e.data.keys.length} rows` : e.key}</span>
                       <span class="dim grow ellipsis sm" title={e.detail}>{e.detail}</span>
                       <span class="mute sm nowrap">{ago(e.created_at)}</span>
                     </div>

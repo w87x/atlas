@@ -670,6 +670,14 @@ func addEventRet(ctx context.Context, tx pgx.Tx, trackerID int64, kind, key, det
 }
 
 // Snapshot applies one submitted snapshot in a single transaction: coerced row
+// foldAt is the row count at which one run's missing (or pure-back) events collapse into a single
+// summary event. A row or two going missing is news; five or more at once is a scrape that broke —
+// and a flaky source oscillates, marking a batch missing and returning it unchanged, over and
+// over. Per-row events for that bloat the tracker's events window (and the table under it) and
+// push out the changes the list exists to show. The rows themselves still carry the per-row truth
+// (missing, missing_since), so folding loses nothing; the keys ride along in the event's data.
+const foldAt = 5
+
 // writes, the events they produce, missing-marking for a complete snapshot,
 // and the alert transitions — all or nothing. Identical re-submissions
 // produce zero events. The Notify and Brief callbacks run after the commit,
@@ -680,6 +688,7 @@ func (s *Service) Snapshot(ctx context.Context, t *Tracker, rows []RowInput, com
 	// batch is every event this run creates, collected in creation order —
 	// OnEvents gets the run's whole story once, after the commit.
 	var batch []Event
+	var pureBacks []string // rows returning unchanged — see foldAt
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return res, err
@@ -756,22 +765,51 @@ func (s *Service) Snapshot(ctx context.Context, t *Tracker, rows []RowInput, com
 				WHERE tracker_id = $2 AND key = $3`, mustJSON(merged), t.ID, e.key); err != nil {
 				return res, err
 			}
-			ev, err := addEventRet(ctx, tx, t.ID, kind, e.key, detail, data)
-			if err != nil {
-				return res, err
-			}
-			batch = append(batch, *ev)
-			if kind == "changed" {
-				res.Changed++
+			if kind == "back" && len(diffs) == 0 {
+				// a pure back (returned with nothing changed — the usual shape of a scrape
+				// hiccup recovering) writes its event after the loop: in bulk it folds (see
+				// foldAt), a handful still gets one line each
+				pureBacks = append(pureBacks, e.key)
 			} else {
-				res.Back++
+				ev, err := addEventRet(ctx, tx, t.ID, kind, e.key, detail, data)
+				if err != nil {
+					return res, err
+				}
+				batch = append(batch, *ev)
+				if kind == "changed" {
+					res.Changed++
+				} else {
+					res.Back++
+				}
 			}
 		}
 		cur[e.key] = rowState{values: merged}
 	}
 
+	// the pure backs, folded or not (see foldAt): keys sorted so one run's event order is
+	// reproducible, the same contract the missing-marking below keeps
+	sort.Strings(pureBacks)
+	res.Back += len(pureBacks)
+	if len(pureBacks) >= foldAt {
+		ev, err := addEventRet(ctx, tx, t.ID, "back", "", fmt.Sprintf("%d rows back (unchanged)", len(pureBacks)), map[string]any{"keys": pureBacks})
+		if err != nil {
+			return res, err
+		}
+		batch = append(batch, *ev)
+	} else {
+		for _, k := range pureBacks {
+			ev, err := addEventRet(ctx, tx, t.ID, "back", k, "back", map[string]any{})
+			if err != nil {
+				return res, err
+			}
+			batch = append(batch, *ev)
+		}
+	}
+
 	// A complete snapshot marks rows it did not see missing — never deletes
-	// them. Keys sorted so the event order of one run is reproducible.
+	// them. Keys sorted so the event order of one run is reproducible; at
+	// foldAt or more rows the events collapse into one summary line (see
+	// foldAt) whose data carries the keys.
 	if complete {
 		var toMissing []string
 		for k, st := range cur {
@@ -786,13 +824,23 @@ func (s *Service) Snapshot(ctx context.Context, t *Tracker, rows []RowInput, com
 				WHERE tracker_id = $1 AND key = $2`, t.ID, k); err != nil {
 				return res, err
 			}
-			ev, err := addEventRet(ctx, tx, t.ID, "missing", k, "missing", map[string]any{})
+			cur[k] = rowState{values: cur[k].values, missing: true}
+		}
+		res.Missing += len(toMissing)
+		if len(toMissing) >= foldAt {
+			ev, err := addEventRet(ctx, tx, t.ID, "missing", "", fmt.Sprintf("%d rows missing", len(toMissing)), map[string]any{"keys": toMissing})
 			if err != nil {
 				return res, err
 			}
 			batch = append(batch, *ev)
-			res.Missing++
-			cur[k] = rowState{values: cur[k].values, missing: true}
+		} else {
+			for _, k := range toMissing {
+				ev, err := addEventRet(ctx, tx, t.ID, "missing", k, "missing", map[string]any{})
+				if err != nil {
+					return res, err
+				}
+				batch = append(batch, *ev)
+			}
 		}
 	}
 

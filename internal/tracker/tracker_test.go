@@ -3,6 +3,7 @@ package tracker
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -1288,5 +1289,81 @@ func TestAlertDetailClampsPageControlledValues(t *testing.T) {
 		if n := len(d); n > 200 {
 			t.Errorf("detail must stay short enough for a notification, got %d: %q", n, d)
 		}
+	}
+}
+
+// Mass missing folds: a complete snapshot that sees none of a batch of rows writes ONE summary
+// event (keys in its data), not one line per row — a broken scrape must not flood the events
+// window; and the unchanged return of that batch folds the same way. Below foldAt the per-row
+// events stay, because a row or two going missing is news, not a scrape failure.
+func TestMassMissingFoldsIntoOneEvent(t *testing.T) {
+	f := newFixture(t)
+	tr := f.mustCreate("Shops", "sku", Column{"sku", typeText}, Column{"price", typeNumber})
+
+	var rows []RowInput
+	for i := 0; i < 6; i++ {
+		rows = append(rows, RowInput{fmt.Sprintf("item-%d", i), map[string]any{"price": 10 + i}})
+	}
+	res := f.snap(tr, true, rows...)
+	if res.Added != 6 {
+		t.Fatalf("adds = %+v", res)
+	}
+
+	// the scrape breaks: a complete snapshot with nothing in it
+	res = f.snap(tr, true)
+	if res.Missing != 6 {
+		t.Fatalf("missing count = %+v, want 6 rows", res)
+	}
+	evs := f.events(tr)
+	kind, n := 0, 0
+	for _, e := range evs {
+		if e.Kind == "missing" {
+			kind++
+			// the event row round-trips through JSON, so the keys arrive as []any
+			if keys, ok := e.Data["keys"].([]any); ok {
+				n = len(keys)
+			}
+		}
+	}
+	if kind != 1 || n != 6 {
+		t.Fatalf("mass missing must be one folded event carrying the keys, got %d events, %d keys", kind, n)
+	}
+	// the rows themselves keep the per-row truth
+	for i := 0; i < 6; i++ {
+		if r := f.rowOf(tr, fmt.Sprintf("item-%d", i)); !r.Missing || r.MissingSince == nil {
+			t.Fatalf("row item-%d must be marked missing with a timestamp, got %+v", i, r)
+		}
+	}
+
+	// the scrape recovers, values unchanged: one folded back, not six
+	res = f.snap(tr, true, rows...)
+	if res.Back != 6 || res.Changed != 0 {
+		t.Fatalf("recovery = %+v", res)
+	}
+	backs := 0
+	for _, e := range f.events(tr) {
+		if e.Kind == "back" && strings.HasPrefix(e.Detail, "6 rows back") {
+			backs++
+		}
+	}
+	if backs != 1 {
+		t.Fatalf("the unchanged return must fold into one event, got %d", backs)
+	}
+
+	// below the threshold nothing folds: two rows going missing is per-row news
+	small := f.mustCreate("Few", "sku", Column{"sku", typeText}, Column{"price", typeNumber})
+	f.snap(small, true, RowInput{"a", map[string]any{"price": 1}}, RowInput{"b", map[string]any{"price": 2}})
+	f.snap(small, true, RowInput{"a", map[string]any{"price": 1}})
+	miss := 0
+	for _, e := range f.events(small) {
+		if e.Kind == "missing" {
+			miss++
+			if e.Key != "b" || e.Detail != "missing" {
+				t.Fatalf("a single missing row keeps its own event, got %+v", e)
+			}
+		}
+	}
+	if miss != 1 {
+		t.Fatalf("one row missing = one per-row event, got %d", miss)
 	}
 }
