@@ -28,8 +28,8 @@ func (s *Store) RecordLLM(c llm.Call) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_, _ = s.DB.Exec(ctx, `INSERT INTO llm_calls(ts,model,agent,tokens_in,tokens_out,ms,wait_ms,ok,err,task_id,run_id,parent_run,action) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-			c.TS, c.Model, c.Agent, c.In, c.Out, c.MS, c.WaitMS, c.OK, short(c.Err, 300), nilIfZero(c.TaskID), nilIfZero(c.RunID), nilIfZero(c.ParentRun), c.Action)
+		_, _ = s.DB.Exec(ctx, `INSERT INTO llm_calls(ts,model,agent,tokens_in,tokens_out,tokens_cached,ms,wait_ms,ok,err,task_id,run_id,parent_run,action) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+			c.TS, c.Model, c.Agent, c.In, c.Out, c.Cached, c.MS, c.WaitMS, c.OK, short(c.Err, 300), nilIfZero(c.TaskID), nilIfZero(c.RunID), nilIfZero(c.ParentRun), c.Action)
 	}()
 }
 
@@ -74,6 +74,7 @@ type Totals struct {
 	Errors    int64   `json:"errors"`
 	In        int64   `json:"tokens_in"`
 	Out       int64   `json:"tokens_out"`
+	Cached    int64   `json:"tokens_cached"` // the part of In served from the provider's prompt cache
 	P50MS     float64 `json:"p50_ms"`
 	P95MS     float64 `json:"p95_ms"`
 	TokPerSec float64 `json:"tok_per_s"`
@@ -90,6 +91,7 @@ type ModelRow struct {
 	Errors    int64   `json:"errors"`
 	In        int64   `json:"tokens_in"`
 	Out       int64   `json:"tokens_out"`
+	Cached    int64   `json:"tokens_cached"` // the part of In served from the provider's prompt cache
 	AvgMS     float64 `json:"avg_ms"`
 	P95MS     float64 `json:"p95_ms"`
 	TokPerSec float64 `json:"tok_per_s"`
@@ -254,11 +256,11 @@ func (s *Store) Dashboard(ctx context.Context, days int, tz string) (*Dashboard,
 
 	// totals
 	var since *time.Time
-	err = s.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE NOT ok), COALESCE(sum(tokens_in),0), COALESCE(sum(tokens_out),0),
+	err = s.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE NOT ok), COALESCE(sum(tokens_in),0), COALESCE(sum(tokens_out),0), COALESCE(sum(tokens_cached),0),
 			COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY ms),0), COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY ms),0),
 			COALESCE(sum(tokens_out) FILTER (WHERE ok AND tokens_out>0)::float8 / NULLIF(sum(ms) FILTER (WHERE ok AND tokens_out>0),0) * 1000, 0),
 			COALESCE(avg(wait_ms),0), COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY wait_ms),0), min(ts)
-		FROM llm_calls WHERE ts >= $1`, from).Scan(&d.Totals.Calls, &d.Totals.Errors, &d.Totals.In, &d.Totals.Out,
+		FROM llm_calls WHERE ts >= $1`, from).Scan(&d.Totals.Calls, &d.Totals.Errors, &d.Totals.In, &d.Totals.Out, &d.Totals.Cached,
 		&d.Totals.P50MS, &d.Totals.P95MS, &d.Totals.TokPerSec, &d.Totals.WaitAvgMS, &d.Totals.WaitP95MS, &since)
 	if err != nil {
 		return nil, err
@@ -269,7 +271,7 @@ func (s *Store) Dashboard(ctx context.Context, days int, tz string) (*Dashboard,
 	}
 
 	// by model
-	rows, err = s.DB.Query(ctx, `SELECT model, count(*), count(*) FILTER (WHERE NOT ok), COALESCE(sum(tokens_in),0), COALESCE(sum(tokens_out),0),
+	rows, err = s.DB.Query(ctx, `SELECT model, count(*), count(*) FILTER (WHERE NOT ok), COALESCE(sum(tokens_in),0), COALESCE(sum(tokens_out),0), COALESCE(sum(tokens_cached),0),
 			COALESCE(avg(ms),0), COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY ms),0),
 			COALESCE(sum(tokens_out) FILTER (WHERE ok AND tokens_out>0)::float8 / NULLIF(sum(ms) FILTER (WHERE ok AND tokens_out>0),0) * 1000, 0)
 		FROM llm_calls WHERE ts >= $1 GROUP BY model ORDER BY count(*) DESC LIMIT 12`, from)
@@ -278,7 +280,7 @@ func (s *Store) Dashboard(ctx context.Context, days int, tz string) (*Dashboard,
 	}
 	for rows.Next() {
 		var m ModelRow
-		if err := rows.Scan(&m.Model, &m.Calls, &m.Errors, &m.In, &m.Out, &m.AvgMS, &m.P95MS, &m.TokPerSec); err != nil {
+		if err := rows.Scan(&m.Model, &m.Calls, &m.Errors, &m.In, &m.Out, &m.Cached, &m.AvgMS, &m.P95MS, &m.TokPerSec); err != nil {
 			rows.Close()
 			return nil, err
 		}

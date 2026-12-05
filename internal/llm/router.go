@@ -363,7 +363,7 @@ func (r *Router) Chat(ctx context.Context, ref string, req Request, onDelta func
 		}
 		c := Call{TS: started, Model: model, Action: action, MS: max(0, int(time.Since(started).Milliseconds())-priorityWait), OK: final != nil && callErr == nil}
 		if final != nil {
-			c.Model, c.In, c.Out = final.Model, final.Usage.Prompt, final.Usage.Completion
+			c.Model, c.In, c.Out, c.Cached = final.Model, final.Usage.Prompt, final.Usage.Completion, final.Usage.Cached
 		}
 		if callErr != nil {
 			c.Err = callErr.Error()

@@ -60,6 +60,9 @@ type Request struct {
 type Usage struct {
 	Prompt     int `json:"prompt"`
 	Completion int `json:"completion"`
+	// Cached is the part of Prompt the provider served from its prompt cache (OpenAI-style
+	// usage.prompt_tokens_details.cached_tokens; 0 when the provider does not report one).
+	Cached int `json:"cached,omitempty"`
 }
 
 type Delta struct {
@@ -149,6 +152,7 @@ type Call struct {
 	Agent   string // who asked ("" = background work such as memory digestion)
 	Action  string // named background operation, empty for ordinary agent turns
 	In, Out int
+	Cached  int // the part of In served from the provider's prompt cache (usage.prompt_tokens_details.cached_tokens; 0 when unreported)
 	MS      int // request start to last token
 	WaitMS  int // time spent queued for a model slot before the request
 	OK      bool

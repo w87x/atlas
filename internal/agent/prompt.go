@@ -69,7 +69,13 @@ func (e *Engine) buildSystem(ctx context.Context, spec RunSpec, env *tools.Env, 
 		}
 	}
 	sb.WriteString("\n## Context\n")
-	fmt.Fprintf(&sb, "Now: %s\n", time.Now().In(loc).Format("Monday 2006-01-02 15:04 MST"))
+	// Date only, never a clock. This prompt is rebuilt and resent with the whole history on every
+	// iteration of a run, and providers cache by exact byte prefix: a minute-precision timestamp
+	// changed under a running turn every sixty seconds and busted the cache — and with it the
+	// re-upload of the entire conversation after that byte. A date is stable all day, so the
+	// prefix (and with it every earlier message) stays cached within a run and across turns.
+	// The clock tool answers "exactly what time is it" when it actually matters.
+	fmt.Fprintf(&sb, "Now: %s (the clock tool gives the exact time)\n", time.Now().In(loc).Format("Monday 2006-01-02 MST"))
 	if g.UserName != "" {
 		fmt.Fprintf(&sb, "User: %s\n", g.UserName)
 	}

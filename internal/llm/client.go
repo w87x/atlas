@@ -307,6 +307,9 @@ func (c *Client) Chat(ctx context.Context, ep Endpoint, r Request, onDelta func(
 		Usage *struct {
 			PromptTokens     int `json:"prompt_tokens"`
 			CompletionTokens int `json:"completion_tokens"`
+			PromptDetails    *struct {
+				CachedTokens int `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
 		} `json:"usage"`
 		Error *struct {
 			Message string `json:"message"`
@@ -330,7 +333,11 @@ func (c *Client) Chat(ctx context.Context, ep Endpoint, r Request, onDelta func(
 			return fmt.Errorf("llm: stream error: %s", ch.Error.Message)
 		}
 		if ch.Usage != nil {
-			out.Usage = Usage{Prompt: ch.Usage.PromptTokens, Completion: ch.Usage.CompletionTokens}
+			cached := 0
+			if ch.Usage.PromptDetails != nil {
+				cached = ch.Usage.PromptDetails.CachedTokens
+			}
+			out.Usage = Usage{Prompt: ch.Usage.PromptTokens, Completion: ch.Usage.CompletionTokens, Cached: cached}
 		}
 		for _, choice := range ch.Choices {
 			d := choice.Delta

@@ -100,6 +100,7 @@
       <div class="tiles">
         <div class="tile"><span class="k">Model calls</span><b>{n(t.calls)}</b><span class="s">{t.errors ? `${n(t.errors)} failed (${pct(t.errors, t.calls)})` : 'none failed'}</span></div>
         <div class="tile"><span class="k">Tokens</span><b>{fmtTokens(t.tokens_in + t.tokens_out)}</b><span class="s">{fmtTokens(t.tokens_in)} in · {fmtTokens(t.tokens_out)} out</span></div>
+        {#if t.tokens_cached}<div class="tile"><span class="k">Cache hits</span><b>{pct(t.tokens_cached, t.tokens_in)}</b><span class="s">{fmtTokens(t.tokens_cached)} of input tokens served from the prompt cache</span></div>{/if}
         <div class="tile"><span class="k">Speed</span><b>{t.tok_per_s ? t.tok_per_s.toFixed(1) : '—'}<small> tok/s</small></b><span class="s">generation, successful calls</span></div>
         <div class="tile"><span class="k">Latency</span><b>{secs(t.p50_ms)}</b><span class="s">median · p95 {secs(t.p95_ms)}</span></div>
         <div class="tile"><span class="k">Queue wait</span><b>{secs(t.wait_avg_ms)}</b><span class="s">avg for a model slot · p95 {secs(t.wait_p95_ms)}</span></div>

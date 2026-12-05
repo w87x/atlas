@@ -151,6 +151,7 @@ type activeRun struct {
 	started time.Time
 	// live counters shown in the UI
 	tokensIn, tokensOut atomic.Int64
+	cachedIn            atomic.Int64 // the part of tokensIn served from the provider's prompt cache
 	ctxTokens, window   atomic.Int64
 	task                atomic.Value    // string: brief current task
 	tools               map[string]bool // the toolset of this run: nothing outside it may be called
@@ -223,6 +224,7 @@ type ActiveRun struct {
 	RunInfo
 	TokensIn  int64  `json:"tokens_in"`
 	TokensOut int64  `json:"tokens_out"`
+	CachedIn  int64  `json:"tokens_cached,omitempty"` // the part of tokens_in served from the provider's prompt cache
 	Context   int64  `json:"context"`
 	Window    int64  `json:"window"`
 	Task      string `json:"task_text"`
@@ -241,7 +243,7 @@ func (e *Engine) ActiveRuns() []ActiveRun {
 	for _, r := range e.runs {
 		t, _ := r.task.Load().(string)
 		bd, _ := r.breakdown.Load().(map[string]int)
-		out = append(out, ActiveRun{Calls: r.calls.Load(), Breakdown: bd, RunInfo: r.Info, TokensIn: r.tokensIn.Load(), TokensOut: r.tokensOut.Load(),
+		out = append(out, ActiveRun{Calls: r.calls.Load(), Breakdown: bd, RunInfo: r.Info, TokensIn: r.tokensIn.Load(), TokensOut: r.tokensOut.Load(), CachedIn: r.cachedIn.Load(),
 			Context: r.ctxTokens.Load(), Window: r.window.Load(), Task: t, Started: r.started.UnixMilli(), LastActive: r.lastActive.Load()})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -639,7 +641,7 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 		if spec.Task != nil {
 			e.Tasks.SetBreakdown(ctx, spec.Task.ID, bd)
 		}
-		e.Emit("run.usage", map[string]any{"run": ar.Info.ID, "agent": p.Name, "tokens_in": ar.tokensIn.Load(), "tokens_out": ar.tokensOut.Load(),
+		e.Emit("run.usage", map[string]any{"run": ar.Info.ID, "agent": p.Name, "tokens_in": ar.tokensIn.Load(), "tokens_out": ar.tokensOut.Load(), "tokens_cached": ar.cachedIn.Load(),
 			"context": ar.ctxTokens.Load(), "window": window, "breakdown": bd})
 
 		resp, err := e.chat(ctx, modelRef, sysPrompt, history, specs, ar, p.Name, &calib, effort, func() {
@@ -660,11 +662,12 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 		ar.touch()
 		ar.tokensIn.Add(int64(resp.Usage.Prompt))
 		ar.tokensOut.Add(int64(resp.Usage.Completion))
+		ar.cachedIn.Add(int64(resp.Usage.Cached))
 		e.Sessions.AddTokens(ctx, sess.ID, resp.Usage.Prompt, resp.Usage.Completion)
 		if spec.Task != nil {
 			e.Tasks.AddTokens(ctx, spec.Task.ID, resp.Usage.Prompt, resp.Usage.Completion)
 		}
-		e.Emit("run.usage", map[string]any{"run": ar.Info.ID, "agent": p.Name, "tokens_in": ar.tokensIn.Load(), "tokens_out": ar.tokensOut.Load(),
+		e.Emit("run.usage", map[string]any{"run": ar.Info.ID, "agent": p.Name, "tokens_in": ar.tokensIn.Load(), "tokens_out": ar.tokensOut.Load(), "tokens_cached": ar.cachedIn.Load(),
 			"context": ar.ctxTokens.Load(), "window": window})
 		res.Iterations = iter + 1
 
