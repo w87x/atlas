@@ -40,7 +40,7 @@
   let actionCatalog = $state([]);
   const actionGroups = $derived([...new Set(actionCatalog.map((a) => a.group))].map((g) => ({ g, items: actionCatalog.filter((a) => a.group === g) })));
   function setAction(id, v) { if (v) modelActions.choice[id] = v; else delete modelActions.choice[id]; saveSetting('model_actions', modelActions, 'Saved'); }
-  let gen = $state({ user_name: '', timezone: '', language: '', locale: '', planner_off: false, routing_off: false, deferred_mcp: false, chat_housekeeping_off: false });
+  let gen = $state({ user_name: '', timezone: '', language: '', locale: '', planner_off: false, routing_off: false, deferred_mcp: false, tool_pick: false, chat_housekeeping_off: false });
   // personality (Settings → personality): display name + graded response-style traits + bounded freeform.
   // "balanced"/"neutral" on every axis is the built-in behaviour — the server renders no directive for it.
   const traitOptions = {
@@ -344,6 +344,7 @@
           <Field label="Timezone" hint="reminders and Atlas's clock"><Select bind:value={gen.timezone} options={zoneOpts} searchable /></Field>
           <Checkbox checked={!gen.planner_off} onchange={(v) => (gen.planner_off = !v)} label="plan messages first — classify work and show a short plan before Atlas starts" />
           <Checkbox checked={gen.deferred_mcp} onchange={(v) => (gen.deferred_mcp = v)} label="load assigned MCP tool schemas on demand (experimental; requires reliable tool search)" />
+          <Checkbox checked={gen.tool_pick} onchange={(v) => (gen.tool_pick = v)} label="tool_pick — the fast model picks the right tool for a task and mounts it with suggested arguments (experimental; takes effect on the next start)" />
           <Checkbox checked={!gen.routing_off} onchange={(v) => (gen.routing_off = !v)} label="route clear topics from Main to an existing or new chat — messages in other chats stay where you wrote them" />
           <Checkbox checked={!gen.chat_housekeeping_off} onchange={(v) => (gen.chat_housekeeping_off = !v)} label="tidy chats — once a day suggest merging two chats about one subject, moving off-topic messages to a chat of their own, archiving a stale chat or renaming one that drifted (nothing happens until you agree)" />
           <div class="row"><Button variant="primary" onclick={() => saveSetting('general', gen, 'Saved')}>Save</Button></div>
