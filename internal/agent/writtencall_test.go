@@ -65,6 +65,27 @@ func TestWrittenToolCallsRecovered(t *testing.T) {
 		{"unregistered name comes back as unparsed",
 			open + "\n{\"name\": \"not_a_tool\", \"arguments\": {}}\n" + close,
 			nil, "", "not_a_tool"},
+		{"invoke element with parameter children",
+			"Sure.\n<invoke name=\"web_fetch\">\n<parameter name=\"url\">https://x</parameter>\n</invoke>",
+			[]string{"web_fetch"}, "Sure.", ""},
+		{"invoke inside a wrapper is recovered once, not twice",
+			"<tool_calls>\n<invoke name=\"web_fetch\">\n<parameter name=\"url\">https://x</parameter>\n</invoke>\n</tool_calls>",
+			[]string{"web_fetch"}, "", ""},
+		{"function_name with a parameters block",
+			"<function_calls>\n<function_name>web_search</function_name>\n<parameters>{\"query\": \"a\"}</parameters>\n</function_calls>",
+			[]string{"web_search"}, "", ""},
+		{"unclosed invoke runs to the end",
+			"One moment.\n<invoke name=\"web_fetch\">\n<parameter name=\"url\">https://x</parameter>",
+			[]string{"web_fetch"}, "One moment.", ""},
+		{"unregistered name in an invoke comes back as unparsed",
+			"<invoke name=\"not_a_tool\">\n<parameter name=\"x\">1</parameter>\n</invoke>",
+			nil, "", "not_a_tool"},
+		{"a wrapper around an unrecoverable call-shaped body is not dropped silently",
+			"<tool_calls>doing <something strange> here</tool_calls>",
+			nil, "", "doing <something strange> here"},
+		{"numeric parameter keeps its type",
+			"<invoke name=\"web_search\">\n<parameter name=\"limit\">3</parameter>\n</invoke>",
+			[]string{"web_search"}, "", ""},
 		{"clean prose is untouched",
 			"An ordinary answer with no calls in it at all.",
 			nil, "An ordinary answer with no calls in it at all.", ""},
@@ -109,6 +130,11 @@ func TestScrubWrittenCallsOnlyStrips(t *testing.T) {
 	if got := e.scrubWrittenCalls(text); got != "Fetching now." {
 		t.Errorf("scrubWrittenCalls = %q, want the narration only", got)
 	}
+	// The XML family scrubs too: a written echo of a real call is noise, never re-executed.
+	xml := "Fetching now.\n<tool_calls>\n<invoke name=\"web_fetch\">\n<parameter name=\"url\">https://x</parameter>\n</invoke>\n</tool_calls>"
+	if got := e.scrubWrittenCalls(xml); got != "Fetching now." {
+		t.Errorf("scrubWrittenCalls = %q, want the narration only", got)
+	}
 }
 
 // The bare pseudo shapes stay detected for the nudge path: recovery owns the marker-wrapped and
@@ -144,5 +170,33 @@ func TestRecoveredCallHasIDAndCleanNarration(t *testing.T) {
 	}
 	if unparsed != "" {
 		t.Errorf("unparsed = %q, want none", unparsed)
+	}
+}
+
+// XML parameter values must arrive typed — a numeric or boolean parameter quoted as a string
+// fails validation downstream — and entity escapes must be decoded so a value round-trips.
+func TestXMLCallArgsTypedAndUnescaped(t *testing.T) {
+	e := newWrittenEngine(t)
+	text := "<invoke name=\"web_fetch\">\n<parameter name=\"url\">https://x?a=1&amp;b=2</parameter>\n<parameter name=\"depth\">2</parameter>\n<parameter name=\"follow\">true</parameter>\n</invoke>"
+	calls, _, _ := e.writtenToolCalls(text)
+	if len(calls) != 1 || calls[0].Name != "web_fetch" {
+		t.Fatalf("expected one web_fetch call, got %+v", calls)
+	}
+	var args struct {
+		URL    string `json:"url"`
+		Depth  int    `json:"depth"`
+		Follow bool   `json:"follow"`
+	}
+	if err := json.Unmarshal([]byte(calls[0].Arguments), &args); err != nil {
+		t.Fatalf("arguments not typed JSON: %v (%s)", err, calls[0].Arguments)
+	}
+	if args.URL != "https://x?a=1&b=2" {
+		t.Errorf("entity escape not decoded: %q", args.URL)
+	}
+	if args.Depth != 2 {
+		t.Errorf("numeric parameter arrived as a string: %s", calls[0].Arguments)
+	}
+	if !args.Follow {
+		t.Errorf("boolean parameter arrived as a string: %s", calls[0].Arguments)
 	}
 }
