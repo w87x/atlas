@@ -53,6 +53,7 @@ var Actions = []Action{
 	{"memory_banks", "Suggest merging and splitting banks", "Memory", "aux"},
 	{"entities", "Extract and merge entities", "Memory", "aux"},
 	{"web_guard", "Check a web search for private details before it is sent, and rewrite or hold it back", "Web", "aux"},
+	{"web_condense", "Condense a long fetched web page to its character budget", "Web", "aux"},
 	{"web_extract", "Pull data out of web pages", "Web", "aux"},
 	{"research_plan", "Break a research topic into search queries", "Web", "aux"},
 	{"research", "Write the cited report of a research pass", "Web", "main"},

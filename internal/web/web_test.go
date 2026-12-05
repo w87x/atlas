@@ -513,3 +513,71 @@ func TestAPIClientDialsThroughEnvironmentProxy(t *testing.T) {
 		t.Fatalf("the proxy saw %q, not the absolute target URI", got)
 	}
 }
+
+// web_fetch condenses a page over budget through the fast model instead of cutting it — and says so
+// honestly. Everything that stops the condenser (condense=false, offset paging, a failing model)
+// degrades to the raw cut with the offset hint, never to a worse failure.
+func TestFetchCondensesLongPages(t *testing.T) {
+	d := testutil.DB(t)
+	fake := testutil.NewFakeLLM(t)
+	r, st := testutil.Setup(t, d, fake)
+	fake.Handler = func(req map[string]any, n int) testutil.Reply {
+		return testutil.Reply{Content: "Substance: the one fact that matters, 42."}
+	}
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprintf(w, "<html><head><title>T</title></head><body><nav>MENU MENU MENU</nav><main><p>%s</p></main></body></html>",
+			strings.Repeat("filler sentence that repeats. ", 400))
+	}))
+	defer site.Close()
+	s := &Service{Settings: st, LLM: r, Fetcher: &Fetcher{Settings: st, AllowPrivate: true}}
+	reg := tools.NewRegistry(d.Pool)
+	s.RegisterTools(reg)
+	tool, ok := reg.Get("web_fetch")
+	if !ok {
+		t.Fatal("web_fetch not registered")
+	}
+	run := func(args map[string]any) string {
+		t.Helper()
+		raw, _ := json.Marshal(args)
+		out, err := tool.Run(context.Background(), &tools.Env{Agent: "t"}, raw)
+		if err != nil {
+			t.Fatalf("web_fetch: %v", err)
+		}
+		return out
+	}
+
+	// default: a page over budget comes back condensed, with the note naming what happened
+	out := run(map[string]any{"url": site.URL, "max_chars": 800, "render": "http"})
+	if !strings.Contains(out, "Substance: the one fact that matters, 42.") {
+		t.Fatalf("expected the condensed text, got: %.300s", out)
+	}
+	if !strings.Contains(out, "condensed to fit 800 by a fast model") || !strings.Contains(out, "condense=false") {
+		t.Fatalf("expected the honest condense note, got: %.300s", out)
+	}
+	if strings.Contains(out, "more chars; continue with offset") {
+		t.Fatalf("a condensed page must not carry the cut hint: %.300s", out)
+	}
+
+	// condense=false keeps the raw cut
+	out = run(map[string]any{"url": site.URL, "max_chars": 800, "condense": false, "render": "http"})
+	if strings.Contains(out, "Substance") || !strings.Contains(out, "more chars; continue with offset=800") {
+		t.Fatalf("condense=false must cut the raw text: %.300s", out)
+	}
+
+	// offset paging never condenses: a page number is a position in the raw text
+	out = run(map[string]any{"url": site.URL, "max_chars": 800, "offset": 10, "render": "http"})
+	if strings.Contains(out, "Substance") || !strings.Contains(out, "continue with offset=810") {
+		t.Fatalf("offset paging must cut the raw text: %.300s", out)
+	}
+
+	// a failing condenser degrades to the cut, never a worse failure
+	fake2 := testutil.NewFakeLLM(t)
+	fake2.Handler = func(req map[string]any, n int) testutil.Reply { return testutil.Reply{Status: 500} }
+	r2, _ := testutil.Setup(t, testutil.DB(t), fake2) // own DB: Setup registers the same provider name
+	s.LLM = r2
+	out = run(map[string]any{"url": site.URL, "max_chars": 800, "render": "http"})
+	if !strings.Contains(out, "more chars; continue with offset=800") {
+		t.Fatalf("a failed condense must fall back to the cut: %.300s", out)
+	}
+}

@@ -40,6 +40,42 @@ func (s *Service) cfg(ctx context.Context) settings.Web {
 	return settings.Load(ctx, s.Settings, settings.KeyWeb, settings.Web{})
 }
 
+// condenseCap is the largest page the condenser will read. Past it a "page" is a dump, not a
+// document, and the call is not worth its tokens: web_fetch cuts it as it always did.
+const condenseCap = 200000
+
+// condense shrinks a fetched page to budget through the fast model instead of cutting it. A cut
+// keeps the first max_chars characters — on a real page that is navigation and boilerplate, and
+// the substance sits exactly where the cut throws it away. The condenser keeps the substance and
+// drops the filler: one narrow, temperature-0 call, never a judgment call in the loop.
+//
+// Honest limits, each returning ok=false so the caller degrades to the plain cut — the old
+// behavior, never a worse one: no model wired, a page over condenseCap, an absurdly small
+// budget, or the call failing. The output is cut to budget if the model overruns.
+func (s *Service) condense(ctx context.Context, pageURL, body string, budget int) (string, bool) {
+	if s.LLM == nil || budget < 500 || len(body) > condenseCap || strings.TrimSpace(body) == "" {
+		return "", false
+	}
+	system := "You condense fetched web pages. Keep every fact, number, name, date, price, quantity and URL in the text; keep key statements close to their original wording; drop navigation, menus, cookie notices, boilerplate, repeated headers and filler. Never add anything that is not in the text. Plain text out, no commentary of your own."
+	user := fmt.Sprintf("URL: %s\n\nCondense the page below to at most %d characters, keeping the substance in order.\n\n%s", pageURL, budget, body)
+	zero := 0.0
+	res, err := s.LLM.Chat(ctx, s.LLM.ActionRef(ctx, "web_condense", "fast"), llm.Request{
+		Messages: []llm.Message{
+			{Role: "system", Content: system},
+			{Role: "user", Content: user},
+		},
+		Temperature: &zero,
+		MaxTokens:   budget/3 + 512,
+	}, nil)
+	if err != nil {
+		return "", false
+	}
+	if out := strings.TrimSpace(res.Content); out != "" {
+		return out, true
+	}
+	return "", false
+}
+
 // RegisterTools installs web_search, web_fetch and web_extract.
 func (s *Service) RegisterTools(reg *tools.Registry) {
 	// the browser-search plugins (Bing, Google, Bing images) read results pages through atlas's own browser
@@ -190,7 +226,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 		},
 		&tools.Tool{
 			Name: "web_fetch", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true, BigResult: true,
-			Description: "Fetch a web page and return it as markdown (default), text, links, raw html, or a JSON DOM tree. Uses plain HTTP and escalates to a real browser / FlareSolverr for JS-heavy or protected pages (render=auto; render=browser forces the browser — Cloudflare-style challenges are solved for you, and the browser keeps its cookies, so a method that worked for a site keeps working). A site that still hard-blocks you (403 on every method) is a door to go around, not to pound: find an archived snapshot (web_archive_search or the archive options below), look for the site's RSS/JSON API surface, or try the same data at a friendlier source — and never retry a hard-blocked URL more than once. For research, record the page's link and fetch date when citing it. For historical pages set archive_source with archive_date or archive_timestamp. Common Crawl checks at most three indexes. Long pages are paged with offset. For structured data prefer web_structured (free, exact) then web_extract; for images, video and stream URLs use web_media.",
+			Description: "Fetch a web page and return it as markdown (default), text, links, raw html, or a JSON DOM tree. Uses plain HTTP and escalates to a real browser / FlareSolverr for JS-heavy or protected pages (render=auto; render=browser forces the browser — Cloudflare-style challenges are solved for you, and the browser keeps its cookies, so a method that worked for a site keeps working). A site that still hard-blocks you (403 on every method) is a door to go around, not to pound: find an archived snapshot (web_archive_search or the archive options below), look for the site's RSS/JSON API surface, or try the same data at a friendlier source — and never retry a hard-blocked URL more than once. For research, record the page's link and fetch date when citing it. For historical pages set archive_source with archive_date or archive_timestamp. Common Crawl checks at most three indexes. Long pages are condensed to max_chars by a fast model (keeping the substance); condense=false, or offset paging, gives the raw cut. For structured data prefer web_structured (free, exact) then web_extract; for images, video and stream URLs use web_media.",
 			Params: tools.Obj("url",
 				tools.Str("url", "http(s) URL"),
 				tools.Enum("format", "output format", "markdown", "text", "links", "html", "dom"),
@@ -201,7 +237,8 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 				tools.Str("archive_collection", "Common Crawl collection ID from web_archive_search"),
 				tools.Str("wait_selector", "CSS selector to wait for when rendering in the browser"),
 				tools.Int("wait_ms", "extra wait after load in the browser (ms)"),
-				tools.Int("max_chars", "max characters to return (default 16000)"),
+				tools.Int("max_chars", "max characters to return (default 16000; a longer page is condensed to this by a fast model)"),
+				tools.Bool("condense", "condense a page over max_chars through a fast model, keeping the substance instead of cutting at the limit (default true; set false, or page with offset, for the raw cut)"),
 				tools.Int("offset", "character offset for paging")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				a, err := tools.Decode[struct {
@@ -215,6 +252,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 					WaitSelector      string `json:"wait_selector"`
 					WaitMS            int    `json:"wait_ms"`
 					MaxChars          int    `json:"max_chars"`
+					Condense          *bool  `json:"condense"`
 					Offset            int    `json:"offset"`
 				}](raw)
 				if err != nil {
@@ -272,10 +310,29 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 					}
 					r = r[a.Offset:]
 				}
+				// condensing is the default for a page over budget (markdown or text only — links,
+				// html and dom are structured output the caller wants verbatim), and never for
+				// offset paging: a page number is a position in the RAW text, so a condensed first
+				// chunk would make every offset a lie.
 				more := ""
+				condensedNote := ""
+				wantCondense := (a.Condense == nil || *a.Condense) && a.Offset == 0 &&
+					(a.Format == "" || a.Format == "markdown" || a.Format == "text")
 				if len(r) > a.MaxChars {
-					r = r[:a.MaxChars]
-					more = fmt.Sprintf("\n…[%d more chars; continue with offset=%d]", total-a.Offset-a.MaxChars, a.Offset+a.MaxChars)
+					if wantCondense {
+						if c, ok := s.condense(ctx, page.FinalURL, string(r), a.MaxChars); ok {
+							condensedNote = fmt.Sprintf("page is %d chars, condensed to fit %d by a fast model — fetch again with condense=false for the raw text", len(r), a.MaxChars)
+							r = []rune(c)
+							if len(r) > a.MaxChars {
+								r = r[:a.MaxChars]
+								more = "\n…[condenser overran the budget; cut]"
+							}
+						}
+					}
+					if condensedNote == "" { // no condense asked for, or the condenser could not: cut as before
+						r = r[:a.MaxChars]
+						more = fmt.Sprintf("\n…[%d more chars; continue with offset=%d]", total-a.Offset-a.MaxChars, a.Offset+a.MaxChars)
+					}
 				}
 				head := fmt.Sprintf("URL: %s\nFetched at: %s\nStatus: %d%s\n", page.FinalURL, time.Now().UTC().Format(time.RFC3339), page.Status, map[bool]string{true: " (browser-rendered)", false: ""}[page.Rendered])
 				if page.Via == "archive" {
@@ -292,6 +349,9 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 				}
 				if guardNote != "" {
 					head += "Note: " + guardNote + "\n"
+				}
+				if condensedNote != "" {
+					head += "Note: " + condensedNote + "\n"
 				}
 				return head + "\n" + string(r) + more, nil
 			},
