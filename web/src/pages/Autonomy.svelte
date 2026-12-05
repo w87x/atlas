@@ -80,6 +80,15 @@
     const rel = await call('briefings.save_obsidian', { id: b.id });
     if (rel) toast(`Saved to Obsidian: ${rel}`);
   }
+  // the prune button's handler: delete every dismissed and superseded briefing for good. The count
+  // comes from what's loaded, so the confirm names a number that matches what the user sees.
+  async function pruneDismissed() {
+    const gone = briefs.filter((b) => b.status === 'dismissed' || b.status === 'superseded');
+    if (!gone.length) return;
+    if (!(await confirmBox({ title: 'Prune briefings', text: `Delete ${gone.length} dismissed and superseded briefing${gone.length === 1 ? '' : 's'} for good?`, ok: 'Prune', danger: true }))) return;
+    const n = await call('briefings.prune', {});
+    if (n != null) { toast(`Pruned ${n} briefing${n === 1 ? '' : 's'}`); loadB(); }
+  }
 
   // ── schedules ──
   let crons = $state([]);
@@ -149,7 +158,7 @@
 
   {#if tab === 'brief'}
     <div class="bar"><span class="sm mute">Briefings distilled from everything known about you land here; importance 4+ is pushed to you immediately. Genuine open questions from memory analysis (e.g. an unresolved preference between two named options) land here too, marked "question", in their own Telegram topic.</span><span class="grow"></span>
-      {#if briefs.some((b) => b.status === 'dismissed' || b.status === 'superseded')}<Checkbox bind:checked={showDismissed} label="show dismissed &amp; superseded ({briefs.filter((b) => b.status === 'dismissed' || b.status === 'superseded').length})" />{/if}
+      {#if briefs.some((b) => b.status === 'dismissed' || b.status === 'superseded')}<Checkbox bind:checked={showDismissed} label="show dismissed &amp; superseded ({briefs.filter((b) => b.status === 'dismissed' || b.status === 'superseded').length})" /><Button size="sm" variant="ghost" title="delete every dismissed and superseded briefing for good" onclick={pruneDismissed}><Icon name="trash" size={11} /> Prune</Button>{/if}
       <Segmented size="sm" bind:value={bView} options={[{ value: 'cards', label: 'cards' }, { value: 'list', label: 'list' }]} />
       {#if bView === 'list'}<Segmented size="sm" bind:value={bGroup} options={[{ value: 'day', label: 'by day' }, { value: 'agent', label: 'by agent' }]} />{/if}
       <Button size="sm" onclick={() => { S.reader.id = null; S.reader.open = true; }} title="Read them one at a time, full screen"><Icon name="edit" size={11} /> Reader</Button>

@@ -167,6 +167,22 @@ func (a *App) SetBriefingStatus(ctx context.Context, id int64, status string) er
 	return err
 }
 
+// PruneBriefings deletes the briefings nobody needs to see again — dismissed and superseded
+// ones. They keep their place in history while they sit there (a dismissed briefing can be
+// restored, a superseded one still names what replaced it), but nothing reads them again once
+// the user has moved on, and they accumulate for ever: today.go filters them out, the list only
+// shows them behind the "show dismissed" toggle. This is the broom. Returns how many went.
+func (a *App) PruneBriefings(ctx context.Context) (int64, error) {
+	tag, err := a.DB.Exec(ctx, `DELETE FROM briefings WHERE status IN ('dismissed','superseded')`)
+	if err != nil {
+		return 0, err
+	}
+	if n := tag.RowsAffected(); n > 0 {
+		a.Emit("briefings.changed", nil)
+	}
+	return tag.RowsAffected(), nil
+}
+
 // ReplyBriefing records the user's answer on the briefing and hands it to the agent that wrote it. A reply
 // to a briefing that a schedule produced (parent_cron_id) is an instruction to act: it dispatches a fresh
 // user task built from the schedule's standing prompt plus the reply ("go", any other instruction, or a

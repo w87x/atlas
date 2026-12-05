@@ -286,6 +286,11 @@ func (s *Server) registerBriefings() {
 	}) (bool, error) {
 		return true, a.SetBriefingStatus(ctx, r.ID, r.Status)
 	})
+	// the broom: delete every dismissed and superseded briefing for good
+	rpc(s, "briefings.prune", func(ctx context.Context, r struct{}) (int, error) {
+		n, err := a.PruneBriefings(ctx)
+		return int(n), err
+	})
 	rpc(s, "briefings.save_obsidian", func(ctx context.Context, r struct {
 		ID int64 `json:"id"`
 	}) (string, error) {
