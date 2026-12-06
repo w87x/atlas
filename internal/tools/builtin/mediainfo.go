@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"os/exec"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -30,9 +31,40 @@ const mediaInfoTimeout = 90 * time.Second
 // the same reason web_fetch condenses instead of dumping the page.
 const maxMediaFormatLines = 40
 
+// maxMediaSubLangs caps each subtitle language list. Automatic captions on the big sites are
+// machine-translated into well over a hundred codes, and past the first handful each extra code
+// tells the model less than the count already did — same truncation logic as the formats table.
+const maxMediaSubLangs = 10
+
+// subLangs renders one subtitle source as "N languages (codes)": the keys of its dump map,
+// sorted. Sorting is not cosmetic — Go map iteration order is random, so without it the same
+// video could condense differently between two probes and the output stops being comparable.
+// Codes past the cap collapse into a +N more note, mirroring the formats table.
+func subLangs(langs map[string]json.RawMessage) string {
+	if len(langs) == 0 {
+		return ""
+	}
+	codes := make([]string, 0, len(langs))
+	for c := range langs {
+		codes = append(codes, c)
+	}
+	sort.Strings(codes)
+	shown, more := codes, 0
+	if len(codes) > maxMediaSubLangs {
+		shown, more = codes[:maxMediaSubLangs], len(codes)-maxMediaSubLangs
+	}
+	s := fmt.Sprintf("%d languages (%s)", len(codes), strings.Join(shown, ", "))
+	if more > 0 {
+		s += fmt.Sprintf(" +%d more", more)
+	}
+	return s
+}
+
 // ytInfo is the slice of the yt-dlp -J dump the tool actually shows. Everything else (thumbnails,
-// manifests, chapters, subtitles, per-URL fragments) is deliberately dropped on the floor: the
-// output contract here is a condensed text block, never raw JSON.
+// manifests, chapters, per-URL fragments) is deliberately dropped on the floor: the output
+// contract here is a condensed text block, never raw JSON. The two subtitle maps are the one
+// exception: only their keys (the language codes) are kept — the track bodies stay
+// json.RawMessage, counted but never parsed.
 type ytInfo struct {
 	Type          string `json:"_type"` // "video" (or absent) for one video, "playlist" for a playlist page
 	Title         string `json:"title"`
@@ -48,6 +80,12 @@ type ytInfo struct {
 		Title string `json:"title"`
 	} `json:"entries"`
 	Formats []ytFormat `json:"formats"`
+	// Subtitles are real uploaded tracks, AutomaticCaptions the speech-to-text ones the big
+	// sites generate; both maps are keyed by language code ("en", "es", "zh-Hans", ...). A page
+	// can have either, both or neither, and the agent needs the distinction to know what
+	// subtitles=true on download_start would actually fetch.
+	Subtitles         map[string]json.RawMessage `json:"subtitles"`
+	AutomaticCaptions map[string]json.RawMessage `json:"automatic_captions"`
 }
 
 // ytFormat is one row of the formats table.
@@ -215,6 +253,25 @@ func condenseMediaInfo(info ytInfo) string {
 	}
 	if skipped > 0 {
 		fmt.Fprintf(&sb, "  (+%d more formats)\n", skipped)
+	}
+	// The subtitle block answers the question the formats table cannot: would subtitles=true on
+	// download_start get anything here? The dump carries real tracks and auto-generated captions
+	// as two separate maps, so both are reported separately — a page with only auto-captions is a
+	// very different promise from one with real ones, and "none at all" spares the agent a
+	// download that would land without any subs. Codes are capped and counted, never listed raw:
+	// auto-captions alone can carry 100+ languages.
+	realSubs := subLangs(info.Subtitles)
+	autoSubs := subLangs(info.AutomaticCaptions)
+	if realSubs == "" && autoSubs == "" {
+		sb.WriteString("\nsubtitles: none — download_start subtitles would get nothing on this page\n")
+	} else {
+		sb.WriteString("\nsubtitles (download_start subtitles writes English tracks, en.*):\n")
+		if realSubs != "" {
+			fmt.Fprintf(&sb, "  real: %s\n", realSubs)
+		}
+		if autoSubs != "" {
+			fmt.Fprintf(&sb, "  auto-generated: %s\n", autoSubs)
+		}
 	}
 	return sb.String()
 }

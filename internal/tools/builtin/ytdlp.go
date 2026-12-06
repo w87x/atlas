@@ -113,6 +113,13 @@ func (dl *Downloader) runYtdlp(ctx context.Context, x Download, dir string) {
 	args := []string{"--newline", "--no-colors", "--no-warnings", "-o", out}
 	if x.playlist {
 		args = append(args, "--yes-playlist")
+		// --playlist-items narrows the run to chosen entries ("2:" = from the second through the
+		// last). It rides the playlist branch only: on a single video there is nothing to range
+		// over, and StartOpts already refuses playlist_items without playlist=true, so the two
+		// knobs can never disagree here.
+		if x.playlistItems != "" {
+			args = append(args, "--playlist-items", x.playlistItems)
+		}
 	} else {
 		args = append(args, "--no-playlist")
 	}

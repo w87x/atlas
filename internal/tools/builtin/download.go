@@ -26,20 +26,21 @@ import (
 )
 
 type Download struct {
-	ID         int64      `json:"id"`
-	URL        string     `json:"url"`
-	Dest       string     `json:"dest"`
-	Status     string     `json:"status"` // queued | running | done | failed | cancelled
-	Bytes      int64      `json:"bytes"`
-	Total      int64      `json:"total"`
-	Error      string     `json:"error"`
-	Owner      string     `json:"owner"`
-	CreatedAt  time.Time  `json:"created_at"`
-	FinishedAt *time.Time `json:"finished_at,omitempty"`
-	media      bool       // fetch with yt-dlp (video/audio pages) instead of a plain file transfer
-	playlist   bool       // with media: take a whole playlist/season, not just one video
-	quality    string     // with media: "", best, a height cap (2160…360) or audio
-	subs       bool       // with media: also write English subtitles (real and auto-generated)
+	ID            int64      `json:"id"`
+	URL           string     `json:"url"`
+	Dest          string     `json:"dest"`
+	Status        string     `json:"status"` // queued | running | done | failed | cancelled
+	Bytes         int64      `json:"bytes"`
+	Total         int64      `json:"total"`
+	Error         string     `json:"error"`
+	Owner         string     `json:"owner"`
+	CreatedAt     time.Time  `json:"created_at"`
+	FinishedAt    *time.Time `json:"finished_at,omitempty"`
+	media         bool       // fetch with yt-dlp (video/audio pages) instead of a plain file transfer
+	playlist      bool       // with media: take a whole playlist/season, not just one video
+	quality       string     // with media: "", best, a height cap (2160…360) or audio
+	subs          bool       // with media: also write English subtitles (real and auto-generated)
+	playlistItems string     // with media+playlist: yt-dlp --playlist-items expression narrowing which entries to take
 }
 
 // Downloader is atlas's first-class download manager: HTTP(S) natively with
@@ -99,7 +100,7 @@ func (dl *Downloader) Cancel(ctx context.Context, id int64) error {
 
 // Start registers and launches a download; it returns immediately.
 func (dl *Downloader) Start(ctx context.Context, rawURL, dest, owner string) (Download, error) {
-	return dl.StartOpts(ctx, rawURL, dest, owner, false, false, "", false)
+	return dl.StartOpts(ctx, rawURL, dest, owner, false, false, "", false, "")
 }
 
 // mediaQualities is the closed set quality may take: the common height caps plus audio. It is a
@@ -120,12 +121,36 @@ func validQuality(q string) bool {
 	return false
 }
 
+// playlistItemsRe is the exact shape of a yt-dlp --playlist-items expression atlas is willing to
+// forward: comma-separated entries, each a single index ("10"), a closed range ("1:5") or an
+// open-ended one ("2:", meaning from entry 2 to the last). Nothing else — no spaces, no negative
+// indices, no other punctuation — gets through, because yt-dlp would only surface a bad
+// expression mid-download, after bytes have already moved, as a cryptic error the agent cannot
+// act on. Rejecting up front with the valid shapes is the recoverable version of that failure.
+var playlistItemsRe = regexp.MustCompile(`^[0-9]+(:[0-9]*)?(,[0-9]+(:[0-9]*)?)*$`)
+
+// validPlaylistItems accepts the empty default and any expression built from the shapes above.
+func validPlaylistItems(s string) bool {
+	return s == "" || playlistItemsRe.MatchString(s)
+}
+
 // StartOpts is Start with the media switches: media forces yt-dlp (it is also chosen automatically
 // for the well-known video sites), playlist lets it take a whole playlist or season, quality picks
-// the resolution (or audio-only) and subtitles asks for English subs alongside the media.
-func (dl *Downloader) StartOpts(ctx context.Context, rawURL, dest, owner string, media, playlist bool, quality string, subtitles bool) (Download, error) {
+// the resolution (or audio-only), subtitles asks for English subs alongside the media, and
+// playlistItems narrows a playlist run to chosen entries.
+func (dl *Downloader) StartOpts(ctx context.Context, rawURL, dest, owner string, media, playlist bool, quality string, subtitles bool, playlistItems string) (Download, error) {
 	if !validQuality(quality) {
 		return Download{}, fmt.Errorf("invalid quality %q — valid: %s, or omit it for the default best pick", quality, strings.Join(mediaQualities, ", "))
+	}
+	if !validPlaylistItems(playlistItems) {
+		return Download{}, fmt.Errorf("invalid playlist_items %q — item expressions are index ranges like %q, %q, %q or %q (open end, through the last entry), comma-separated", playlistItems, "10", "1:5", "3:7,10", "2:")
+	}
+	// A range without a playlist to range over is a call the agent almost certainly mistyped:
+	// silently ignoring it would download the whole list (or a single video) when the caller
+	// asked for a slice of it. Refusing teaches the right shape instead — same reasoning as the
+	// quality whitelist above.
+	if playlistItems != "" && !playlist {
+		return Download{}, fmt.Errorf("playlist_items %q picks entries out of a playlist — set playlist=true too, or leave playlist_items out", playlistItems)
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Scheme == "" {
@@ -150,7 +175,7 @@ func (dl *Downloader) StartOpts(ctx context.Context, rawURL, dest, owner string,
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Download{}, err
 	}
-	x := Download{URL: rawURL, Dest: dest, Owner: owner, Status: "queued", media: media || isMediaSite(u), playlist: playlist, quality: quality, subs: subtitles}
+	x := Download{URL: rawURL, Dest: dest, Owner: owner, Status: "queued", media: media || isMediaSite(u), playlist: playlist, quality: quality, subs: subtitles, playlistItems: playlistItems}
 	if err := dl.d.DB.QueryRow(ctx, `INSERT INTO downloads(url,dest,owner,status) VALUES($1,$2,$3,'queued') RETURNING id,created_at`, rawURL, dest, owner).Scan(&x.ID, &x.CreatedAt); err != nil {
 		return x, err
 	}
@@ -388,23 +413,25 @@ func registerDownloads(reg *tools.Registry, d Deps) *Downloader {
 			Description: "Download in the background and get a download id at once; the user is notified when it finishes and download_status shows real progress. " +
 				"Handles plain files (http/https natively with resume), magnet/torrent/ftp (aria2c) and VIDEO/AUDIO pages — YouTube, Rutube, VK Video, Vimeo, Twitch, Dailymotion, Bilibili and 1000+ more — through yt-dlp (chosen automatically for the well-known sites, or set media). " +
 				"For a video use this, not a shell yt-dlp: progress, resume and notification come built in. Probe first with media_info to see title, duration and the available formats, then pick quality (a height from that list, or audio for sound only); set subtitles to fetch English subs too. " +
-				"Set playlist to fetch a whole playlist/season page; filename can be a folder for media.",
+				"Set playlist to fetch a whole playlist/season page and playlist_items to take a slice of it (\"1:5\", \"3:7,10\", \"2:\" — from entry 2 through the last); filename can be a folder for media.",
 			Params: tools.Obj("url", tools.Str("url", "http(s)/ftp/magnet URL, or a video page"), tools.Str("filename", "optional file name or absolute path inside a writable root (a folder when downloading media)"),
 				tools.Bool("media", "force yt-dlp (video/audio site)"),
 				tools.Bool("playlist", "with media: download the whole playlist/season, not one video"),
 				tools.Enum("quality", "with media: resolution cap from media_info — best (the default pick), 2160, 1440, 1080, 720, 480, 360, or audio (sound only, m4a)", mediaQualities...),
-				tools.Bool("subtitles", "with media: also write English subtitles (real and auto-generated)")),
+				tools.Bool("subtitles", "with media: also write English subtitles (real and auto-generated)"),
+				tools.Str("playlist_items", "with playlist: which entries to take — comma-separated index ranges like \"10\", \"1:5\", \"3:7,10\" or \"2:\" (from entry 2 through the last)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				a, err := tools.Decode[struct {
 					URL, Filename   string
 					Media, Playlist bool
 					Quality         string
 					Subtitles       bool
+					PlaylistItems   string `json:"playlist_items"`
 				}](raw)
 				if err != nil {
 					return "", err
 				}
-				x, err := dl.StartOpts(ctx, a.URL, a.Filename, env.Agent, a.Media, a.Playlist, a.Quality, a.Subtitles)
+				x, err := dl.StartOpts(ctx, a.URL, a.Filename, env.Agent, a.Media, a.Playlist, a.Quality, a.Subtitles, a.PlaylistItems)
 				if err != nil {
 					return "", err
 				}
