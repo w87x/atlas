@@ -11,7 +11,7 @@ import (
 
 func marker(kind string, id int64) string { return fmt.Sprintf("[%s:%d]", kind, id) }
 
-// RegisterTools installs tts_speak, sound_effect, image_generate and voice_list.
+// RegisterTools installs tts_speak, voice_play_effect, image_generate and voice_list.
 func RegisterTools(reg *tools.Registry, s *Service) {
 	reg.Register(
 		&tools.Tool{
@@ -38,7 +38,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 			},
 		},
 		&tools.Tool{
-			Name: "sound_effect", Category: "voice", Risk: tools.RiskWrite,
+			Name: "voice_play_effect", Category: "voice", Risk: tools.RiskWrite,
 			Description: "Generate a sound effect or short ambience from a description (ElevenLabs), saved as mp3. Costs credits (~40 per second). Returns a marker like [audio:12] to include in your reply.",
 			Params:      tools.Obj("prompt", tools.Str("prompt", "the sound, e.g. \"rain on a tin roof, distant thunder\""), tools.Num("duration_s", "seconds, 0.5–22 (omit to let the model decide)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

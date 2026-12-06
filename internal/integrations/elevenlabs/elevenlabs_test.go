@@ -237,7 +237,7 @@ func TestToolsAskBeforeLongSpeechAndReturnMarkers(t *testing.T) {
 	if out, err := run(strings.Repeat("long ", 30), "allow", &asked); err != nil || !strings.Contains(out, "[audio:2]") {
 		t.Fatalf("approved long text: %q %v", out, err)
 	}
-	sfx, _ := reg.Get("sound_effect")
+	sfx, _ := reg.Get("voice_play_effect")
 	if out, err := sfx.Run(context.Background(), &tools.Env{Agent: "Atlas"}, []byte(`{"prompt":"rain on a tin roof","duration_s":3}`)); err != nil || !strings.Contains(out, "[audio:3]") {
 		t.Fatalf("sfx: %q %v", out, err)
 	}

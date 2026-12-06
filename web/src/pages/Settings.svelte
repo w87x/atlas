@@ -633,7 +633,7 @@
             </div>
             <Field label="Image model" hint="image generation needs a Pro plan on ElevenLabs' side"><Input bind:value={el.image_model} mono /></Field>
             <div class="row"><Button variant="primary" onclick={saveEl}>Save</Button></div>
-            <div class="sm mute">Agents get <code>tts_speak</code>, <code>sound_effect</code>, <code>image_generate</code> and <code>voice_list</code>. Results appear in chat as a player or picture, and are sent as attachments on Telegram.</div>
+            <div class="sm mute">Agents get <code>tts_speak</code>, <code>voice_play_effect</code>, <code>image_generate</code> and <code>voice_list</code>. Results appear in chat as a player or picture, and are sent as attachments on Telegram.</div>
           </Panel>
           <Panel title="macOS">
             <Switch bind:checked={mac.notifications} label="native notifications when the UI is not in use" onchange={() => saveSetting('macos', mac, 'Saved')} />
