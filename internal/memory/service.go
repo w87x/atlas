@@ -77,6 +77,10 @@ type Fact struct {
 	Proof int     `json:"proof,omitempty"`
 	Stale bool    `json:"stale,omitempty"`
 	Score float64 `json:"score,omitempty"`
+	// Rel is the raw retrieval relevance of this fact to the query that found it (cosine similarity, or
+	// the lexical stand-in), BEFORE usage-rank weighting — Score mixes the two. Only the finder sets it;
+	// it is what lets a caller tell a real match from a popular fact that merely cleared the bar.
+	Rel float64 `json:"rel,omitempty"`
 	// Origins are the web sites (registrable domains) a fact was learned from. The same fact found on several
 	// independent sites is trusted more (see corroborated).
 	Origins []string `json:"origins,omitempty"`
@@ -1016,6 +1020,14 @@ func effRank(rank float64, last *time.Time, created time.Time, pinned bool) floa
 	return math.Max(0.3, rank*math.Pow(0.5, days/120))
 }
 
+// relevanceGate collapses the usage-rank/confidence boost toward irrelevance: a marginal hit must not
+// ride its popularity past a real match. At the relevance bar the gate is 0.6 (the boost cut to almost
+// nothing); a match a third above the bar earns it whole. This is what kept surfacing a well-worn
+// irrelevant fact — same subject as the query, nothing to do with it — for every loosely-related search.
+func relevanceGate(rel, minRel float64) float64 {
+	return 0.6 + 0.4*math.Min(1, math.Max(0, (rel-minRel)/0.3))
+}
+
 // Find retrieves the best facts across banks: cosine similarity when embeddings
 // are available (BM25 otherwise), weighted by decayed usage rank.
 // scoredIdx is a candidate (index into the candidate list) with its final score.
@@ -1103,6 +1115,7 @@ func (s *Service) Find(ctx context.Context, r FindReq) ([]Fact, error) {
 		}
 		w := 0.8 + 0.2*math.Min(effRankConfirmed(c.rank, c.lastUsed, c.created, c.pinned, c.userConfirmed), 3)
 		w *= 0.85 + 0.15*c.conf/0.7
+		w *= relevanceGate(rel[i], r.MinRel)
 		if c.contested {
 			w *= contestedWeight
 		}
@@ -1156,6 +1169,7 @@ func (s *Service) Find(ctx context.Context, r FindReq) ([]Fact, error) {
 	for _, x := range sc {
 		f := byID[cands[x.i].id]
 		f.Score = math.Round(x.score*1000) / 1000
+		f.Rel = math.Round(rel[x.i]*1000) / 1000
 		out = append(out, f)
 	}
 	return append(out, linked...), rows.Err()

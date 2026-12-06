@@ -310,6 +310,10 @@ type Guardrails struct {
 	// agent reports the problem instead of burning its budget on variations.
 	ToolFailWarn  int `json:"tool_fail_warn"`
 	ToolFailBlock int `json:"tool_fail_block"`
+	// ToolStreakWarn: a READ tool called this many times in the recent window (different arguments each time)
+	// draws a loop-guard note — the model rephrasing a search at memory instead of using what it returned.
+	// Writes are exempt: producing state is progress. 0 keeps the default (4).
+	ToolStreakWarn int `json:"tool_streak_warn"`
 	// MaxExtensions: how many times a run that reached its iteration budget while still making visible progress (its
 	// recent tool calls all new, no tool failing repeatedly, no repeated output) is given more room, 50% of its
 	// budget each time. Nobody can guess the right budget up front; a loop is cut off by the loop guard instead.
@@ -332,7 +336,7 @@ type Guardrails struct {
 }
 
 func DefaultGuardrails() Guardrails {
-	return Guardrails{ToolRepeatWarn: 3, ToolRepeatAbort: 5, TextRepeatAbort: 2, AutonomousBoostPct: 50, AutonomousMaxIterations: 60, ToolFailWarn: 3, ToolFailBlock: 6, MaxExtensions: 2, StallMin: 20, TaskTokenWarn: 700000, TaskTokenMax: 1200000}
+	return Guardrails{ToolRepeatWarn: 3, ToolRepeatAbort: 5, TextRepeatAbort: 2, AutonomousBoostPct: 50, AutonomousMaxIterations: 60, ToolFailWarn: 3, ToolFailBlock: 6, ToolStreakWarn: 4, MaxExtensions: 2, StallMin: 20, TaskTokenWarn: 700000, TaskTokenMax: 1200000}
 }
 
 func DefaultContext() Context { return Context{CompactAt: 0.8, Target: 0.2} }

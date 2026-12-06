@@ -561,7 +561,7 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 			maxIter = cap
 		}
 	}
-	guard := &loopGuard{toolWarnAt: grCfg.ToolRepeatWarn, toolAbortAt: grCfg.ToolRepeatAbort, textAbortAt: grCfg.TextRepeatAbort, failWarnAt: grCfg.ToolFailWarn, failBlockAt: grCfg.ToolFailBlock}
+	guard := &loopGuard{toolWarnAt: grCfg.ToolRepeatWarn, toolAbortAt: grCfg.ToolRepeatAbort, textAbortAt: grCfg.TextRepeatAbort, failWarnAt: grCfg.ToolFailWarn, failBlockAt: grCfg.ToolFailBlock, toolStreakWarn: grCfg.ToolStreakWarn}
 	// the script runtime's bridge: a tool call made from inside a script runs through execOne like
 	// the model's own — mounting, confirmation, taint, loop guard and the tool timeline all apply.
 	// execTools passes tools.Env by copy per call; the pointer field keeps every copy on this bridge.

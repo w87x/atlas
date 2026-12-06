@@ -70,8 +70,22 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 					facts = RankForRequest(req, facts, infra)
 				}
 				var sb strings.Builder
+				// Honesty about match quality: a fact that merely cleared the relevance bar reads today like
+				// a confident answer, and the model keeps searching for something better (or worse, acts on it).
+				// The top hit decides the framing: below weakMatch the whole result says so, and each marginal
+				// fact is labeled, so "not really in memory" is visible instead of implied by absence.
+				// Known blind spot, accepted: the lexical half of Rel is normalized to the best hit in the
+				// batch, so a lone fact sharing one query word can read 0.6 — the label stays silent rather
+				// than crying wolf, and the semantic half (an absolute cosine) dominates whenever embeddings exist.
+				const weakMatch = 0.42
+				if facts[0].Rel < weakMatch {
+					sb.WriteString("No confident match for this query. The facts below are weak hits — they share a subject but probably do not answer it; the answer may simply not be in memory. Do not keep rephrasing the search.\n\n")
+				}
 				for _, f := range facts {
 					flag := FactFlags(f)
+					if f.Rel < weakMatch {
+						flag += " [weak match]"
+					}
 					fmt.Fprintf(&sb, "#%d (%s, %s)%s %s\n", f.ID, f.Bank, f.CreatedAt.Format("2006-01-02"), flag, f.Text)
 				}
 				return sb.String(), nil

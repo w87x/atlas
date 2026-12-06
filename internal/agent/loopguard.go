@@ -17,7 +17,9 @@ import (
 type loopGuard struct {
 	mu          sync.Mutex // concurrent-safe tool calls note themselves in parallel
 	recent      []string
-	results     []string // recent read results; equal output can reveal unproductive query variations
+	results     []string       // recent read results; equal output can reveal unproductive query variations
+	resCounts   map[string]int // per tool+output: how often this exact result came back — escalates the gentle note
+	names       []string       // recent READ tool names — a search called again and again with new phrasings is the loop the identical-call rule never sees
 	abort       bool
 	textRepeats int // how many times noteText has caught the model stuck repeating its own output
 	toolWarnAt  int // identical tool call: warn once it's been made this many times (default 3)
@@ -25,7 +27,11 @@ type loopGuard struct {
 	textAbortAt int // stuck-repeating text: hard-abort after this many occurrences (default 2)
 	failWarnAt  int // a tool failed this many times since its last success: tell the model to stop retrying (default 3)
 	failBlockAt int // …and refuse it for the rest of the run at this many (default 6)
-	fails       map[string]int
+	// toolStreakWarn: a READ tool called this many times in the recent window warns — different arguments each
+	// time, so the identical-call rule stays quiet; this is the model rephrasing a search at memory instead of
+	// accepting what it returned (default 4). Writes are exempt: producing state is progress by definition.
+	toolStreakWarn int
+	fails          map[string]int
 }
 
 // progressing reports whether the run looks productive right now: it has made several calls, every one of the
@@ -80,6 +86,7 @@ func (g *loopGuard) noteReadResult(tool, output string) string {
 	if len([]rune(output)) < 40 {
 		g.mu.Lock()
 		g.results = nil
+		g.resCounts = nil // a different (tiny) result is still a different result: the repetition streak starts over
 		g.mu.Unlock()
 		return ""
 	}
@@ -87,9 +94,18 @@ func (g *loopGuard) noteReadResult(tool, output string) string {
 	key := hex.EncodeToString(h[:])
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.resCounts == nil {
+		g.resCounts = map[string]int{}
+	}
+	g.resCounts[key]++
 	g.results = append(g.results, key)
 	if len(g.results) > 6 {
 		g.results = g.results[len(g.results)-6:]
+	}
+	// The exact same output from the same tool, seen again after already being flagged once, escalates: the
+	// first note assumes coincidence, the second says the model is grinding a stone that will not sharpen.
+	if c := g.resCounts[key]; c >= 4 {
+		return fmt.Sprintf("[progress] %s has now returned these exact results %d times. Searching it again will not change them: answer with what you have, or state plainly what is missing.", tool, c)
 	}
 	n := len(g.results)
 	if n >= 3 && g.results[n-1] == g.results[n-2] && g.results[n-2] == g.results[n-3] {
@@ -143,7 +159,7 @@ func (g *loopGuard) succeeded(tool string) {
 	g.mu.Unlock()
 }
 
-func (g *loopGuard) note(sig string) (warn string) {
+func (g *loopGuard) note(name, sig string, read bool) (warn string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	warnAt, abortAt := g.toolWarnAt, g.toolAbortAt
@@ -163,21 +179,44 @@ func (g *loopGuard) note(sig string) (warn string) {
 			n++
 		}
 	}
+	streak := ""
+	if read {
+		// The rephrase loop: every call has different arguments, so the identical-call counters above never
+		// move — but the tool NAME keeps repeating. Writes are excluded (a row of file writes is work, not
+		// churn); a read tool revisited this often is a model searching at memory instead of reading it.
+		g.names = append(g.names, name)
+		if len(g.names) > 12 {
+			g.names = g.names[1:]
+		}
+		same := 0
+		for _, x := range g.names {
+			if x == name {
+				same++
+			}
+		}
+		streakAt := g.toolStreakWarn
+		if streakAt <= 0 {
+			streakAt = 4
+		}
+		if same >= streakAt {
+			streak = fmt.Sprintf("[loop-guard] you have called %s %d times in this run. A read tool returns what it has — rephrasing rarely changes that. Work with the results you already have, or say plainly what could not be found.", name, same)
+		}
+	}
 	switch {
 	case n >= abortAt:
 		g.abort = true
 		return fmt.Sprintf("[loop-guard] identical call repeated %d times — run will be stopped.", abortAt)
 	case n >= warnAt:
-		return "[loop-guard] you have made this identical call " + fmt.Sprint(n) + " times with no progress. Change your approach or give your final answer."
+		return strings.TrimSpace("[loop-guard] you have made this identical call " + fmt.Sprint(n) + " times with no progress. Change your approach or give your final answer." + "\n" + streak)
 	}
 	// ping-pong: A B A B A B
 	if l := len(g.recent); l >= 6 {
 		r := g.recent[l-6:]
 		if r[0] == r[2] && r[2] == r[4] && r[1] == r[3] && r[3] == r[5] && r[0] != r[1] {
-			return "[loop-guard] you are alternating between the same two calls. Stop and try something different or finish."
+			return strings.TrimSpace("[loop-guard] you are alternating between the same two calls. Stop and try something different or finish." + "\n" + streak)
 		}
 	}
-	return ""
+	return streak
 }
 
 func sig(tc llm.ToolCall) string {

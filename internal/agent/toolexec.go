@@ -187,7 +187,7 @@ func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc 
 		emit("denied", false, msg)
 		return toolResult{text: msg}
 	}
-	warn := guard.note(sig(tc))
+	warn := guard.note(tc.Name, sig(tc), tool.Risk == tools.RiskRead)
 	if !validToolArguments(tc.Arguments) {
 		fixed, note, salvaged := salvageToolArguments(tool, tc.Arguments)
 		if !salvaged {
