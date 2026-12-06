@@ -17,7 +17,7 @@ import (
 
 func registerLexicon(reg *tools.Registry, d Deps) {
 	reg.Register(&tools.Tool{
-		Name: "lexicon", Category: "language", Risk: tools.RiskRead,
+		Name: "lexicon_get", Category: "language", Risk: tools.RiskRead,
 		Description: "Look up / translate a foreign-language word, term or short phrase (Google Cloud Translation when a key is configured, otherwise the fast model with a short definition).",
 		Params: tools.Obj("term", tools.Str("term", "word or phrase"), tools.Str("to", "target language code or name (default: user's language)"),
 			tools.Str("from", "source language code (auto-detect if empty)")),

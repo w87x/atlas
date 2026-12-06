@@ -176,11 +176,11 @@ func toolList(s *Service) *tools.Tool {
 	}
 }
 
-// ── todo_done ────────────────────────────────────────────────────────────────
+// ── todo_complete ────────────────────────────────────────────────────────────────
 
 func toolDone(s *Service) *tools.Tool {
 	return &tools.Tool{
-		Name: "todo_done", Category: "todo", Risk: tools.RiskWrite, Auto: true,
+		Name: "todo_complete", Category: "todo", Risk: tools.RiskWrite, Auto: true,
 		Description: "Mark step #id done by its todo_list id — the normal completion path, called the moment a step finishes while the rest " +
 			"continue; finished work is NOT removed (that would be todo_remove, which is only for wrong items): done steps stay on the list, " +
 			"visible with all=true. The id is a row id: it finishes the step whichever list it sits on (this task's or the global one). " +
@@ -209,7 +209,7 @@ func toolRemove(s *Service) *tools.Tool {
 	return &tools.Tool{
 		Name: "todo_remove", Category: "todo", Risk: tools.RiskWrite, Auto: true,
 		Description: "Remove step #id from the todo list for good — for a WRONG item only: a step added by mistake, a duplicate, junk. " +
-			"Not for finished work: finishing is todo_done (idempotent, keeps the step, it stays visible with all=true), and removal is not a " +
+			"Not for finished work: finishing is todo_complete (idempotent, keeps the step, it stays visible with all=true), and removal is not a " +
 			"louder way to finish. The id is a row id: it removes the step whichever list it sits on (this task's or the global one). " +
 			"No undo here — the row is gone. Replies \"todo #id removed\", or \"no todo #id\" when nothing by that id " +
 			"exists, which is information about the list, not an error.",

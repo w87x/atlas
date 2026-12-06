@@ -412,12 +412,12 @@ func registerDownloads(reg *tools.Registry, d Deps) *Downloader {
 			Name: "download_start", Category: "downloads", Base: true, Risk: tools.RiskWrite,
 			Description: "Download in the background and get a download id at once; the user is notified when it finishes and download_status shows real progress. " +
 				"Handles plain files (http/https natively with resume), magnet/torrent/ftp (aria2c) and VIDEO/AUDIO pages — YouTube, Rutube, VK Video, Vimeo, Twitch, Dailymotion, Bilibili and 1000+ more — through yt-dlp (chosen automatically for the well-known sites, or set media). " +
-				"For a video use this, not a code_shell yt-dlp: progress, resume and notification come built in. Probe first with media_info to see title, duration and the available formats, then pick quality (a height from that list, or audio for sound only); set subtitles to fetch English subs too. " +
+				"For a video use this, not a code_shell yt-dlp: progress, resume and notification come built in. Probe first with media_probe to see title, duration and the available formats, then pick quality (a height from that list, or audio for sound only); set subtitles to fetch English subs too. " +
 				"Set playlist to fetch a whole playlist/season page and playlist_items to take a slice of it (\"1:5\", \"3:7,10\", \"2:\" — from entry 2 through the last); filename can be a folder for media.",
 			Params: tools.Obj("url", tools.Str("url", "http(s)/ftp/magnet URL, or a video page"), tools.Str("filename", "optional file name or absolute path inside a writable root (a folder when downloading media)"),
 				tools.Bool("media", "force yt-dlp (video/audio site)"),
 				tools.Bool("playlist", "with media: download the whole playlist/season, not one video"),
-				tools.Enum("quality", "with media: resolution cap from media_info — best (the default pick), 2160, 1440, 1080, 720, 480, 360, or audio (sound only, m4a)", mediaQualities...),
+				tools.Enum("quality", "with media: resolution cap from media_probe — best (the default pick), 2160, 1440, 1080, 720, 480, 360, or audio (sound only, m4a)", mediaQualities...),
 				tools.Bool("subtitles", "with media: also write English subtitles (real and auto-generated)"),
 				tools.Str("playlist_items", "with playlist: which entries to take — comma-separated index ranges like \"10\", \"1:5\", \"3:7,10\" or \"2:\" (from entry 2 through the last)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

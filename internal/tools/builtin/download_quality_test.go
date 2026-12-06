@@ -97,7 +97,7 @@ func TestDownloadInvalidQualityRejected(t *testing.T) {
 	}
 }
 
-// The tool path end to end: media_info-shaped knowledge (pick 480) becomes a capped yt-dlp call.
+// The tool path end to end: media_probe-shaped knowledge (pick 480) becomes a capped yt-dlp call.
 func TestDownloadStartToolAcceptsQuality(t *testing.T) {
 	reg, deps, dl, _ := setup(t)
 	_ = deps.Settings.Set(context.Background(), settings.KeyWeb, settings.Web{AllowPrivate: true})

@@ -130,7 +130,7 @@ func TestMediaInfoCondensesTheProbe(t *testing.T) {
 	reg, deps, _, _ := setup(t)
 	_ = deps.Settings.Set(context.Background(), settings.KeyWeb, settings.Web{AllowPrivate: true})
 	stubYtdlp(t, mediaProbeDump)
-	out, err := run(t, reg, "media_info", map[string]any{"url": "https://example.com/watch?v=abc123"})
+	out, err := run(t, reg, "media_probe", map[string]any{"url": "https://example.com/watch?v=abc123"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestMediaInfoCondensesTheProbe(t *testing.T) {
 		"140",   // the audio format id
 	} {
 		if !strings.Contains(out, want) {
-			t.Errorf("media_info output missing %q:\n%s", want, out)
+			t.Errorf("media_probe output missing %q:\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, "storyboard") || strings.Contains(out, "sb0") {
@@ -168,7 +168,7 @@ func TestMediaInfoCondensesTheProbe(t *testing.T) {
 		"auto-generated: 12 languages (ar, de, en, es, fr, hi, it, ja, ko, pt) +2 more",
 	} {
 		if !strings.Contains(out, want) {
-			t.Errorf("media_info output missing subtitle block %q:\n%s", want, out)
+			t.Errorf("media_probe output missing subtitle block %q:\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, "zh-Hans") {
@@ -184,7 +184,7 @@ func TestMediaInfoReportsNoSubtitles(t *testing.T) {
 	_ = deps.Settings.Set(context.Background(), settings.KeyWeb, settings.Web{AllowPrivate: true})
 	stubYtdlp(t, `{"_type": "video", "title": "Silent Clip", "formats": [
 		{"format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "format_note": "audio only"}]}`)
-	out, err := run(t, reg, "media_info", map[string]any{"url": "https://example.com/watch?v=quiet"})
+	out, err := run(t, reg, "media_probe", map[string]any{"url": "https://example.com/watch?v=quiet"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestMediaInfoDetectsPlaylists(t *testing.T) {
 	}
 	sb.WriteString(`]}`)
 	stubYtdlp(t, sb.String())
-	out, err := run(t, reg, "media_info", map[string]any{"url": "https://example.com/playlist?list=xyz"})
+	out, err := run(t, reg, "media_probe", map[string]any{"url": "https://example.com/playlist?list=xyz"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,18 +230,18 @@ func TestMediaInfoWithoutYtDlpExplainsTheInstall(t *testing.T) {
 	_ = deps.Settings.Set(context.Background(), settings.KeyWeb, settings.Web{AllowPrivate: true})
 	t.Setenv("YTDLP_BIN", "")
 	t.Setenv("PATH", t.TempDir())
-	_, err := run(t, reg, "media_info", map[string]any{"url": "https://example.com/watch?v=x"})
+	_, err := run(t, reg, "media_probe", map[string]any{"url": "https://example.com/watch?v=x"})
 	if err == nil || !strings.Contains(err.Error(), "brew install yt-dlp") || !strings.Contains(err.Error(), "pip install yt-dlp") {
 		t.Fatalf("err = %v, want an install hint", err)
 	}
 }
 
-// media_info goes through the same netguard door as download_start: with private addresses off, a
+// media_probe goes through the same netguard door as download_start: with private addresses off, a
 // LAN URL must be refused before any yt-dlp probe runs.
 func TestMediaInfoRefusesPrivateAddresses(t *testing.T) {
 	reg, _, _, _ := setup(t)
 	argv := stubYtdlp(t, mediaProbeDump)
-	_, err := run(t, reg, "media_info", map[string]any{"url": "http://192.168.1.10/video"})
+	_, err := run(t, reg, "media_probe", map[string]any{"url": "http://192.168.1.10/video"})
 	if err == nil || !strings.Contains(err.Error(), "private") {
 		t.Fatalf("err = %v, want a netguard refusal", err)
 	}

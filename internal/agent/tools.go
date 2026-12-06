@@ -222,7 +222,7 @@ func (e *Engine) toolTaskStatus() *tools.Tool {
 // skill is distilled from.
 func (e *Engine) toolTaskTranscript() *tools.Tool {
 	return &tools.Tool{
-		Name: "task_transcript", Category: "agents", Risk: tools.RiskRead,
+		Name: "task_get_transcript", Category: "agents", Risk: tools.RiskRead,
 		Description: "Full step-by-step transcript of a task: every message, tool call and result, not just the final answer. Use this to see exactly how a finished task was actually done.",
 		Params:      tools.Obj("id", tools.Int("id", "task id")),
 		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

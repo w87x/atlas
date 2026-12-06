@@ -500,7 +500,7 @@
           <div class="sm mute">Blocked by default so a web page cannot steer an agent at your local network.</div>
         </Panel>
         <Panel title="Language tools">
-          <Field label="Google Cloud Translation API key" hint="for the lexicon tool; without it the fast model translates"><Input type="password" bind:value={web.translate_key} /></Field>
+          <Field label="Google Cloud Translation API key" hint="for the lexicon_get tool; without it the fast model translates"><Input type="password" bind:value={web.translate_key} /></Field>
         </Panel>
         <Panel title="Test search">
           <div class="row"><div class="grow"><Input bind:value={wq} placeholder="query" onenter={testSearch} /></div><Button onclick={testSearch}>Search</Button></div>

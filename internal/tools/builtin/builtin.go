@@ -1,5 +1,5 @@
 // Package builtin holds atlas's general-purpose tools: time_now, bookmarks, code_shell,
-// code_python, files, rss, downloads, artifacts and lexicon.
+// code_python, files, rss, downloads, artifacts and lexicon_get.
 package builtin
 
 import (

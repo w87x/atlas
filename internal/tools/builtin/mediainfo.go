@@ -18,7 +18,7 @@ import (
 )
 
 // The download path runs yt-dlp blind: the agent starts it, waits, and only then learns what it got.
-// media_info is the look before the leap — one yt-dlp -J probe answers "what is on that page, and in
+// media_probe is the look before the leap — one yt-dlp -J probe answers "what is on that page, and in
 // which qualities can I take it" without moving a single byte of media. The agent can then pick a
 // quality (or audio-only) on download_start instead of hoping the default is what the user meant.
 
@@ -277,7 +277,7 @@ func condenseMediaInfo(info ytInfo) string {
 }
 
 // playlistSummary is the answer for a playlist page: the entry count and the first titles, and the
-// instruction to take it with download_start playlist — media_info itself cannot and should not
+// instruction to take it with download_start playlist — media_probe itself cannot and should not
 // dump every entry (a 500-video list would be exactly the drowning this tool exists to prevent).
 func playlistSummary(info ytInfo) string {
 	var sb strings.Builder
@@ -303,7 +303,7 @@ func playlistSummary(info ytInfo) string {
 			fmt.Fprintf(&sb, "  %d. %s\n", i+1, title)
 		}
 	}
-	sb.WriteString("Use download_start with playlist=true to take the whole thing, or media_info on a single entry URL for its formats.\n")
+	sb.WriteString("Use download_start with playlist=true to take the whole thing, or media_probe on a single entry URL for its formats.\n")
 	return sb.String()
 }
 
@@ -311,7 +311,7 @@ func playlistSummary(info ytInfo) string {
 func probeMedia(ctx context.Context, rawURL string) (string, error) {
 	bin, err := ytDlpBin()
 	if err != nil {
-		return "", errors.New("media_info needs yt-dlp installed (brew install yt-dlp or pip install yt-dlp)")
+		return "", errors.New("media_probe needs yt-dlp installed (brew install yt-dlp or pip install yt-dlp)")
 	}
 	cctx, cancel := context.WithTimeout(ctx, mediaInfoTimeout)
 	defer cancel()
@@ -348,7 +348,7 @@ func mediaInfoTool(d Deps) *tools.Tool {
 		// Base: the read half of download_start — look before you get. An agent asked to fetch a
 		// video must be able to check what it is (title, duration, qualities) without a round trip
 		// through tool_search first, or it will just download blind like before.
-		Name: "media_info", Category: "downloads", Base: true, Risk: tools.RiskRead, Untrusted: true, Auto: true,
+		Name: "media_probe", Category: "downloads", Base: true, Risk: tools.RiskRead, Untrusted: true, Auto: true,
 		Description: "Probe a video/audio page (YouTube, Rutube, VK Video, Vimeo and 1000+ more sites) BEFORE downloading: " +
 			"title, uploader, duration, upload date, views/likes and the available formats (id, resolution, fps, size, audio-only) in a condensed block — " +
 			"so you can pick quality= (or quality=audio) on download_start instead of guessing. A playlist URL reports the entry count and first titles. " +

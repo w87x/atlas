@@ -60,7 +60,7 @@ type Extensions struct {
 	// row events between refreshes, and deterministic alerts fired on real transitions.
 	Tracker *tracker.Service
 	// Todo is the agent's durable step list: written by todo_add from any run, completed by
-	// todo_done, and read at the start of the next run — an interrupted task's open steps survive.
+	// todo_complete, and read at the start of the next run — an interrupted task's open steps survive.
 	Todo *todo.Service
 	// KB keeps the distillate pages written from memory banks, refreshed for staleness.
 	KB *kb.Service

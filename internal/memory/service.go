@@ -83,7 +83,7 @@ type Fact struct {
 	// Via is set on facts that were not matched by the query themselves but reached through a link from this fact.
 	Via *int64 `json:"via,omitempty"`
 	// TaskID is the task/conversation this fact was stored during or extracted from, when known — "why do
-	// you remember this" (see task_transcript for the fuller record, and internal/db/migrations/021).
+	// you remember this" (see task_get_transcript for the fuller record, and internal/db/migrations/021).
 	TaskID int64 `json:"task_id,omitempty"`
 	// Pinned exempts a fact from Prune's auto-archival and from rank's time-decay in retrieval scoring.
 	Pinned bool `json:"pinned"`

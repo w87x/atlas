@@ -110,10 +110,10 @@ func TestRegisterTools(t *testing.T) {
 		req   string // comma-separated
 		props string // comma-separated, sorted
 	}{
-		"todo_add":    {tools.RiskWrite, true, "text", "note,text"},
-		"todo_list":   {tools.RiskRead, false, "", "all"},
-		"todo_done":   {tools.RiskWrite, true, "id", "id"},
-		"todo_remove": {tools.RiskWrite, true, "id", "id"},
+		"todo_add":      {tools.RiskWrite, true, "text", "note,text"},
+		"todo_list":     {tools.RiskRead, false, "", "all"},
+		"todo_complete": {tools.RiskWrite, true, "id", "id"},
+		"todo_remove":   {tools.RiskWrite, true, "id", "id"},
 	} {
 		tl, ok := reg.Get(name)
 		if !ok {
@@ -209,11 +209,11 @@ func TestToolLifecycle(t *testing.T) {
 	}
 
 	// done through the tool: the receipt, then durable and idempotent
-	out = mustTool(t, reg, "todo_done", fmt.Sprintf(`{"id":%d}`, id))
+	out = mustTool(t, reg, "todo_complete", fmt.Sprintf(`{"id":%d}`, id))
 	if !strings.Contains(out, "done: write the todos tools") {
 		t.Fatalf("done output = %q, want the step's text", out)
 	}
-	again := mustTool(t, reg, "todo_done", fmt.Sprintf(`{"id":%d}`, id))
+	again := mustTool(t, reg, "todo_complete", fmt.Sprintf(`{"id":%d}`, id))
 	if !strings.Contains(again, "done: write the todos tools") {
 		t.Fatalf("repeat done = %q, want the same quiet receipt", again)
 	}
@@ -296,7 +296,7 @@ func TestToolEmptyList(t *testing.T) {
 
 // TestToolTaskScope: inside a task run the tools read and write that task's
 // own steps — the add receipt counts the task's list, todo_list shows it —
-// while a chat-turn env (TaskID 0) keeps the global list. todo_done stays a
+// while a chat-turn env (TaskID 0) keeps the global list. todo_complete stays a
 // row-id operation: the task run finishes the chat's step without error.
 func TestToolTaskScope(t *testing.T) {
 	svc, reg := toolFixture(t)
@@ -332,7 +332,7 @@ func TestToolTaskScope(t *testing.T) {
 	if err != nil || len(global) != 1 {
 		t.Fatalf("global list = %+v, %v; want the chat step open", global, err)
 	}
-	if out := mustToolEnv(t, reg, taskEnv, "todo_done", fmt.Sprintf(`{"id":%d}`, global[0].ID)); !strings.Contains(out, "done: chat step") {
+	if out := mustToolEnv(t, reg, taskEnv, "todo_complete", fmt.Sprintf(`{"id":%d}`, global[0].ID)); !strings.Contains(out, "done: chat step") {
 		t.Fatalf("cross-scope done = %q, want the step finished by row id", out)
 	}
 }
@@ -345,7 +345,7 @@ func TestToolTaskScope(t *testing.T) {
 func TestToolBadInputs(t *testing.T) {
 	_, reg := toolFixture(t)
 
-	if _, err := runTool(t, reg, "todo_done", `{"id":"1"}`); err == nil || !strings.Contains(err.Error(), "invalid arguments") {
+	if _, err := runTool(t, reg, "todo_complete", `{"id":"1"}`); err == nil || !strings.Contains(err.Error(), "invalid arguments") {
 		t.Errorf("string id error = %v, want invalid arguments", err)
 	}
 	if _, err := runTool(t, reg, "todo_remove", `{"id":true}`); err == nil || !strings.Contains(err.Error(), "invalid arguments") {
@@ -360,7 +360,7 @@ func TestToolBadInputs(t *testing.T) {
 			t.Errorf("add(%s) error = %v, want it to contain %q", args, err, part)
 		}
 	}
-	if _, err := runTool(t, reg, "todo_done", `{"id":424242}`); err == nil || !strings.Contains(err.Error(), "424242 not found") {
+	if _, err := runTool(t, reg, "todo_complete", `{"id":424242}`); err == nil || !strings.Contains(err.Error(), "424242 not found") {
 		t.Errorf("unknown done error = %v, want the verbatim not-found text", err)
 	}
 }

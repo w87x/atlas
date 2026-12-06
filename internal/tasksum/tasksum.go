@@ -3,7 +3,7 @@
 // undone. This answers "what did we try last week, and why did we reject it?" — a question a single atomic
 // memory fact (internal/memory) cannot reliably hold, since it is one self-contained sentence, not a
 // narrative. Each summary links back to its task (task_id), and from there to the task's full transcript
-// via the task_transcript tool.
+// via the task_get_transcript tool.
 package tasksum
 
 import (

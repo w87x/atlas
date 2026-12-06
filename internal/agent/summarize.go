@@ -11,7 +11,7 @@ import (
 )
 
 // transcript renders the full step-by-step record of a finished task: every tool call, its result, and the
-// reasoning in between. Shared by the task_transcript tool and the automatic task-summary pipeline below —
+// reasoning in between. Shared by the task_get_transcript tool and the automatic task-summary pipeline below —
 // calls returns how many tool calls the run actually made, used to skip summarizing tasks with no real work
 // (a plain chat reply has nothing a summary would add beyond the task's own title and result).
 func (e *Engine) transcript(ctx context.Context, id int64) (t tasks.Task, text string, calls int, tainted bool, err error) {

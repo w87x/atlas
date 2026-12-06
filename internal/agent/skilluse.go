@@ -69,7 +69,7 @@ func (e *Engine) maybeLearnSkill(ctx context.Context, t tasks.Task, res *RunResu
 		return
 	}
 	title := fmt.Sprintf("Skill from task #%d", t.ID)
-	input := fmt.Sprintf("Task #%d finished successfully after %d steps (%q). Read it with task_transcript(id=%d). If it is a repeatable procedure that skill_search shows is not already covered, write a skill for it with skill_write (extend an existing one instead of forking it). If it was a one-off, write nothing and say so in one line. When you write one, pass agents=[%q] so the skill is offered to you and not to everyone.",
+	input := fmt.Sprintf("Task #%d finished successfully after %d steps (%q). Read it with task_get_transcript(id=%d). If it is a repeatable procedure that skill_search shows is not already covered, write a skill for it with skill_write (extend an existing one instead of forking it). If it was a one-off, write nothing and say so in one line. When you write one, pass agents=[%q] so the skill is offered to you and not to everyone.",
 		t.ID, res.Iterations, textutil.Brief(t.Title, 80), t.ID, AtlasName)
 	_, _ = e.Enqueue(ctx, tasks.Task{FromKind: "system", FromName: "skills", ToAgent: AtlasName, Title: title, Input: input})
 }
@@ -243,7 +243,7 @@ func (e *Engine) learnRecurringSkills(ctx context.Context) int {
 			}
 			fmt.Fprintf(&sb, "- task #%d (%s): %s\n", gs[i].task, gs[i].day, textutil.Brief(gs[i].goal, 160))
 		}
-		input := fmt.Sprintf("%d finished tasks over %d days look like ONE recurring job that nobody has written down, and no skill covers it:\n%s\nRead two or three of them with task_transcript(id) — prefer the cleanest runs — and work out the procedure that is the same each time: the tools in order, the arguments that mattered, the checks, the gotchas that cost time. If they are really different jobs, or nothing in them is repeatable (a plain lookup), write nothing and say so in one line. Otherwise write ONE skill for the job with skill_write, generalised (no specific title, URL or id), and pass agents=%q so it is offered when this work comes up.",
+		input := fmt.Sprintf("%d finished tasks over %d days look like ONE recurring job that nobody has written down, and no skill covers it:\n%s\nRead two or three of them with task_get_transcript(id) — prefer the cleanest runs — and work out the procedure that is the same each time: the tools in order, the arguments that mattered, the checks, the gotchas that cost time. If they are really different jobs, or nothing in them is repeatable (a plain lookup), write nothing and say so in one line. Otherwise write ONE skill for the job with skill_write, generalised (no specific title, URL or id), and pass agents=%q so it is offered when this work comes up.",
 			len(c), len(days), sb.String(), AtlasName)
 		title := fmt.Sprintf("Skill from task #%d (recurring)", rep.task)
 		if _, err := e.Enqueue(ctx, tasks.Task{FromKind: "system", FromName: "skills", ToAgent: AtlasName, Title: title, Input: input}); err == nil {

@@ -9,7 +9,7 @@ import (
 // registerTodos exposes the one call a UI surface of the step list drives:
 // todos.list, the open items by default, all=true with the finished ones
 // included. It is a pure read over the service the agent tools
-// (todo.RegisterTools) write through — todo_add, todo_done, todo_remove.
+// (todo.RegisterTools) write through — todo_add, todo_complete, todo_remove.
 // a.Ext.Todo is that same service; a local handle over the same tables is
 // the fallback while extensions are not wired yet.
 func (s *Server) registerTodos() {
