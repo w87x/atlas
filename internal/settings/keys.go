@@ -32,7 +32,16 @@ const (
 	KeySubtasks      = "subtasks"
 	KeyDiscord       = "discord"
 	KeyExec          = "exec"
+	KeyReranker      = "reranker"
 )
+
+// Reranker is a cross-encoder endpoint for two-stage search (see internal/rerank). Empty URL keeps
+// reranking off — every search that would use it simply keeps its recall-stage order.
+type Reranker struct {
+	URL   string `json:"url"`   // full endpoint, e.g. http://localhost:8080/rerank (TEI) or a hosted /v1/rerank
+	Key   string `json:"key"`   // bearer token when the endpoint needs one
+	Model string `json:"model"` // model name the endpoint expects ("" = its default)
+}
 
 type General struct {
 	UserName string `json:"user_name"`

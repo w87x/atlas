@@ -48,6 +48,9 @@ type Store struct {
 	// Rehome swaps merged-away skills for the merged one in every agent's pinned list; LLM judges what to merge. Both set by the app.
 	Rehome func(ctx context.Context, from []string, to string)
 	LLM    *llm.Router
+	// Rerank is the optional cross-encoder stage over the recall shortlist (internal/rerank, R3-rerank
+	// today): set by the app when a reranker endpoint is configured, nil keeps Match two-stage-free.
+	Rerank func(ctx context.Context, query string, docs []string, topN int) ([]int, error)
 
 	vecMu sync.Mutex
 	vecs  map[string][]float32 // skill (name + description) → its normalised embedding
@@ -207,7 +210,17 @@ func (s *Store) Match(ctx context.Context, query string, limit int, allow func(n
 		}
 	}
 	var out []agent.SkillMatch
-	for _, h := range textmatch.Rank(query, docs, limit*2) {
+	// With a reranker configured, the recall stage deliberately over-collects: a cross-encoder can only
+	// reorder what it is given, so handing it exactly `limit` candidates decides the answer before it
+	// runs. The pool stays small — reranking is per-pair work, and 24 skills cover any real shortlist.
+	pool := limit
+	if s.Rerank != nil && limit < 24 {
+		pool = limit * 4
+		if pool > 24 {
+			pool = 24
+		}
+	}
+	for _, h := range textmatch.Rank(query, docs, pool*2) {
 		shared := 0
 		seen := map[string]bool{}
 		for _, w := range textmatch.Tokens(docs[h.Index]) {
@@ -232,9 +245,29 @@ func (s *Store) Match(ctx context.Context, query string, limit int, allow func(n
 		}
 		body, _ := ParseFrontmatter(k.Body)
 		out = append(out, agent.SkillMatch{Name: k.Name, Description: k.Description, Body: strings.TrimSpace(body), Score: score})
-		if len(out) >= limit {
+		if len(out) >= pool {
 			break
 		}
+	}
+	// The precision stage: hand the recall shortlist to the cross-encoder (R3-rerank behind the
+	// standard /rerank shape — see internal/rerank) and keep its order. Any failure keeps the recall
+	// order silently: a reranker being down must not make skill search stop working, or even answer
+	// slower than it did before the feature existed.
+	if s.Rerank != nil && len(out) > 1 {
+		poolDocs := make([]string, len(out))
+		for i, m := range out {
+			poolDocs[i] = m.Name + "\n" + m.Description + "\n" + m.Body
+		}
+		if order, err := s.Rerank(ctx, query, poolDocs, len(out)); err == nil && len(order) > 0 {
+			reranked := make([]agent.SkillMatch, 0, len(order))
+			for _, i := range order {
+				reranked = append(reranked, out[i])
+			}
+			out = reranked
+		}
+	}
+	if len(out) > limit {
+		out = out[:limit]
 	}
 	return out
 }
@@ -337,28 +370,19 @@ func RegisterTools(reg *tools.Registry, s *Store) {
 				if err != nil {
 					return "", err
 				}
-				all, err := s.List(ctx)
-				if err != nil {
-					return "", err
-				}
-				var cand []Skill
-				var docs []string
-				for _, k := range all {
-					if k.Enabled {
-						cand = append(cand, k)
-						docs = append(docs, strings.ReplaceAll(k.Name, "-", " ")+" "+k.Description)
-					}
-				}
 				if a.Limit == 0 {
 					a.Limit = 6
 				}
-				hits := textmatch.Rank(a.Query, docs, a.Limit)
-				if len(hits) == 0 {
+				// Match is the same semantic+lexical search the agent itself uses to pick skills for a
+				// task (query embedding, cached skill vectors, rerank when configured) — the tool used to
+				// run a private lexical-only copy of it, which found keywords and missed capabilities.
+				matches := s.Match(ctx, a.Query, a.Limit, nil)
+				if len(matches) == 0 {
 					return "No matching skills.", nil
 				}
 				var sb strings.Builder
-				for _, h := range hits {
-					fmt.Fprintf(&sb, "- %s: %s\n", cand[h.Index].Name, textutil.Brief(cand[h.Index].Description, 160))
+				for _, m := range matches {
+					fmt.Fprintf(&sb, "- %s: %s\n", m.Name, textutil.Brief(m.Description, 160))
 				}
 				return sb.String(), nil
 			},

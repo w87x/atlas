@@ -36,7 +36,7 @@ import (
 // (see .github/workflows/release.yml); a plain `go build` keeps this default. The number is
 // bumped as we build: a shipped feature round bumps the minor, a fix round the patch — the
 // status bar shows it, so what is running is always one glance away.
-var Version = "0.12.1"
+var Version = "0.13.0"
 
 type App struct {
 	Cfg *config.Config
@@ -152,6 +152,13 @@ func (a *App) build(ctx context.Context) error {
 	a.Settings = settings.New(a.DB.Pool)
 	a.LLM = llm.NewRouter(a.DB.Pool, a.Settings)
 	a.Tools = tools.NewRegistry(a.DB.Pool)
+	// Tool cards become searchable semantically: the embedding-role model (bge-m3) embeds every card
+	// once per registry content and each query at search time, fused with the lexical rank — the same
+	// formula memory Find and skill Match use. A missing model or a failed call falls back to the
+	// lexical ranker inside Search, so this is safe to set unconditionally.
+	a.Tools.Embed = func(ctx context.Context, texts []string) ([][]float32, error) {
+		return a.LLM.Embed(ctx, "", texts)
+	}
 	a.Memory = memory.New(a.DB.Pool, a.LLM, a.Settings)
 	a.Memory.VectorOn = a.DB.VectorOn
 	a.Memory.OnChange = func() { a.Emit("memory.update", nil) }

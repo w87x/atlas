@@ -338,7 +338,7 @@ func (e *Engine) toolToolSearch() *tools.Tool {
 				a.Limit = 5
 			}
 			var found []*tools.Tool
-			for _, t := range e.Tools.Search(a.Query, a.Limit*3) {
+			for _, t := range e.Tools.Search(ctx, a.Query, a.Limit*3) {
 				if len(found) < a.Limit && e.Tools.State(t.Name).Enabled && t.AllowedFor(env.Agent) {
 					found = append(found, t)
 				}

@@ -25,6 +25,7 @@ import (
 	"atlas/internal/linkstore"
 	"atlas/internal/mcp"
 	"atlas/internal/plugins"
+	"atlas/internal/rerank"
 	"atlas/internal/scheduler"
 	"atlas/internal/settings"
 	"atlas/internal/skills"
@@ -78,6 +79,13 @@ func (a *App) buildExtensions(ctx context.Context) error {
 	// skills
 	x.Skills = skills.NewStore(a.DB.Pool, a.Cfg.DataDir)
 	x.Skills.LLM = a.LLM
+	// The reranker is a separate endpoint from any chat/embedding provider (typically a local
+	// text-embeddings-inference serving R3-rerank-0.6b) speaking the standard /rerank shape; unset
+	// leaves skill search on its recall stage alone.
+	if rr := settings.Load(ctx, a.Settings, settings.KeyReranker, settings.Reranker{}); rr.URL != "" {
+		cl := &rerank.Client{URL: rr.URL, Key: rr.Key, Model: rr.Model}
+		x.Skills.Rerank = cl.Rerank
+	}
 	skills.RegisterTools(a.Tools, x.Skills)
 	skills.RegisterHubTools(a.Tools, x.Skills, skills.Adapter(a.LLM, func() []string {
 		var out []string
