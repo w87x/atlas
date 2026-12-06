@@ -256,7 +256,8 @@ func (e *Engine) RunTask(ctx context.Context, t tasks.Task, o TaskOpts) tasks.Ta
 		prov = "system"
 	}
 	spec := RunSpec{Profile: p, Session: sess, Task: &t, Input: input, Provenance: prov,
-		Channel: "task", Interactive: t.Depth == 0 && (t.FromKind == "user" || t.FromKind == "telegram"),
+		Channel: "task", Depth: t.Depth,
+		Interactive: t.Depth == 0 && (t.FromKind == "user" || t.FromKind == "telegram"),
 		// a task born tainted (a tracker event fired a cron, a tainted parent forked a subtask)
 		// starts its run that way, so its own gates arm — taint must not reset at the task boundary
 		Tainted: t.Tainted}

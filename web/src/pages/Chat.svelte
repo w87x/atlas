@@ -349,7 +349,7 @@
             <span class="lnm">{r.agent}</span>
             <span class="phase">{phaseWord(r)}</span>
             {#if !r.done && r.morse}<span class="morsebar" title="each mark is a tool call — a dash ran 8s or longer">{r.morse}<span class="cur">·</span></span>{/if}
-            {#if r.depth > 0}<span class="subtag">subtask</span>{/if}
+            {#if r.depth > 0}<span class="subtag">subtask</span>{#if r.title}<span class="subt" title={r.title}>{r.title}</span>{/if}{/if}
             <span class="grow"></span>
             {#if r.context && r.window}<span class="ctxbar" title={`context ${fmtTokens(r.context)} of a ${fmtTokens(r.window)} window`}><span class="fill" style={`width:${Math.min(100, Math.round((r.context / r.window) * 100))}%`}></span></span>{/if}
             <span class="ts">{fmtTokens(r.tokens_in)}↑ {fmtTokens(r.tokens_out)}↓ · {es(elapsed(r))}</span>
@@ -581,6 +581,7 @@
   .morsebar .cur { animation: morsedot 1.2s steps(1) infinite; }
   @keyframes morsedot { 50% { opacity: 0.12; } }
   .subtag { font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-faint); border: 1px solid var(--line-3); padding: 0 4px; }
+  .subt { font-size: 10px; color: var(--fg-faint); white-space: nowrap; max-width: 18em; overflow: hidden; text-overflow: ellipsis; } /* what the child is doing, next to its tag */
   .grow { flex: 1; }
   .ctxbar { flex: none; width: 90px; height: 3px; background: var(--bg-3); align-self: center; }
   .ctxbar .fill { display: block; height: 100%; background: var(--info); box-shadow: 0 0 5px var(--info); }

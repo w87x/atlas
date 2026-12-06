@@ -269,6 +269,12 @@ type RunSpec struct {
 	// Preamble is extra guidance in front of the volatile context block.
 	Preamble  string
 	ParentRun int64
+	// Depth is the delegation depth of this run (0 = a root run). Task runs take it from their task;
+	// a chat turn forking a child RUN (see subtask.go) sets it directly. It bounds recursion and is
+	// what the UI indents on — a run with Depth>0 renders nested under its parent, dimmer.
+	Depth int
+	// Title names a run without a task row (a chat-forked sub-run) in events and activity feeds.
+	Title string
 	// Run may pre-register the active run (chat steering); nil → created here.
 	Run *activeRun
 	// Kind tags what kind of run this is for the UI (e.g. "quick" for QuickAsk).
@@ -328,9 +334,11 @@ func (e *Engine) register(spec RunSpec) *activeRun {
 		ar.verification = &verificationBudget{}
 	}
 	e.mu.Lock()
-	ar.Info = RunInfo{ID: e.runSeq.Add(1), Agent: spec.Profile.Name, ParentRun: spec.ParentRun, SessionID: spec.Session.ID, Kind: kind, ChatTopic: spec.Topic, ChatChannel: spec.Channel}
+	ar.Info = RunInfo{ID: e.runSeq.Add(1), Agent: spec.Profile.Name, ParentRun: spec.ParentRun, Depth: spec.Depth, SessionID: spec.Session.ID, Kind: kind, ChatTopic: spec.Topic, ChatChannel: spec.Channel}
 	if spec.Task != nil {
 		ar.Info.TaskID, ar.Info.Title = spec.Task.ID, spec.Task.Title
+	} else if spec.Title != "" {
+		ar.Info.Title = spec.Title
 	}
 	e.runs[ar.Info.ID] = ar
 	e.mu.Unlock()
@@ -480,7 +488,9 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 	// only a background task (no chat turn) may be put aside for a long sleep and resumed later
 	env.CanSuspend = spec.Task != nil && !spec.Interactive
 	env.Ask = func(ctx context.Context, q tools.Question) (string, error) {
-		if spec.Task != nil && spec.Task.Depth > 0 { // a sub-run has no user behind it — not even for approvals
+		// a sub-run has no user behind it — not even for approvals. Both shapes count: a task child
+		// (Task with Depth>0) and a chat-forked child RUN (Depth>0 without a task row, see subtask.go)
+		if (spec.Task != nil && spec.Task.Depth > 0) || spec.Depth > 0 {
 			return "", errors.New("you are a sub-run: you cannot reach the user; decide with your best judgement and name what you could not settle in your result")
 		}
 		if q.Kind != "confirm" && !spec.Interactive {
@@ -531,8 +541,10 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 	}
 	// A user-facing chat should be short and decisive. A task that is not being
 	// watched can still use the historic background budget before its separate
-	// autonomous allowance is applied.
-	if !spec.Interactive && spec.Task != nil && maxIter < 24 {
+	// autonomous allowance is applied — and so can a chat-forked sub-run (Depth>0,
+	// no task row): delegated work is real work and must not inherit a chat's
+	// short leash just because its parent is a conversation.
+	if !spec.Interactive && (spec.Task != nil || spec.Depth > 0) && maxIter < 24 {
 		maxIter = 24
 	}
 	// Chores in the Background chat are chat turns, but not focused ones: a tracker re-checking its
