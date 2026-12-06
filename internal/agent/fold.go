@@ -161,7 +161,7 @@ func ctxBreakdown(sys, toolSpecs int, view []llm.Message) map[string]int {
 const toolResultCapTight = 6000
 const toolResultCapMax = 100000
 
-// BigResult tools (web_fetch, web_structured, web_media, web_extract, browser_snapshot —
+// BigResult tools (web_fetch, web_extract_structured, web_extract_media, web_extract, browser_snapshot —
 // see tools.Tool.BigResult) get a wider lane: their payload is the work product the
 // model asked for by size, and the runner cap must not silently override the tool's
 // own max_chars budget. Half the remaining window instead of a quarter, a higher

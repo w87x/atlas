@@ -179,31 +179,31 @@ func TestStructuredAndMediaToolsReadALocalPage(t *testing.T) {
 		}
 		return out
 	}
-	for _, n := range []string{"web_structured", "web_media"} {
+	for _, n := range []string{"web_extract_structured", "web_extract_media"} {
 		if tool, _ := reg.Get(n); !tool.Untrusted {
 			t.Fatalf("%s reads the web: its output must taint the turn", n)
 		}
 	}
-	out := call("web_structured", map[string]any{"url": site.URL, "render": "http"})
+	out := call("web_extract_structured", map[string]any{"url": site.URL, "render": "http"})
 	for _, want := range []string{`"sku": "W-1"`, "__NEXT_DATA__", `"caption": "Specs"`, "feed.xml", `"author": "Jane Doe"`} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("web_structured missing %s in:\n%s", want, out)
+			t.Fatalf("web_extract_structured missing %s in:\n%s", want, out)
 		}
 	}
-	only := call("web_structured", map[string]any{"url": site.URL, "render": "http", "sections": []string{"tables"}})
+	only := call("web_extract_structured", map[string]any{"url": site.URL, "render": "http", "sections": []string{"tables"}})
 	if strings.Contains(only, "json_ld") || !strings.Contains(only, "Weight") {
 		t.Fatalf("sections filter: %s", only)
 	}
-	small := call("web_structured", map[string]any{"url": site.URL, "render": "http", "max_chars": 1500})
+	small := call("web_extract_structured", map[string]any{"url": site.URL, "render": "http", "max_chars": 1500})
 	if len(small) > 2600 || !strings.Contains(small, "omitted") && !strings.Contains(small, "truncated") {
 		t.Fatalf("the budget must be respected (%d chars): %s", len(small), small)
 	}
-	media := call("web_media", map[string]any{"url": site.URL, "render": "http", "kinds": []string{"video", "streams"}})
+	media := call("web_extract_media", map[string]any{"url": site.URL, "render": "http", "kinds": []string{"video", "streams"}})
 	if !strings.Contains(media, "promo.mp4") || !strings.Contains(media, "master.m3u8") || strings.Contains(media, "hero-1200.jpg") {
-		t.Fatalf("web_media kinds filter: %s", media)
+		t.Fatalf("web_extract_media kinds filter: %s", media)
 	}
 	if _, err := func() (string, error) {
-		tool, _ := reg.Get("web_media")
+		tool, _ := reg.Get("web_extract_media")
 		b, _ := json.Marshal(map[string]any{"url": site.URL, "capture": true})
 		return tool.Run(context.Background(), &tools.Env{Agent: "t"}, b)
 	}(); err == nil || !strings.Contains(err.Error(), "browser") {

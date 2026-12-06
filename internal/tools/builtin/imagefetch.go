@@ -98,7 +98,7 @@ func FetchImage(ctx context.Context, d Deps, rawURL, by string) (*Artifact, stri
 func registerImageFetch(reg *tools.Registry, d Deps) {
 	reg.Register(&tools.Tool{
 		Name: "image_fetch", Category: "web", Base: true, Risk: tools.RiskWrite, Auto: true,
-		Description: "Show the user a picture from the web: downloads the image at a URL (PNG, JPEG, GIF or WebP, up to 8 MB) and saves it, then returns a marker like [image:12] — put that marker in your reply and the chat displays the picture (keep it for a week). Pasting a raw image link or ![](url) does NOT show a picture. When you have read web content, the URL must be one that appeared in it (find image URLs with web_media).",
+		Description: "Show the user a picture from the web: downloads the image at a URL (PNG, JPEG, GIF or WebP, up to 8 MB) and saves it, then returns a marker like [image:12] — put that marker in your reply and the chat displays the picture (keep it for a week). Pasting a raw image link or ![](url) does NOT show a picture. When you have read web content, the URL must be one that appeared in it (find image URLs with web_extract_media).",
 		Params:      tools.Obj("url", tools.Str("url", "address of the image file"), tools.Str("caption", "what it shows (optional, shown under the picture)")),
 		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 			a, err := tools.Decode[struct {
@@ -109,7 +109,7 @@ func registerImageFetch(reg *tools.Registry, d Deps) {
 				return "", err
 			}
 			if env.Tainted && !env.Sources.HasURL(a.URL) {
-				return "", errors.New("after reading web content, only image addresses that appeared in its results can be fetched: find them with web_media or web_fetch first")
+				return "", errors.New("after reading web content, only image addresses that appeared in its results can be fetched: find them with web_extract_media or web_fetch first")
 			}
 			art, host, err := FetchImage(ctx, d, a.URL, env.Agent)
 			if err != nil {
