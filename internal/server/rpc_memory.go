@@ -434,7 +434,7 @@ func (s *Server) registerMemory() {
 	}) (int, error) {
 		return a.VerifyMemory(ctx, r.IDs, false)
 	})
-	// memory an agent used: the facts its memory_find / memory_models calls returned during a task
+	// memory an agent used: the facts its memory_find / memory_list_models calls returned during a task
 	rpc(s, "memory.used", func(ctx context.Context, r struct {
 		TaskID int64 `json:"task_id"`
 	}) ([]memory.Fact, error) {
@@ -452,7 +452,7 @@ func (s *Server) registerMemory() {
 		}
 		seen := map[int64]bool{}
 		for _, m := range ms {
-			if m.Role != "tool" || (m.Name != "memory_find" && m.Name != "memory_models") {
+			if m.Role != "tool" || (m.Name != "memory_find" && m.Name != "memory_list_models") {
 				continue
 			}
 			for _, id := range memory.UsedFactIDs(m.Content) {

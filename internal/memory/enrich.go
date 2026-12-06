@@ -88,7 +88,7 @@ func (s *Service) EnrichBrief(ctx context.Context, r EnrichReq) (title, input st
 		return "", "", errors.New("say what to look into: a fact, an entity, a bank or a topic")
 	}
 	if bank == "" {
-		bank = "the one that fits best (memory_banks lists them)"
+		bank = "the one that fits best (memory_list_banks lists them)"
 	}
 	if known == "" {
 		known = "(nothing yet)\n"
@@ -123,7 +123,7 @@ var (
 	usedModelRe = regexp.MustCompile(`\(from facts \[([\d ]*)\]`)
 )
 
-// UsedFactIDs pulls the memory ids out of what memory_find / memory_models returned to an agent, so a finished
+// UsedFactIDs pulls the memory ids out of what memory_find / memory_list_models returned to an agent, so a finished
 // task can show which memories its answer was built on.
 func UsedFactIDs(toolOutput string) []int64 {
 	var ids []int64

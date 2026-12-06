@@ -183,7 +183,7 @@ func TestMemoryFeedbackIgnoredWhenTainted(t *testing.T) {
 	s, _ := newSvc(t)
 	reg := tools.NewRegistry(nil)
 	RegisterTools(reg, s, func(context.Context, string) []string { return []string{"user"} })
-	feedback, _ := reg.Get("memory_feedback")
+	feedback, _ := reg.Get("memory_record_feedback")
 	j, _ := json.Marshal(map[string]any{"id": 1, "useful": false})
 	out, err := feedback.Run(ctx, &tools.Env{Agent: "Atlas", Tainted: true}, j)
 	if err != nil || !strings.Contains(out, "ignored") {

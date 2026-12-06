@@ -23,13 +23,13 @@ var (
 	coreLog = map[string][]time.Time{} // agent → recent core-memory edits, for the rate limit
 )
 
-// RegisterTools adds the memory toolset. memory_find / memory_banks are part of every agent's base set.
+// RegisterTools adds the memory toolset. memory_find / memory_list_banks are part of every agent's base set.
 func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 	reg.Register(
 		&tools.Tool{
 			Name: "memory_find", Category: "memory", Base: true, Risk: tools.RiskRead,
 			Description: "Search long-term memory. Without 'banks' it searches the user bank, your profile bank and your assigned banks. " +
-				"Bank specs: user | profile | project:<name> | domain:<name>. Use memory_banks to list what exists.",
+				"Bank specs: user | profile | project:<name> | domain:<name>. Use memory_list_banks to list what exists.",
 			Params: tools.Obj("query",
 				tools.Str("query", "what to look for, phrased naturally"),
 				tools.StrList("banks", "optional bank specs to search instead of the defaults"),
@@ -106,7 +106,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_models", Category: "memory", Base: true, Risk: tools.RiskRead,
+			Name: "memory_list_models", Category: "memory", Base: true, Risk: tools.RiskRead,
 			Description: "Read the user's mental models: standing questions about their world (projects, preferences, setups…) with a maintained answer each. Look here FIRST for broad questions, before memory_find digs through raw facts. Pass part of a name or question to filter.",
 			Params:      tools.Obj("", tools.Str("filter", "optional text to match against model names and questions")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -137,7 +137,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_entity", Category: "memory", Base: true, Risk: tools.RiskRead,
+			Name: "memory_get_entity", Category: "memory", Base: true, Risk: tools.RiskRead,
 			Description: "Everything memory holds about one named thing (a person, organisation, product, place, event), across ALL banks at once — the facts that mention it, gathered by the entity graph. " +
 				"Use it when a subject has a name: it reaches facts in banks memory_find would not search by default, including other projects' and domains' banks. Nothing is invented: only what was extracted from stored facts.",
 			Params: tools.Obj("", tools.Str("name", "the entity's name, as it appeared in conversation (an alias works too)")),
@@ -220,7 +220,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_banks", Category: "memory", Base: true, Risk: tools.RiskRead,
+			Name: "memory_list_banks", Category: "memory", Base: true, Risk: tools.RiskRead,
 			Description: "List memory banks (user, profile, project, domain) with fact counts.",
 			Params:      tools.Obj(""),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -353,7 +353,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_feedback", Category: "memory", Base: true, Risk: tools.RiskWrite, Auto: true,
+			Name: "memory_record_feedback", Category: "memory", Base: true, Risk: tools.RiskWrite, Auto: true,
 			Description: "Tell memory whether a retrieved fact (by #id) was useful or wrong, so ranking improves.",
 			Params:      tools.Obj("id,useful", tools.Int("id", "fact id"), tools.Bool("useful", "true if helpful, false if wrong/outdated")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -371,7 +371,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 			},
 		},
 		&tools.Tool{
-			Name: "memory_project", Category: "memory", Risk: tools.RiskWrite, Auto: true,
+			Name: "memory_create_project", Category: "memory", Risk: tools.RiskWrite, Auto: true,
 			Description: "Create (or reopen) a named project memory bank, e.g. 'Price check November'. Facts stored there stay separate from general memory.",
 			Params:      tools.Obj("name", tools.Str("name", "project name"), tools.Str("description", "what the project is about")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

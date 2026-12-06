@@ -14,7 +14,7 @@ import (
 // setup?", "Which projects are active and what blocks them?") together with its current answer. The answer
 // is written from the memory itself — facts, conclusions and insights found for the question — cites the
 // facts it rests on, and is rewritten whenever enough new facts have arrived in its scope. Agents read
-// models first (memory_models) before searching raw facts, which is Hindsight's retrieval order:
+// models first (memory_list_models) before searching raw facts, which is Hindsight's retrieval order:
 // models, then observations, then facts.
 const (
 	DefaultModelMin = 3
