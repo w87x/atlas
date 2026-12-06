@@ -19,14 +19,14 @@ func TestMusicToolRegistration(t *testing.T) {
 		risk     tools.Risk
 		category string
 	}{
-		"music_status":    {tools.RiskRead, "music"},
-		"music_search":    {tools.RiskRead, "music"},
-		"music_playpause": {tools.RiskWrite, "music"},
-		"music_next":      {tools.RiskWrite, "music"},
-		"music_prev":      {tools.RiskWrite, "music"},
-		"music_play":      {tools.RiskWrite, "music"},
-		"music_volume":    {tools.RiskWrite, "music"},
-		"music_love":      {tools.RiskWrite, "music"},
+		"music_status": {tools.RiskRead, "music"},
+		"music_search": {tools.RiskRead, "music"},
+		"music_toggle": {tools.RiskWrite, "music"},
+		"music_next":   {tools.RiskWrite, "music"},
+		"music_prev":   {tools.RiskWrite, "music"},
+		"music_play":   {tools.RiskWrite, "music"},
+		"music_volume": {tools.RiskWrite, "music"},
+		"music_love":   {tools.RiskWrite, "music"},
 	}
 	for name, w := range want {
 		tool, ok := reg.Get(name)
@@ -180,12 +180,12 @@ func TestMusicTransportOnThisMac(t *testing.T) {
 		}()
 	}
 
-	out1, err := runTool(t, reg, "music_playpause", map[string]any{}, nil)
+	out1, err := runTool(t, reg, "music_toggle", map[string]any{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	s1, _ := musicStateNow(t, ctx)
-	out2, err := runTool(t, reg, "music_playpause", map[string]any{}, nil)
+	out2, err := runTool(t, reg, "music_toggle", map[string]any{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

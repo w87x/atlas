@@ -272,7 +272,9 @@ func musicErr(err error) error {
 }
 
 // registerMusic installs the music_* tools. AppleScript launches Music.app on demand (fine for a
-// home Mac mini); transport, volume and love are RiskWrite, status and search RiskRead.
+// home Mac mini); transport, volume and love are RiskWrite, status and search RiskRead. The names
+// are group_verb like everywhere else, with two accepted exceptions: music_next and music_prev —
+// transport commands every player uses, clearer as-is than any verb pair could be.
 func registerMusic(reg *tools.Registry) {
 	installed := func() error {
 		if !macAppExists("Music") {
@@ -357,7 +359,7 @@ func registerMusic(reg *tools.Registry) {
 			},
 		},
 		&tools.Tool{
-			Name: "music_playpause", Category: "music", Risk: tools.RiskWrite,
+			Name: "music_toggle", Category: "music", Risk: tools.RiskWrite,
 			Description: "Toggle play/pause in Music.app and report what is playing now.",
 			Params:      tools.Obj(""),
 			Run:         transport(musicPlaypauseScript),
