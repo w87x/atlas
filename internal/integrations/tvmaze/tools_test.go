@@ -402,13 +402,13 @@ func TestNextEpisodeFormatGolden(t *testing.T) {
 		"  Innies plan their boldest move yet.\n\n" +
 		"• Silo — no upcoming episodes (status: Between Seasons)\n\n" +
 		"• Broken: could not fetch data (TVMaze API: HTTP 500)"
-	if out := f.must("tv_next_episode", nil); out != want {
+	if out := f.must("tv_get_next_episode", nil); out != want {
 		t.Errorf("next episode output:\n%s\nwant:\n%s", out, want)
 	}
 
 	// A single show by ID resolves without touching the watchlist.
 	f2 := newFixture(t, fakeAPI(searches, shows, episodes, nil, nil))
-	if out := f2.must("tv_next_episode", map[string]any{"show": "169"}); out != "• Severance\n"+
+	if out := f2.must("tv_get_next_episode", map[string]any{"show": "169"}); out != "• Severance\n"+
 		"  S02E07 – Ceremony  airs 2025-01-17\n"+
 		"  Innies plan their boldest move yet." {
 		t.Errorf("single-show output:\n%s", out)
@@ -423,10 +423,10 @@ func TestNextEpisodeNoUpcomingAndUnresolvedShow(t *testing.T) {
 	f := newFixture(t, fakeAPI(searches, shows, episodes, nil, nil))
 	f.add(43155)
 
-	if out := f.must("tv_next_episode", nil); out != "No upcoming episodes found for any of the tracked shows." {
+	if out := f.must("tv_get_next_episode", nil); out != "No upcoming episodes found for any of the tracked shows." {
 		t.Errorf("output = %q, want the nothing-upcoming line", out)
 	}
-	_, err := f.call("tv_next_episode", map[string]any{"show": "zzz"})
+	_, err := f.call("tv_get_next_episode", map[string]any{"show": "zzz"})
 	if err == nil || !strings.Contains(err.Error(), "use tv_search") {
 		t.Errorf("bad show err = %v, want resolution guidance", err)
 	}
@@ -435,7 +435,7 @@ func TestNextEpisodeNoUpcomingAndUnresolvedShow(t *testing.T) {
 func TestNextEpisodeEmptyWatchlist(t *testing.T) {
 	searches, shows, episodes := corpus(true, nil)
 	f := newFixture(t, fakeAPI(searches, shows, episodes, nil, nil))
-	_, err := f.call("tv_next_episode", nil)
+	_, err := f.call("tv_get_next_episode", nil)
 	if err == nil || !strings.Contains(err.Error(), "no shows are tracked yet — add one with tv_add_show") {
 		t.Errorf("err = %v, want the empty-watchlist guidance", err)
 	}
@@ -457,7 +457,7 @@ func TestScheduleWindowAndFormat(t *testing.T) {
 		fmt.Sprintf("  • %-28s %s\n", "The Bear", "S00 Special – Winter Special") +
 		"\n" + utcDay(3) + "\n" +
 		fmt.Sprintf("  • %-28s %s", "Severance", "S04E02 – Goodbye")
-	if out := f.must("tv_schedule", nil); out != want {
+	if out := f.must("tv_get_schedule", nil); out != want {
 		t.Errorf("schedule output:\n%s\nwant:\n%s", out, want)
 	}
 
@@ -470,10 +470,10 @@ func TestScheduleWindowAndFormat(t *testing.T) {
 		fmt.Sprintf("  • %-28s %s\n", "The Bear", "S03E10 – The Funeral") +
 		"\n" + utcDay(2) + "\n" +
 		fmt.Sprintf("  • %-28s %s", "The Bear", "S00 Special – Winter Special")
-	if out := f.must("tv_schedule", map[string]any{"days": 2}); out != want2 {
+	if out := f.must("tv_get_schedule", map[string]any{"days": 2}); out != want2 {
 		t.Errorf("2-day schedule:\n%s\nwant:\n%s", out, want2)
 	}
-	out := f.must("tv_schedule", map[string]any{"days": 400})
+	out := f.must("tv_get_schedule", map[string]any{"days": 400})
 	if !strings.Contains(out, "next 365 days:") || !strings.Contains(out, "S03E01 – The Strike") {
 		t.Errorf("365-cap schedule = %q, want the 365 header and Silo's episode", out)
 	}
@@ -485,11 +485,11 @@ func TestScheduleNoneInWindowAndSkippedShow(t *testing.T) {
 	f := newFixture(t, fakeAPI(searches, shows, episodes, nil, map[int]bool{555: true}))
 	f.add(512)
 
-	if out := f.must("tv_schedule", nil); out != "No episodes scheduled in the next 30 days for tracked shows." {
+	if out := f.must("tv_get_schedule", nil); out != "No episodes scheduled in the next 30 days for tracked shows." {
 		t.Errorf("output = %q, want the nothing-scheduled line", out)
 	}
 	f.add(555)
-	out := f.must("tv_schedule", nil)
+	out := f.must("tv_get_schedule", nil)
 	want := "No episodes scheduled in the next 30 days for tracked shows.\n\n" +
 		"Warnings:\n- Broken: TVMaze API: HTTP 500"
 	if out != want {
@@ -500,7 +500,7 @@ func TestScheduleNoneInWindowAndSkippedShow(t *testing.T) {
 func TestScheduleEmptyWatchlist(t *testing.T) {
 	searches, shows, episodes := corpus(true, nil)
 	f := newFixture(t, fakeAPI(searches, shows, episodes, nil, nil))
-	_, err := f.call("tv_schedule", nil)
+	_, err := f.call("tv_get_schedule", nil)
 	if err == nil || !strings.Contains(err.Error(), "no shows are tracked yet — add one with tv_add_show") {
 		t.Errorf("err = %v, want the empty-watchlist guidance", err)
 	}
@@ -526,11 +526,11 @@ func TestConcurrentToolCalls(t *testing.T) {
 					t.Errorf("concurrent list: %v", err)
 				}
 			case 2:
-				if _, err := f.call("tv_next_episode", nil); err != nil {
+				if _, err := f.call("tv_get_next_episode", nil); err != nil {
 					t.Error(err)
 				}
 			case 3:
-				if _, err := f.call("tv_schedule", nil); err != nil {
+				if _, err := f.call("tv_get_schedule", nil); err != nil {
 					t.Error(err)
 				}
 			}

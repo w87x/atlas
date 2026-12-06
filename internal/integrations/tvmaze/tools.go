@@ -90,7 +90,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 		},
 
 		&tools.Tool{
-			Name: "tv_next_episode", Category: "tvmaze", Risk: tools.RiskRead, Untrusted: true,
+			Name: "tv_get_next_episode", Category: "tvmaze", Risk: tools.RiskRead, Untrusted: true,
 			Description: "Next upcoming episode for the tracked shows — or for a single show (tracked or not) " +
 				"given by name or TVMaze ID: \"show, SxxEyy code, air date and a short summary\". Shows with nothing " +
 				"upcoming say so. tv_list_shows shows what is currently tracked.",
@@ -107,7 +107,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 		},
 
 		&tools.Tool{
-			Name: "tv_schedule", Category: "tvmaze", Risk: tools.RiskRead, Untrusted: true,
+			Name: "tv_get_schedule", Category: "tvmaze", Risk: tools.RiskRead, Untrusted: true,
 			Description: "Episodes of the tracked shows airing in the next N days (default 30, max 365), " +
 				"sorted by air date. tv_list_shows shows what is currently tracked.",
 			Params: tools.Obj("",
@@ -231,7 +231,7 @@ func (s *Service) listShows(ctx context.Context) (string, error) {
 	return strings.TrimRight(sb.String(), "\n"), nil
 }
 
-// nextEpisodeTool handles tv_next_episode: one named show, or the whole
+// nextEpisodeTool handles tv_get_next_episode: one named show, or the whole
 // watchlist when no show is passed.
 func (s *Service) nextEpisodeTool(ctx context.Context, show string) (string, error) {
 	if show = strings.TrimSpace(show); show != "" {
