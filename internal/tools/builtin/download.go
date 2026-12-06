@@ -38,6 +38,8 @@ type Download struct {
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 	media      bool       // fetch with yt-dlp (video/audio pages) instead of a plain file transfer
 	playlist   bool       // with media: take a whole playlist/season, not just one video
+	quality    string     // with media: "", best, a height cap (2160…360) or audio
+	subs       bool       // with media: also write English subtitles (real and auto-generated)
 }
 
 // Downloader is atlas's first-class download manager: HTTP(S) natively with
@@ -97,12 +99,34 @@ func (dl *Downloader) Cancel(ctx context.Context, id int64) error {
 
 // Start registers and launches a download; it returns immediately.
 func (dl *Downloader) Start(ctx context.Context, rawURL, dest, owner string) (Download, error) {
-	return dl.StartOpts(ctx, rawURL, dest, owner, false, false)
+	return dl.StartOpts(ctx, rawURL, dest, owner, false, false, "", false)
 }
 
-// StartOpts is Start with the media switches: media forces yt-dlp (it is also chosen automatically for the
-// well-known video sites), playlist lets it take a whole playlist or season.
-func (dl *Downloader) StartOpts(ctx context.Context, rawURL, dest, owner string, media, playlist bool) (Download, error) {
+// mediaQualities is the closed set quality may take: the common height caps plus audio. It is a
+// list (not a map) so the rejection error can show the values in a stable, readable order.
+var mediaQualities = []string{"best", "2160", "1440", "1080", "720", "480", "360", "audio"}
+
+// validQuality accepts the empty default, best and the listed values — nothing else reaches
+// yt-dlp, because a typo would otherwise be silently ignored as an unknown format selector.
+func validQuality(q string) bool {
+	if q == "" {
+		return true
+	}
+	for _, v := range mediaQualities {
+		if q == v {
+			return true
+		}
+	}
+	return false
+}
+
+// StartOpts is Start with the media switches: media forces yt-dlp (it is also chosen automatically
+// for the well-known video sites), playlist lets it take a whole playlist or season, quality picks
+// the resolution (or audio-only) and subtitles asks for English subs alongside the media.
+func (dl *Downloader) StartOpts(ctx context.Context, rawURL, dest, owner string, media, playlist bool, quality string, subtitles bool) (Download, error) {
+	if !validQuality(quality) {
+		return Download{}, fmt.Errorf("invalid quality %q — valid: %s, or omit it for the default best pick", quality, strings.Join(mediaQualities, ", "))
+	}
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Scheme == "" {
 		return Download{}, fmt.Errorf("invalid URL %q", rawURL)
@@ -126,7 +150,7 @@ func (dl *Downloader) StartOpts(ctx context.Context, rawURL, dest, owner string,
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Download{}, err
 	}
-	x := Download{URL: rawURL, Dest: dest, Owner: owner, Status: "queued", media: media || isMediaSite(u), playlist: playlist}
+	x := Download{URL: rawURL, Dest: dest, Owner: owner, Status: "queued", media: media || isMediaSite(u), playlist: playlist, quality: quality, subs: subtitles}
 	if err := dl.d.DB.QueryRow(ctx, `INSERT INTO downloads(url,dest,owner,status) VALUES($1,$2,$3,'queued') RETURNING id,created_at`, rawURL, dest, owner).Scan(&x.ID, &x.CreatedAt); err != nil {
 		return x, err
 	}
@@ -363,18 +387,24 @@ func registerDownloads(reg *tools.Registry, d Deps) *Downloader {
 			Name: "download_start", Category: "downloads", Base: true, Risk: tools.RiskWrite,
 			Description: "Download in the background and get a download id at once; the user is notified when it finishes and download_status shows real progress. " +
 				"Handles plain files (http/https natively with resume), magnet/torrent/ftp (aria2c) and VIDEO/AUDIO pages — YouTube, Rutube, VK Video, Vimeo, Twitch, Dailymotion, Bilibili and 1000+ more — through yt-dlp (chosen automatically for the well-known sites, or set media). " +
-				"For a video use this, not a shell yt-dlp: progress, resume and notification come built in. Set playlist to fetch a whole playlist/season page; filename can be a folder for media.",
+				"For a video use this, not a shell yt-dlp: progress, resume and notification come built in. Probe first with media_info to see title, duration and the available formats, then pick quality (a height from that list, or audio for sound only); set subtitles to fetch English subs too. " +
+				"Set playlist to fetch a whole playlist/season page; filename can be a folder for media.",
 			Params: tools.Obj("url", tools.Str("url", "http(s)/ftp/magnet URL, or a video page"), tools.Str("filename", "optional file name or absolute path inside a writable root (a folder when downloading media)"),
-				tools.Bool("media", "force yt-dlp (video/audio site)"), tools.Bool("playlist", "with media: download the whole playlist/season, not one video")),
+				tools.Bool("media", "force yt-dlp (video/audio site)"),
+				tools.Bool("playlist", "with media: download the whole playlist/season, not one video"),
+				tools.Enum("quality", "with media: resolution cap from media_info — best (the default pick), 2160, 1440, 1080, 720, 480, 360, or audio (sound only, m4a)"),
+				tools.Bool("subtitles", "with media: also write English subtitles (real and auto-generated)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				a, err := tools.Decode[struct {
 					URL, Filename   string
 					Media, Playlist bool
+					Quality         string
+					Subtitles       bool
 				}](raw)
 				if err != nil {
 					return "", err
 				}
-				x, err := dl.StartOpts(ctx, a.URL, a.Filename, env.Agent, a.Media, a.Playlist)
+				x, err := dl.StartOpts(ctx, a.URL, a.Filename, env.Agent, a.Media, a.Playlist, a.Quality, a.Subtitles)
 				if err != nil {
 					return "", err
 				}

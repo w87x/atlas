@@ -116,6 +116,23 @@ func (dl *Downloader) runYtdlp(ctx context.Context, x Download, dir string) {
 	} else {
 		args = append(args, "--no-playlist")
 	}
+	// Quality: "" and best stay on the plain yt-dlp default so the historical argv is untouched —
+	// the default already picks the best combined stream. audio extracts the sound alone as m4a
+	// (plays everywhere, keeps tags). A height cap takes the best video at or under it merged with
+	// the best audio, falling back to a single pre-merged stream (/b), into an mp4 container —
+	// mp4 needs no exotic muxer to be installed and is what every player expects.
+	switch x.quality {
+	case "", "best":
+	case "audio":
+		args = append(args, "-x", "--audio-format", "m4a")
+	default:
+		args = append(args, "-f", "bv*[height<="+x.quality+"]+ba/b", "--merge-output-format", "mp4")
+	}
+	if x.subs {
+		// en.* covers real, forced and variant English tracks; auto subs catch the rest. Kept
+		// deterministic on purpose: no language guessing, no interactive prompts.
+		args = append(args, "--write-subs", "--write-auto-subs", "--sub-langs", "en.*")
+	}
 	args = append(args, x.URL)
 	dl.set(x.ID, "running", 0, 100, "", "")
 	cmd := exec.CommandContext(ctx, bin, args...)
