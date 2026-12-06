@@ -101,7 +101,7 @@ func TestRegisterToolsFlags(t *testing.T) {
 	reg := tools.NewRegistry(d.Pool)
 	RegisterTools(reg, New(settings.New(d.Pool)))
 
-	for _, name := range []string{"lastfm_similar", "lastfm_artist_tracks", "lastfm_artist_albums", "lastfm_album_tracks"} {
+	for _, name := range []string{"lastfm_find_similar", "lastfm_list_artist_tracks", "lastfm_list_artist_albums", "lastfm_list_album_tracks"} {
 		tool, ok := reg.Get(name)
 		if !ok {
 			t.Errorf("tool %s is not registered", name)
@@ -137,7 +137,7 @@ func TestSimilarTracksGolden(t *testing.T) {
 		}
 	})
 
-	out, err := f.call("lastfm_similar", map[string]any{
+	out, err := f.call("lastfm_find_similar", map[string]any{
 		"tracks": []string{"Radiohead - Creep", "no separator here", "Unknown - Track", "Broken - One"},
 	})
 	if err != nil {
@@ -181,14 +181,14 @@ func TestSimilarTracksGolden(t *testing.T) {
 func TestSimilarTracksEmptyAndRequired(t *testing.T) {
 	f := newFixture(t, func(q url.Values) (int, string) { return 200, `{"similartracks":{"track":[]}}` })
 
-	out, err := f.call("lastfm_similar", map[string]any{"tracks": []string{"Muse - Hysteria"}})
+	out, err := f.call("lastfm_find_similar", map[string]any{"tracks": []string{"Muse - Hysteria"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if out != "Input: Muse - Hysteria\n  No similar tracks found." {
 		t.Errorf("empty-similar output = %q", out)
 	}
-	if _, err := f.call("lastfm_similar", map[string]any{}); err == nil || !strings.Contains(err.Error(), "tracks is required") {
+	if _, err := f.call("lastfm_find_similar", map[string]any{}); err == nil || !strings.Contains(err.Error(), "tracks is required") {
 		t.Errorf("empty tracks err = %v, want the required error", err)
 	}
 }
@@ -201,7 +201,7 @@ func TestArtistTracksGolden(t *testing.T) {
 		]}}`
 	})
 
-	out, err := f.call("lastfm_artist_tracks", map[string]any{"artist": "Radiohead"})
+	out, err := f.call("lastfm_list_artist_tracks", map[string]any{"artist": "Radiohead"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestArtistAlbumsGolden(t *testing.T) {
 		]}}`
 	})
 
-	out, err := f.call("lastfm_artist_albums", map[string]any{"artist": "Radiohead", "count": 2})
+	out, err := f.call("lastfm_list_artist_albums", map[string]any{"artist": "Radiohead", "count": 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestAlbumTracksGolden(t *testing.T) {
 		]}}}`
 	})
 
-	out, err := f.call("lastfm_album_tracks", map[string]any{"artist": "Radiohead", "album": "OK Computer"})
+	out, err := f.call("lastfm_list_album_tracks", map[string]any{"artist": "Radiohead", "album": "OK Computer"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +281,7 @@ func TestAPIErrorsAndValidation(t *testing.T) {
 		return 200, `{"error":6,"message":"The artist you supplied could not be found"}`
 	})
 
-	_, err := f.call("lastfm_artist_tracks", map[string]any{"artist": "Missing"})
+	_, err := f.call("lastfm_list_artist_tracks", map[string]any{"artist": "Missing"})
 	if err == nil || !strings.Contains(err.Error(), "The artist you supplied could not be found") {
 		t.Errorf("API error err = %v, want Last.fm's own message", err)
 	}
@@ -290,7 +290,7 @@ func TestAPIErrorsAndValidation(t *testing.T) {
 	f.mu.Lock()
 	f.reply = func(q url.Values) (int, string) { return 200, `{"error":29}` }
 	f.mu.Unlock()
-	if _, err := f.call("lastfm_artist_albums", map[string]any{"artist": "Missing"}); err == nil || !strings.Contains(err.Error(), "Last.fm error 29") {
+	if _, err := f.call("lastfm_list_artist_albums", map[string]any{"artist": "Missing"}); err == nil || !strings.Contains(err.Error(), "Last.fm error 29") {
 		t.Errorf("messageless error err = %v, want the code fallback", err)
 	}
 
@@ -299,9 +299,9 @@ func TestAPIErrorsAndValidation(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{"lastfm_artist_tracks", map[string]any{"artist": " "}, "artist is required"},
-		{"lastfm_artist_albums", map[string]any{}, "artist is required"},
-		{"lastfm_album_tracks", map[string]any{"artist": "x"}, "artist and album are required"},
+		{"lastfm_list_artist_tracks", map[string]any{"artist": " "}, "artist is required"},
+		{"lastfm_list_artist_albums", map[string]any{}, "artist is required"},
+		{"lastfm_list_album_tracks", map[string]any{"artist": "x"}, "artist and album are required"},
 	} {
 		if _, err := f.call(c.tool, c.args); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s err = %v, want %q", c.tool, err, c.want)
@@ -313,10 +313,10 @@ func TestNotConfigured(t *testing.T) {
 	f := newFixture(t, nil) // fixture does not configure the API key
 
 	for name, args := range map[string]map[string]any{
-		"lastfm_similar":       {"tracks": []string{"x - y"}},
-		"lastfm_artist_tracks": {"artist": "x"},
-		"lastfm_artist_albums": {"artist": "x"},
-		"lastfm_album_tracks":  {"artist": "x", "album": "y"},
+		"lastfm_find_similar":       {"tracks": []string{"x - y"}},
+		"lastfm_list_artist_tracks": {"artist": "x"},
+		"lastfm_list_artist_albums": {"artist": "x"},
+		"lastfm_list_album_tracks":  {"artist": "x", "album": "y"},
 	} {
 		if _, err := f.call(name, args); err == nil || !strings.Contains(err.Error(), "Last.fm is not configured") {
 			t.Errorf("%s err = %v, want the not-configured error", name, err)
@@ -345,19 +345,19 @@ func TestConcurrentToolCalls(t *testing.T) {
 			defer wg.Done()
 			switch i % 4 {
 			case 0:
-				if _, err := f.call("lastfm_similar", map[string]any{"tracks": []string{"a - b"}}); err != nil {
+				if _, err := f.call("lastfm_find_similar", map[string]any{"tracks": []string{"a - b"}}); err != nil {
 					t.Error(err)
 				}
 			case 1:
-				if _, err := f.call("lastfm_artist_tracks", map[string]any{"artist": "a"}); err != nil {
+				if _, err := f.call("lastfm_list_artist_tracks", map[string]any{"artist": "a"}); err != nil {
 					t.Error(err)
 				}
 			case 2:
-				if _, err := f.call("lastfm_artist_albums", map[string]any{"artist": "a"}); err != nil {
+				if _, err := f.call("lastfm_list_artist_albums", map[string]any{"artist": "a"}); err != nil {
 					t.Error(err)
 				}
 			case 3:
-				if _, err := f.call("lastfm_album_tracks", map[string]any{"artist": "a", "album": "b"}); err != nil {
+				if _, err := f.call("lastfm_list_album_tracks", map[string]any{"artist": "a", "album": "b"}); err != nil {
 					t.Error(err)
 				}
 			}

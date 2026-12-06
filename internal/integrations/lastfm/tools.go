@@ -38,7 +38,7 @@ type (
 func RegisterTools(reg *tools.Registry, s *Service) {
 	reg.Register(
 		&tools.Tool{
-			Name: "lastfm_similar", Category: "lastfm", Risk: tools.RiskRead, Untrusted: true,
+			Name: "lastfm_find_similar", Category: "lastfm", Risk: tools.RiskRead, Untrusted: true,
 			Description: "Find tracks similar to given ones via Last.fm. Each entry must be in " +
 				"\"Artist - Track\" format (e.g. \"Radiohead - Creep\"); every input is answered in order with " +
 				"its similar tracks and a 0–100% similarity score, or an inline note when the format is off or " +
@@ -57,7 +57,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 		},
 
 		&tools.Tool{
-			Name: "lastfm_artist_tracks", Category: "lastfm", Risk: tools.RiskRead, Untrusted: true,
+			Name: "lastfm_list_artist_tracks", Category: "lastfm", Risk: tools.RiskRead, Untrusted: true,
 			Description: "An artist's top tracks by play count via Last.fm, with listener counts. Use for " +
 				"\"what's their biggest song\" and playlist seeds. count caps the list (default 20).",
 			Params: tools.Obj("artist",
@@ -74,7 +74,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 		},
 
 		&tools.Tool{
-			Name: "lastfm_artist_albums", Category: "lastfm", Risk: tools.RiskRead, Untrusted: true,
+			Name: "lastfm_list_artist_albums", Category: "lastfm", Risk: tools.RiskRead, Untrusted: true,
 			Description: "An artist's top albums by play count via Last.fm — the discography to reach for. " +
 				"count caps the list (default 20).",
 			Params: tools.Obj("artist",
@@ -91,7 +91,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 		},
 
 		&tools.Tool{
-			Name: "lastfm_album_tracks", Category: "lastfm", Risk: tools.RiskRead, Untrusted: true,
+			Name: "lastfm_list_album_tracks", Category: "lastfm", Risk: tools.RiskRead, Untrusted: true,
 			Description: "The full tracklist of one album via Last.fm: track order and durations, " +
 				"artist and album resolved with autocorrect.",
 			Params: tools.Obj("artist,album",

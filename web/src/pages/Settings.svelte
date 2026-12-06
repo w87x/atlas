@@ -616,7 +616,7 @@
           <Panel title="Last.fm — music">
             <Field label="API key" hint="free key from last.fm → api → create an API account"><Input type="password" bind:value={lfm.api_key} /></Field>
             <div class="row"><Button variant="primary" onclick={saveLfm}>Save</Button></div>
-            <div class="sm mute">Enables the lastfm_similar, lastfm_artist_tracks, lastfm_artist_albums and lastfm_album_tracks tools.</div>
+            <div class="sm mute">Enables the lastfm_find_similar, lastfm_list_artist_tracks, lastfm_list_artist_albums and lastfm_list_album_tracks tools.</div>
           </Panel>
           <Panel title="ElevenLabs — voice, sound effects, images">
             {#snippet right()}{#if els?.ok}<Led state="ok" size={8} /><span class="sm dim">{els.tier} plan</span>{:else if els?.configured}<Led state="error" size={8} /><span class="sm dim">check key</span>{:else}<Led state="off" size={8} /><span class="sm dim">not set up</span>{/if}{/snippet}
