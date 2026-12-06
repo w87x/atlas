@@ -53,11 +53,11 @@ func TestFilePolicyShellAndBookmarks(t *testing.T) {
 		t.Fatal("writing outside the data dir/roots must be refused")
 	}
 	// shell: output capture, exit status, timeout kills the process group
-	if out, _ := run(t, reg, "shell", map[string]any{"command": "echo hi; exit 3"}); !strings.Contains(out, "hi") || !strings.Contains(out, "exit status 3") {
+	if out, _ := run(t, reg, "code_shell", map[string]any{"command": "echo hi; exit 3"}); !strings.Contains(out, "hi") || !strings.Contains(out, "exit status 3") {
 		t.Fatalf("shell: %q", out)
 	}
 	start := time.Now()
-	if out, _ := run(t, reg, "shell", map[string]any{"command": "sleep 30", "timeout_s": 1}); !strings.Contains(out, "timed out") || time.Since(start) > 8*time.Second {
+	if out, _ := run(t, reg, "code_shell", map[string]any{"command": "sleep 30", "timeout_s": 1}); !strings.Contains(out, "timed out") || time.Since(start) > 8*time.Second {
 		t.Fatalf("timeout: %q after %s", out, time.Since(start))
 	}
 	// bookmarks: ranked lookup

@@ -88,7 +88,7 @@ func runCmd(ctx context.Context, timeout time.Duration, dir string, name string,
 
 // ── exec backends ───────────────────────────────────────────────────────────────
 
-// ExecConfig (settings key "exec") chooses where the shell and python tools run
+// ExecConfig (settings key "exec") chooses where the code_shell and code_python tools run
 // their commands: "local" on the host (the default — nothing changes for existing
 // setups) or "docker", inside a throwaway sandbox container like Hermes/OpenClaw's:
 // the working directory bind-mounted, everything else a read-only rootfs with a
@@ -96,7 +96,7 @@ func runCmd(ctx context.Context, timeout time.Duration, dir string, name string,
 type ExecConfig struct {
 	Backend string `json:"backend"` // "local" (default) | "docker"
 	// Image is the docker image to run. The default debian:stable-slim has bash
-	// (the shell tool runs /bin/bash -c; alpine does not); for the python tool
+	// (code_shell runs /bin/bash -c; alpine does not); for code_python
 	// pick an image that also has python3, e.g. python:3.13-slim.
 	Image     string `json:"image"`
 	Network   bool   `json:"network"`    // give the sandbox network access (default: none)
@@ -238,7 +238,7 @@ func registerShell(reg *tools.Registry, d Deps) {
 	_ = os.MkdirAll(work, 0o755)
 	reg.Register(
 		&tools.Tool{
-			Name: "shell", Category: "code", Risk: tools.RiskExec, Timeout: 31 * time.Minute,
+			Name: "code_shell", Category: "code", Risk: tools.RiskExec, Timeout: 31 * time.Minute,
 			Description: "Run a quick shell command (bash) and get its output — the right tool for ls, cat, head, grep, wc, small scripts. Default working dir is the atlas workspace. Output is truncated to ~20 KB; commands time out (default 2 min) and block your turn while they run, so for anything long (downloads, builds, transfers) use process_start (or download_start for files and videos) instead of raising the timeout.",
 			Params: tools.Obj("command", tools.Str("command", "the command line"), tools.Str("cwd", "working directory (default workspace)"),
 				tools.Int("timeout_s", "timeout in seconds (max 1800)")),
@@ -262,7 +262,7 @@ func registerShell(reg *tools.Registry, d Deps) {
 			},
 		},
 		&tools.Tool{
-			Name: "python", Category: "code", Risk: tools.RiskExec, Timeout: 31 * time.Minute,
+			Name: "code_python", Category: "code", Risk: tools.RiskExec, Timeout: 31 * time.Minute,
 			Description: "Run a Python 3 script (stdlib and whatever is installed). Use print() for output. Good for data crunching and quick calculations.",
 			Params:      tools.Obj("code", tools.Str("code", "python source"), tools.Int("timeout_s", "timeout in seconds")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

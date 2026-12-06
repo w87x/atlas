@@ -52,7 +52,7 @@ func TestAdaptRejectsPlatformMentionsAfterRepair(t *testing.T) {
 		return testutil.Reply{Content: "---\nname: x\ndescription: d\n---\nUse a shell command to run it."}
 	}
 	r, _ := testutil.Setup(t, d, fake)
-	out, err := Adapter(r, func() []string { return []string{"shell"} })(context.Background(), "---\nname: x\ndescription: d\n---\nUse openclaw run")
+	out, err := Adapter(r, func() []string { return []string{"code_shell"} })(context.Background(), "---\nname: x\ndescription: d\n---\nUse openclaw run")
 	if err != nil || strings.Contains(strings.ToLower(out), "openclaw") || calls != 2 {
 		t.Fatalf("adapt: %q err=%v calls=%d", out, err, calls)
 	}

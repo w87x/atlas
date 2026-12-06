@@ -29,7 +29,7 @@ func RegisterTools(reg *tools.Registry, m *Manager) {
 			Name: "plugin_create", Category: "plugins", Risk: tools.RiskWrite,
 			Description: "Write a NEW tool as a small Python program when no existing tool does the job and you expect to need it again (a parser, a converter, a calculation). The user reads the code and must approve it before anything runs; it then appears as plugin_<name>. " +
 				"Contract: define `def run(args):` — args is a dict; return a string or JSON-serialisable data. Standard library only. It runs offline in a sandbox and can write only inside its own folder (set network=true only if it truly needs the internet; the user is told). " +
-				"Do not use this for one-off work: use the python tool for that.",
+				"Do not use this for one-off work: use the code_python tool for that.",
 			Params: tools.Obj("name,description,code", tools.Str("name", "lowercase name, letters/digits/_ (the tool becomes plugin_<name>)"), tools.Str("description", "what it does and when to use it"),
 				tools.Str("code", "the complete Python source, defining run(args)"), tools.Any("params", "JSON schema of args: {\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"number\",\"description\":\"…\"}},\"required\":[\"x\"]}"),
 				tools.Bool("network", "the plugin needs internet access"), tools.Int("timeout_s", "time limit in seconds (default 30, max 300)")),

@@ -120,14 +120,14 @@ func TestDedupeToolOutputsKeepsFirstAndRecentCopies(t *testing.T) {
 	blob := strings.Repeat("B", 3000)
 	var ms []Msg
 	for i := 0; i < 12; i++ {
-		ms = append(ms, Msg{Message: llm.Message{Role: "tool", Name: "shell", Content: blob}})
+		ms = append(ms, Msg{Message: llm.Message{Role: "tool", Name: "code_shell", Content: blob}})
 	}
 	out := msgsOf(ms)
 	dedupeToolOutputs(ms, out)
 	if out[0].Content != blob {
 		t.Fatalf("the first copy must stay whole")
 	}
-	if !strings.HasPrefix(out[1].Content, "[identical to an earlier shell output") {
+	if !strings.HasPrefix(out[1].Content, "[identical to an earlier code_shell output") {
 		t.Fatalf("an old repeat was not deduped: %.60q", out[1].Content)
 	}
 	if out[11].Content != blob {

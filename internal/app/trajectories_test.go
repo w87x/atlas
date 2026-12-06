@@ -81,9 +81,9 @@ func TestTrajectoriesJSONL(t *testing.T) {
 		[]agent.Msg{
 			{Message: llm.Message{Role: "user", Content: "Fix the printer"}, Provenance: "user"},
 			{Message: llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{
-				{ID: "call_9", Name: "shell", Arguments: `{"cmd":"lpstat -p"}`},
+				{ID: "call_9", Name: "code_shell", Arguments: `{"cmd":"lpstat -p"}`},
 			}}, Provenance: "agent"},
-			{Message: llm.Message{Role: "tool", Content: "printer is idle", ToolCallID: "call_9", Name: "shell"}, Provenance: "tool"},
+			{Message: llm.Message{Role: "tool", Content: "printer is idle", ToolCallID: "call_9", Name: "code_shell"}, Provenance: "tool"},
 			{Message: llm.Message{Role: "assistant", Content: "Trying again."}, Provenance: "agent"},
 		})
 	// no session messages: an empty transcript is skipped

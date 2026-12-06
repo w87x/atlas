@@ -385,7 +385,7 @@ func RegisterTools(reg *tools.Registry, s *Store) {
 						return "", errors.New("invalid file")
 					}
 					if fi, err := os.Stat(p); err == nil && fi.Size() > 256*1024 {
-						return "", fmt.Errorf("%s is too large to load whole (%d KB): read it in parts with file_read or shell", a.File, fi.Size()/1024)
+						return "", fmt.Errorf("%s is too large to load whole (%d KB): read it in parts with file_read or code_shell", a.File, fi.Size()/1024)
 					}
 					b, err := os.ReadFile(p)
 					if err != nil {
@@ -397,7 +397,7 @@ func RegisterTools(reg *tools.Registry, s *Store) {
 				body, _ := ParseFrontmatter(k.Body)
 				out := "# Skill: " + k.Name + "\n" + body
 				if len(k.Files) > 0 {
-					out += "\n\n[Bundled files in " + k.Dir + ": " + strings.Join(k.Files, ", ") + " — read with skill_load(file=…), or use shell/python for scripts]"
+					out += "\n\n[Bundled files in " + k.Dir + ": " + strings.Join(k.Files, ", ") + " — read with skill_load(file=…), or use code_shell/code_python for scripts]"
 				}
 				return out, nil
 			},

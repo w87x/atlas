@@ -18,7 +18,7 @@ import (
 
 // Video and audio pages are not files: yt-dlp finds the real streams, merges them and names the result. The
 // download manager runs it like it runs aria2c — same download record, same progress, same notification — so
-// an agent never needs to babysit a shell yt-dlp with process_status.
+// an agent never needs to babysit a code_shell yt-dlp with process_status.
 
 var mediaHosts = []string{
 	"youtube.com", "youtu.be", "rutube.ru", "vk.com", "vkvideo.ru", "vimeo.com", "dailymotion.com", "twitch.tv",

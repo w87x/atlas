@@ -165,11 +165,11 @@ func TestDroppedStreamIsReportedNotAccepted(t *testing.T) {
 func TestOutputLimitInsideToolCallIsAnError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sse(w,
-			`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"shell","arguments":"{\"command\":\"rm -r"}}]}}]}`,
+			`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"code_shell","arguments":"{\"command\":\"rm -r"}}]}}]}`,
 			`{"choices":[{"delta":{},"finish_reason":"length"}]}`)
 	}))
 	defer srv.Close()
-	if _, err := NewClient().Chat(context.Background(), Endpoint{BaseURL: srv.URL, Model: "m", Tools: true}, Request{Tools: []ToolSpec{{Name: "shell"}}}, nil); !errors.Is(err, ErrTruncated) {
+	if _, err := NewClient().Chat(context.Background(), Endpoint{BaseURL: srv.URL, Model: "m", Tools: true}, Request{Tools: []ToolSpec{{Name: "code_shell"}}}, nil); !errors.Is(err, ErrTruncated) {
 		t.Fatalf("half a tool call must not be executed: %v", err)
 	}
 	// plain text cut by the limit is returned, flagged for the caller

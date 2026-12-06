@@ -402,7 +402,7 @@ func registerCode(reg *tools.Registry, d Deps) {
 			},
 		},
 		&tools.Tool{
-			Name: "apply_patch", Category: "code", Risk: tools.RiskWrite,
+			Name: "code_apply_patch", Category: "code", Risk: tools.RiskWrite,
 			Description: "Apply a unified diff (as produced by git diff) inside a directory — for changes spanning several places or files. All hunks apply or nothing changes. Paths in the patch are relative to dir (a/ b/ prefixes are stripped). Only inside the workspace or configured write roots.",
 			Params:      tools.Obj("dir,patch", tools.Str("dir", "directory the patch's paths are relative to (e.g. the repo or workspace root)"), tools.Str("patch", "the unified diff")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -576,7 +576,7 @@ func registerCode(reg *tools.Registry, d Deps) {
 			},
 		},
 		&tools.Tool{
-			Name: "code_symbols", Category: "code", Risk: tools.RiskRead,
+			Name: "code_list_symbols", Category: "code", Risk: tools.RiskRead,
 			Description: "Find where a function, type, class or constant is DEFINED in a project (file:line and its signature), and how many other places mention it. Faster and more precise than grepping for the name.",
 			Params:      tools.Obj("name", tools.Str("name", "the identifier, or a prefix of it with prefix=true"), tools.Str("path", "project directory (default: the workspace)"), tools.Bool("prefix", "match names starting with this")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -598,7 +598,7 @@ func registerCode(reg *tools.Registry, d Deps) {
 				if err != nil {
 					return "", err
 				}
-				if err := d.canReadTurn(ctx, env, "code_symbols", root); err != nil {
+				if err := d.canReadTurn(ctx, env, "code_list_symbols", root); err != nil {
 					return "", err
 				}
 				files, err := codeFiles(ctx, root, 20000)

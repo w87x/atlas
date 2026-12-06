@@ -33,7 +33,7 @@ func TestDashboardAggregates(t *testing.T) {
 		ms   int
 		ok   bool
 		err  string
-	}{{"web_fetch", 300, true, ""}, {"web_fetch", 900, false, "timeout"}, {"shell", 50, true, ""}} {
+	}{{"web_fetch", 300, true, ""}, {"web_fetch", 900, false, "timeout"}, {"code_shell", 50, true, ""}} {
 		if _, e := d.Exec(ctx, `INSERT INTO tool_calls(agent,tool,ms,ok,err) VALUES('Scout',$1,$2,$3,$4)`, r.tool, r.ms, r.ok, r.err); e != nil {
 			t.Fatal(e)
 		}

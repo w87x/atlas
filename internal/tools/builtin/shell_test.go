@@ -54,7 +54,7 @@ func TestShellDefaultsToLocalBackend(t *testing.T) {
 		called = true
 		return "", nil
 	})
-	out, err := run(t, reg, "shell", map[string]any{"command": "echo local"})
+	out, err := run(t, reg, "code_shell", map[string]any{"command": "echo local"})
 	if err != nil || !strings.Contains(out, "local") {
 		t.Fatalf("shell: %q %v", out, err)
 	}
@@ -79,7 +79,7 @@ func TestDockerBackendBuildsSandboxedCommand(t *testing.T) {
 			gotName, gotArgs, gotDir = name, args, dir
 			return "hi\n", nil
 		})
-	out, err := run(t, reg, "shell", map[string]any{"command": "echo hi"})
+	out, err := run(t, reg, "code_shell", map[string]any{"command": "echo hi"})
 	if err != nil || !strings.Contains(out, "hi") {
 		t.Fatalf("shell via docker: %q %v", out, err)
 	}
@@ -136,7 +136,7 @@ func TestDockerBackendHonorsConfig(t *testing.T) {
 			gotArgs = args
 			return "", nil
 		})
-	if _, err := run(t, reg, "python", map[string]any{"code": "print(1)"}); err != nil {
+	if _, err := run(t, reg, "code_python", map[string]any{"code": "print(1)"}); err != nil {
 		t.Fatal(err)
 	}
 	joined := " " + strings.Join(gotArgs, " ") + " "
@@ -162,7 +162,7 @@ func TestDockerBackendReportsUnavailableDocker(t *testing.T) {
 			return "", nil
 		})
 	start := time.Now()
-	_, err := run(t, reg, "shell", map[string]any{"command": "echo hi"})
+	_, err := run(t, reg, "code_shell", map[string]any{"command": "echo hi"})
 	if err == nil || !strings.Contains(err.Error(), "sandbox unavailable") {
 		t.Fatalf("want a clear sandbox error, got %v", err)
 	}
@@ -185,7 +185,7 @@ func TestDockerBackendRemovesKilledContainer(t *testing.T) {
 			}
 			return "", nil
 		})
-	if out, _ := run(t, reg, "shell", map[string]any{"command": "sleep 60", "timeout_s": 1}); !strings.Contains(out, "timed out") {
+	if out, _ := run(t, reg, "code_shell", map[string]any{"command": "sleep 60", "timeout_s": 1}); !strings.Contains(out, "timed out") {
 		t.Fatalf("shell: %q", out)
 	}
 	if len(calls) != 2 {
@@ -213,7 +213,7 @@ func TestDockerSandboxRealRun(t *testing.T) {
 	setExec(t, deps, ExecConfig{Backend: "docker"})
 	work := filepath.Join(deps.DataDir, "work")
 
-	out, err := run(t, reg, "shell", map[string]any{"command": "echo hi > from-sandbox.txt && cat from-sandbox.txt"})
+	out, err := run(t, reg, "code_shell", map[string]any{"command": "echo hi > from-sandbox.txt && cat from-sandbox.txt"})
 	if err != nil || !strings.Contains(out, "hi") {
 		t.Fatalf("write+read in the mounted workspace: %q %v", out, err)
 	}
@@ -222,15 +222,15 @@ func TestDockerSandboxRealRun(t *testing.T) {
 	}
 
 	// read-only rootfs: writing outside the mount fails
-	if out, _ := run(t, reg, "shell", map[string]any{"command": "touch /nope 2>&1; echo exit=$?"}); !strings.Contains(out, "exit=1") {
+	if out, _ := run(t, reg, "code_shell", map[string]any{"command": "touch /nope 2>&1; echo exit=$?"}); !strings.Contains(out, "exit=1") {
 		t.Fatalf("rootfs must be read-only: %q", out)
 	}
 	// tmpfs /tmp is writable scratch
-	if out, _ := run(t, reg, "shell", map[string]any{"command": "echo x > /tmp/f && cat /tmp/f && rm /tmp/f && echo tmp-ok"}); !strings.Contains(out, "tmp-ok") {
+	if out, _ := run(t, reg, "code_shell", map[string]any{"command": "echo x > /tmp/f && cat /tmp/f && rm /tmp/f && echo tmp-ok"}); !strings.Contains(out, "tmp-ok") {
 		t.Fatalf("tmpfs /tmp must be usable scratch: %q", out)
 	}
 	// no network: name resolution must fail
-	if out, _ := run(t, reg, "shell", map[string]any{"command": "getent hosts example.com; echo exit=$?"}); !strings.Contains(out, "exit=2") {
+	if out, _ := run(t, reg, "code_shell", map[string]any{"command": "getent hosts example.com; echo exit=$?"}); !strings.Contains(out, "exit=2") {
 		t.Fatalf("the sandbox must not reach the network by default: %q", out)
 	}
 }

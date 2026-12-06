@@ -467,7 +467,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 		},
 		&tools.Tool{
 			Name: "web_media", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true, BigResult: true,
-			Description: "List the images, videos, audio, streams (HLS .m3u8 / DASH .mpd), embedded players and downloadable files of a page, with absolute URLs, sizes, alt text and where each was found. capture=true also records what the page's player requests over the network — often the only place a stream URL appears. Use download_start (or the shell with yt-dlp for video sites) to fetch what you pick.",
+			Description: "List the images, videos, audio, streams (HLS .m3u8 / DASH .mpd), embedded players and downloadable files of a page, with absolute URLs, sizes, alt text and where each was found. capture=true also records what the page's player requests over the network — often the only place a stream URL appears. Use download_start (or code_shell with yt-dlp for video sites) to fetch what you pick.",
 			Params: tools.Obj("url",
 				tools.Str("url", "http(s) URL"),
 				tools.StrList("kinds", "images, video, audio, streams, embeds, files (default: all)"),

@@ -21,7 +21,7 @@ import (
 	"atlas/internal/tools"
 )
 
-// Process is the durable record of a background command: shell/python block until exit and cap output at
+// Process is the durable record of a background command: code_shell/code_python block until exit and cap output at
 // ~20KB, which is fine for a quick command but not for a build, an index pass, or a long transfer — those
 // need to be started, checked on later, fed input, and cancelled without tying up the agent's turn.
 type Process struct {
@@ -50,7 +50,7 @@ func scanProcess(row interface {
 	return p, err
 }
 
-// maxProcOut caps retained output per process — generous relative to shell's ~20KB single-call cap, since a
+// maxProcOut caps retained output per process — generous relative to code_shell's ~20KB single-call cap, since a
 // background job is expected to run far longer and produce far more.
 const maxProcOut = 200000
 
@@ -227,7 +227,7 @@ type StartReq struct {
 }
 
 // Start launches the command and returns immediately with its id; the command keeps running after this
-// call returns, unlike shell/python which block for the whole call.
+// call returns, unlike code_shell/code_python which block for the whole call.
 func (pm *ProcessManager) Start(ctx context.Context, req StartReq) (Process, error) {
 	if strings.TrimSpace(req.Command) == "" {
 		return Process{}, errors.New("empty command")
@@ -349,7 +349,7 @@ func registerProcess(reg *tools.Registry, pm *ProcessManager) {
 		&tools.Tool{
 			Name: "process_start", Category: "code", Risk: tools.RiskExec,
 			Description: "Run a shell command as a background process. It waits up to wait_s seconds (default 15, max 120) for the command to finish: a quick command comes back with its exit code and output right in this call, a long one (a build, an index pass, a big transfer, yt-dlp, a dev server) keeps running and you get its id, progress and latest output instead. " +
-				"For plain quick commands (ls, cat, grep, head) just use the shell tool. Follow a long one with process_status (wait_s makes it wait for news instead of polling), process_log, process_input or process_cancel; the user is notified when a long process ends. Do NOT start one process per tiny step — chain steps in one command.",
+				"For plain quick commands (ls, cat, grep, head) just use the code_shell tool. Follow a long one with process_status (wait_s makes it wait for news instead of polling), process_log, process_send_input or process_cancel; the user is notified when a long process ends. Do NOT start one process per tiny step — chain steps in one command.",
 			Params: tools.Obj("command", tools.Str("command", "the command line (bash)"), tools.Str("cwd", "working directory (default workspace)"),
 				tools.Int("wait_s", "seconds to wait for it to finish before returning (default 15, max 120)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -442,7 +442,7 @@ func registerProcess(reg *tools.Registry, pm *ProcessManager) {
 			},
 		},
 		&tools.Tool{
-			Name: "process_input", Category: "code", Risk: tools.RiskExec,
+			Name: "process_send_input", Category: "code", Risk: tools.RiskExec,
 			Description: "Send a line of text to a running background process's stdin (for a REPL, a prompt it's waiting on, etc.).",
 			Params:      tools.Obj("id,text", tools.Int("id", "process id"), tools.Str("text", "text to send (a trailing newline is added)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

@@ -118,7 +118,7 @@ func TestCodeToolsOnARepository(t *testing.T) {
 	if out, err := run(t, reg, "repo_map", map[string]any{"path": repo}); err != nil || !strings.Contains(out, "main.go  — main") || !strings.Contains(out, "pkg/") || !strings.Contains(out, "serve.go  — Serve") {
 		t.Fatalf("map: %q %v", out, err)
 	}
-	if out, err := run(t, reg, "code_symbols", map[string]any{"name": "Serve", "path": repo}); err != nil || !strings.Contains(out, "pkg/serve.go:4") || !strings.Contains(out, "1 definition(s)") {
+	if out, err := run(t, reg, "code_list_symbols", map[string]any{"name": "Serve", "path": repo}); err != nil || !strings.Contains(out, "pkg/serve.go:4") || !strings.Contains(out, "1 definition(s)") {
 		t.Fatalf("symbols: %q %v", out, err)
 	}
 
@@ -137,14 +137,14 @@ func TestCodeToolsOnARepository(t *testing.T) {
 	}
 
 	patch := "--- a/main.go\n+++ b/main.go\n@@ -1,5 +1,5 @@\n package main\n \n func main() {\n-\tserve()\n+\tpkg.Serve()\n }\n"
-	if out, err := run(t, reg, "apply_patch", map[string]any{"dir": repo, "patch": patch}); err != nil || !strings.Contains(out, "Patch applied") {
+	if out, err := run(t, reg, "code_apply_patch", map[string]any{"dir": repo, "patch": patch}); err != nil || !strings.Contains(out, "Patch applied") {
 		t.Fatalf("patch: %q %v", out, err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(repo, "main.go")); !strings.Contains(string(b), "pkg.Serve()") {
 		t.Fatalf("patch not applied: %s", b)
 	}
 	bad := "--- a/main.go\n+++ b/main.go\n@@ -1,3 +1,3 @@\n-nothing like this\n+x\n y\n z\n"
-	if _, err := run(t, reg, "apply_patch", map[string]any{"dir": repo, "patch": bad}); err == nil || !strings.Contains(err.Error(), "nothing was changed") {
+	if _, err := run(t, reg, "code_apply_patch", map[string]any{"dir": repo, "patch": bad}); err == nil || !strings.Contains(err.Error(), "nothing was changed") {
 		t.Fatalf("bad patch: %v", err)
 	}
 	_ = context.Background()

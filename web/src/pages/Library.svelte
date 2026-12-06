@@ -199,7 +199,7 @@
               <td class="dim">{p.agent || '—'}</td><td class="mute sm">{ago(p.created_at)}</td>
               <td class="end nowrap"><Button size="sm" variant="ghost" onclick={() => viewLog(p)}>Log</Button>{#if p.status === 'running'}<Button size="sm" variant="danger" onclick={() => stopProc(p)}>Stop</Button>{/if}</td>
             </tr>
-          {:else}<tr><td colspan="5"><Empty>no background processes — agents start one with process_start for anything that runs too long for a normal shell call</Empty></td></tr>{/each}
+          {:else}<tr><td colspan="5"><Empty>no background processes — agents start one with process_start for anything that runs too long for a normal code_shell call</Empty></td></tr>{/each}
         </tbody></table></div>
     </Panel>
   {:else if tab === 'artifacts'}

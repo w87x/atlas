@@ -45,7 +45,7 @@
     loadT();
   }
   async function setMaster(on) {
-    if (on && !(await confirmBox({ title: 'Master arm', text: 'Arm EVERY enabled tool?\nThey will run without asking, including shell, file writes and browser actions.\n\nOnly the untrusted-content rule still applies: after web/MCP content enters a turn, risky tools still ask.', ok: 'Arm all', danger: true }))) return false;
+    if (on && !(await confirmBox({ title: 'Master arm', text: 'Arm EVERY enabled tool?\nThey will run without asking, including code_shell, file writes and browser actions.\n\nOnly the untrusted-content rule still applies: after web/MCP content enters a turn, risky tools still ask.', ok: 'Arm all', danger: true }))) return false;
     master = on;
     await call('tools.master', { set: true, armed: on });
     if (!on) ignoreTaint = false;
@@ -68,7 +68,7 @@
   }
   const riskTone = { read: 'ok', write: 'attn', exec: 'err' };
 
-  // ── exec sandbox: where the shell/python tools run commands (settings key "exec") ──
+  // ── exec sandbox: where the code_shell/code_python tools run commands (settings key "exec") ──
   let exec = $state({ backend: 'local', image: '', network: false });
   $effect(() => { loadSetting('exec', exec).then((c) => (exec = c)); });
   async function saveExec(patch, msg) {
@@ -224,7 +224,7 @@
       <button type="button" class="lg" onclick={toggleLegend}>{legendOpen ? '▾' : '▸'} legend</button>
     </div>
     <div class="sbx">
-      <span class="sm mute nowrap" title="Where the shell and python tools run their commands. The Docker sandbox gets no network, a read-only filesystem (the workspace and /tmp stay writable), and CPU, memory and process caps.">Shell &amp; python run</span>
+      <span class="sm mute nowrap" title="Where the code_shell and code_python tools run their commands. The Docker sandbox gets no network, a read-only filesystem (the workspace and /tmp stay writable), and CPU, memory and process caps.">Shell &amp; python run</span>
       <Segmented size="sm" value={exec.backend} options={[{ value: 'local', label: 'on this machine' }, { value: 'docker', label: 'in a Docker sandbox', tone: 'attn' }]}
         onchange={(v) => saveExec({ backend: v }, v === 'docker' ? 'Shell commands now run in a Docker sandbox' : 'Shell commands run on this machine again')} />
       {#if exec.backend === 'docker'}
