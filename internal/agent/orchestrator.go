@@ -91,7 +91,7 @@ func (e *Engine) StartDispatcher(ctx context.Context, maxRuns int) {
 	if maxRuns <= 0 {
 		maxRuns = 6
 	}
-	e.dispRuns.Store(int64(maxRuns)) // the subtask tool reads this to refuse spawning into a saturated queue
+	e.dispRuns.Store(int64(maxRuns)) // the core_subtask tool reads this to refuse spawning into a saturated queue
 	_, _ = e.ReconcilePendingAsks(ctx)
 	_, _ = e.Tasks.CancelOrphanedRunning(ctx)
 	_, _ = e.Tasks.RequeueRunning(ctx)
@@ -369,7 +369,7 @@ func (e *Engine) routineModelRef(ctx context.Context, t tasks.Task) string {
 const reportingRule = "\n\n[Reporting rule] Your final reply is sent to the user as a notification. Follow the user's requested reporting schedule, including periodic updates when explicitly requested. Otherwise, if the thing the user wants to hear about did not happen (the condition is not met, nothing new, nothing changed, nothing found), reply with exactly NO_REPLY and nothing else. Report failures needing attention and meaningful changes concisely."
 
 // escalationHint is added to routine jobs that run on the small model: it may ask the main model, but only when it needs to.
-const escalationHint = "\n\n[Small model] You are running on a small, cheap model because this is routine checking. Do the routine steps yourself. When you are genuinely unsure — how to read an odd page, whether a listing really matches, what to conclude — call escalate(question, details) once to ask the stronger model, instead of guessing; do not escalate for ordinary steps."
+const escalationHint = "\n\n[Small model] You are running on a small, cheap model because this is routine checking. Do the routine steps yourself. When you are genuinely unsure — how to read an odd page, whether a listing really matches, what to conclude — call core_escalate(question, details) once to ask the stronger model, instead of guessing; do not escalate for ordinary steps."
 
 var noReplyRe = regexp.MustCompile(`(?i)\bNO_REPLY\b`)
 

@@ -158,7 +158,7 @@ type ToolBrief struct {
 // question bubbles up to the delegating agent.
 type NeedsInput struct{ Question string }
 
-// Sleep is returned by the sleep tool for a long wait in a background task: the run ends, the task is queued again with a wake-up
+// Sleep is returned by the time_wait tool for a long wait in a background task: the run ends, the task is queued again with a wake-up
 // time and resumes with the same context.
 type Sleep struct {
 	Until  time.Time
@@ -273,7 +273,7 @@ func Confirm(ctx context.Context, env *Env, tool, what, text string) error {
 	return nil
 }
 
-// QRaw is one question as an agent writes it in a tool call (ask_user, briefing_add).
+// QRaw is one question as an agent writes it in a tool call (core_ask, briefing_add).
 type QRaw struct {
 	Question string   `json:"question"`
 	Header   string   `json:"header"`

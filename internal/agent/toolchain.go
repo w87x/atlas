@@ -7,7 +7,7 @@ package agent
 // no powers beyond the tools it calls, and those inner calls go through the engine's gated path
 // (mounting, confirmation, taint, loop guard) exactly like the model's own — so a chain needs no
 // approval step that the inner calls don't already have. Creating one is RiskWrite (it persists
-// state and changes the toolset); running one stays RiskRead for the same reason script does.
+// state and changes the toolset); running one stays RiskRead for the same reason core_script does.
 
 import (
 	"context"
@@ -125,7 +125,7 @@ func chainSchema(ps []ChainParam) json.RawMessage {
 }
 
 // mountToolchain registers a saved chain as a first-class tool. The tool is Read-risk like the
-// script tool itself: a chain has no powers beyond the tools it calls, and each inner call keeps
+// core_script tool itself: a chain has no powers beyond the tools it calls, and each inner call keeps
 // its own class — a RiskWrite called from a chain still asks for confirmation.
 func (e *Engine) mountToolchain(ch Toolchain) *tools.Tool {
 	timeout := time.Duration(ch.TimeoutS) * time.Second
@@ -257,7 +257,7 @@ func (e *Engine) toolchainCreate() *tools.Tool {
 		Name: "toolchain_create", Category: "core", Base: true, Risk: tools.RiskWrite, Auto: true,
 		Description: "Distill a recurring multi-tool procedure into one reusable tool: a saved script the engine registers " +
 			"under its own name for this and every future run. Use it when the same chain of calls keeps being unrolled by hand. " +
-			"The code is the same JavaScript the script tool runs — tools.call(name, args), tools.calls([{name, args}, …]) for read-only parallel, " +
+			"The code is the same JavaScript the core_script tool runs — tools.call(name, args), tools.calls([{name, args}, …]) for read-only parallel, " +
 			"try/catch, and a return value as the result — plus `input`, the object of the declared parameters the caller passed. " +
 			"Every inner call keeps its normal rules; confirmations still ask. Give it a snake_case name, a one-line description " +
 			"of when to use it, and the parameters it takes (name, type, description, required). Saving over an existing name revises it.",

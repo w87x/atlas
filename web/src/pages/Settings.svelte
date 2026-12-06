@@ -703,7 +703,7 @@
         <Panel title="Subtasks" id="set.subtasks" collapsible resizable>
           <Switch bind:checked={sub.enabled} label="subtasks — Atlas may fork short-lived sub-runs of itself for independent work" />
           <div class="sm mute">A child is the same agent on the same queue, marked under its parent: it never shows on its own in the belts and failure notices — a failed sub-task is its parent's business.</div>
-          <div class="two"><Field label="Max per run" hint="subtask calls one run may fork; default 3"><NumberInput bind:value={sub.max_per_run} min={1} max={6} step={1} /></Field>
+          <div class="two"><Field label="Max per run" hint="core_subtask calls one run may fork; default 3"><NumberInput bind:value={sub.max_per_run} min={1} max={6} step={1} /></Field>
             <Field label="Max depth" hint="how deep sub-runs may fork sub-runs; default 1 — children cannot fork"><NumberInput bind:value={sub.max_depth} min={1} max={3} step={1} /></Field></div>
           <div class="row"><Button variant="primary" onclick={() => saveSetting('subtasks', sub, 'Saved')}>Save</Button></div>
         </Panel>

@@ -14,14 +14,14 @@ import (
 
 // The get-to-know-you interview: one short task for Atlas, run once after the setup wizard
 // finishes (and re-runnable any time from Settings). Atlas asks the four questions below in a
-// single ask_user form; the answers are filed as user-bank facts here when the task finishes,
+// single core_ask form; the answers are filed as user-bank facts here when the task finishes,
 // never by the model itself — fixed storage to match the fixed wording, and source "user" so
 // memory treats them as the user's own word (see Memory.Store).
 
 const (
 	interviewTitle    = "Getting to know you"
 	interviewFrom     = "post-setup interview"
-	interviewFromKind = "user" // ask_user needs an interactive top-level task; a "system" task may not ask
+	interviewFromKind = "user" // core_ask needs an interactive top-level task; a "system" task may not ask
 	interviewFactsTag = "onboarding"
 )
 
@@ -46,7 +46,7 @@ func (a *App) interviewInput(ctx context.Context) string {
 	}
 	var sb strings.Builder
 	sb.WriteString("Your user is taking the get-to-know-you interview: a short, five-question chat so you can work well for them. Keep it warm and brief — no research, no analysis, nothing beyond the interview.\n\n")
-	fmt.Fprintf(&sb, "Call ask_user ONCE, as a form (the %q argument) of exactly these five items, word for word, and do nothing else first:\n", "questions")
+	fmt.Fprintf(&sb, "Call core_ask ONCE, as a form (the %q argument) of exactly these five items, word for word, and do nothing else first:\n", "questions")
 	sb.WriteString(`1. question: "How is your homelab laid out — NAS, hosts, key services — in a sentence?", header: "Homelab", type: "text"
 2. question: "When you look for media, how should the search-and-download flow go?", header: "Media", type: "single", options: ["Confirm, then download (Recommended) — show me what you found and wait for my go-ahead", "Handle it end to end — once I ask, search and start the download without further check-ins", "Search only — leave the downloading to me"]
 `)
@@ -55,7 +55,7 @@ func (a *App) interviewInput(ctx context.Context) string {
 	sb.WriteString(`4. question: "Anything I should never do without asking first? Empty is fine.", header: "Limits", type: "text"
 5. question: "And what should I call myself? A short name I go by with you — 'Atlas' or an empty answer keeps the default.", header: "Name", type: "text"
 `)
-	sb.WriteString("After the answers are back you may ask at most one short follow-up — a single plain ask_user question, no form — and only if an answer truly begs a clarification. Then close in no more than two sentences: thank the user and say you noted their answers. Do not store the answers yourself (no memory_store for them): the system files them to memory directly.")
+	sb.WriteString("After the answers are back you may ask at most one short follow-up — a single plain core_ask question, no form — and only if an answer truly begs a clarification. Then close in no more than two sentences: thank the user and say you noted their answers. Do not store the answers yourself (no memory_store for them): the system files them to memory directly.")
 	return sb.String()
 }
 

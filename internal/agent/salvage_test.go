@@ -16,13 +16,14 @@ var salvageParams = tools.Obj("path", tools.Str("path", "the path"), tools.Int("
 // salvageTool tracks the raw argument batches a registered tool received.
 type salvageTool struct {
 	reg  *tools.Registry
+	name string
 	mu   sync.Mutex
 	raws []string
 }
 
 func newSalvageTool(t *testing.T, name string, risk tools.Risk, params json.RawMessage) *salvageTool {
 	t.Helper()
-	s := &salvageTool{reg: tools.NewRegistry(nil)}
+	s := &salvageTool{reg: tools.NewRegistry(nil), name: name}
 	s.reg.Register(&tools.Tool{
 		Name: name, Description: name, Params: params, Risk: risk, Auto: true,
 		Run: func(_ context.Context, _ *tools.Env, raw json.RawMessage) (string, error) {
@@ -59,7 +60,7 @@ func execSalvage(t *testing.T, s *salvageTool, args string) (res toolResult, eve
 			evs = append(evs, data.(map[string]any))
 		}
 	}})
-	res = e.execOne(context.Background(), &activeRun{}, &tools.Env{Agent: AtlasName}, llm.ToolCall{Name: s.reg.All()[0].Name, Arguments: args}, false, &loopGuard{})
+	res = e.execOne(context.Background(), &activeRun{}, &tools.Env{Agent: AtlasName}, llm.ToolCall{Name: s.name, Arguments: args}, false, &loopGuard{})
 	return res, evs
 }
 

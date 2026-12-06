@@ -202,7 +202,7 @@ func TestScriptTimeBudget(t *testing.T) {
 func TestScriptToolRegistered(t *testing.T) {
 	h := newHarness(t)
 	h.e.RegisterTools(h.e.Tools)
-	tl, ok := h.e.Tools.Get("script")
+	tl, ok := h.e.Tools.Get("core_script")
 	if !ok {
 		t.Fatal("the script tool must be registered")
 	}
@@ -227,7 +227,7 @@ func TestScriptInRunTaintsFromUntrustedInnerCalls(t *testing.T) {
 	args, _ := json.Marshal(map[string]any{"code": code})
 	h.fake.Handler = func(_ map[string]any, call int) testutil.Reply {
 		if call == 0 {
-			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c0", Name: "script", Arguments: string(args)}}}
+			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c0", Name: "core_script", Arguments: string(args)}}}
 		}
 		return testutil.Reply{Content: "done"}
 	}

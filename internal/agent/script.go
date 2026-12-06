@@ -253,7 +253,7 @@ func jsBatch(vm *goja.Runtime, v goja.Value) ([]map[string]any, error) {
 // script still asks for confirmation.
 func (e *Engine) toolScript() *tools.Tool {
 	return &tools.Tool{
-		Name: "script", Category: "core", Base: true, Risk: tools.RiskRead,
+		Name: "core_script", Category: "core", Base: true, Risk: tools.RiskRead,
 		Description: "Chain the other tools into one JavaScript program instead of many turns: loops, conditionals, data flow between calls. " +
 			"tools.call(name, args) runs one tool and returns its parsed result (a loop over URLs, a filter, a join — all plain JS); " +
 			"tools.calls([{name, args}, …]) runs read-only tools in parallel and answers in order; tools.list() names every callable tool. " +

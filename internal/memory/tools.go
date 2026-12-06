@@ -248,7 +248,7 @@ func RegisterTools(reg *tools.Registry, s *Service, defaults Resolver) {
 				"'project:<name>' (facts of an ongoing project — created on demand) or 'domain:<name>'. Pick the bank by what the fact is ABOUT: " +
 				"'user' is only for facts about the user as a person (preferences, habits, identity); facts about a system, place, device or ongoing " +
 				"project (a media server's directories, a repo's conventions) belong in 'project:<name>' or 'domain:<name>'. One self-contained sentence. " +
-				"If it contradicts an older fact, the old one is retired automatically. Not for the current date/time itself (the clock tool answers that, and it would be stale tomorrow) or other transient state.",
+				"If it contradicts an older fact, the old one is retired automatically. Not for the current date/time itself (the time_now tool answers that, and it would be stale tomorrow) or other transient state.",
 			Params: tools.Obj("text",
 				tools.Str("text", "the fact, one self-contained sentence"),
 				tools.Str("bank", "target bank spec (default profile)"),

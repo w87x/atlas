@@ -54,7 +54,7 @@ type Notice struct {
 	Title string `json:"-"`
 	Ref   string `json:"-"`
 	// SkipWebChat leaves this out of the web chat feed / notification bell, so it reaches Telegram only. Only
-	// notify_user's own explicit "route to a topic so the main chat stays clean" sets this — an automatic Topic
+	// core_notify's own explicit "route to a topic so the main chat stays clean" sets this — an automatic Topic
 	// assignment (a cron's or intent's own Telegram organisation) must not also hide the notice from the web UI,
 	// since most of what reads notices is that UI, not Telegram.
 	SkipWebChat bool `json:"-"`

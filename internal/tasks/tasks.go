@@ -60,7 +60,7 @@ type Task struct {
 	// NotifyTopic: for a cron- or intent-fired task, the Telegram topic its "reports back to the user" notice
 	// (internal/agent/orchestrator.go) should use — set by the firing cron/intent (see scheduler/topics.go).
 	NotifyTopic string `json:"notify_topic,omitempty"`
-	// WakeAt / WakeNote: a task that went to sleep (the sleep tool) waits as 'queued' until WakeAt; the note says why. They are
+	// WakeAt / WakeNote: a task that went to sleep (the time_wait tool) waits as 'queued' until WakeAt; the note says why. They are
 	// cleared when it wakes.
 	WakeAt   *time.Time `json:"wake_at,omitempty"`
 	WakeNote string     `json:"wake_note,omitempty"`

@@ -14,7 +14,7 @@ import (
 	"atlas/internal/tools"
 )
 
-// The subtask tool is bounded self-delegation: the ONE agent forking short-lived child
+// The core_subtask tool is bounded self-delegation: the ONE agent forking short-lived child
 // RUNS of itself (same agent id, same tools and memory, no new soul or worker). Inside a
 // task run the child is an ordinary queue task with Depth = parent+1 under its parent —
 // the dormant plumbing already treats Depth≠0 as noise the user never sees (Today's belts
@@ -43,11 +43,11 @@ const subRunPreamble = "## Sub-run rules\n" +
 	"If something needs the user's choice, return what you found and name the blocker instead of asking. " +
 	"Finish with the result summary only."
 
-// toolSubtask mirrors the engine's own tools (ask_user, sleep, escalate): registered with
+// toolSubtask mirrors the engine's own tools (core_ask, time_wait, core_escalate): registered with
 // the engine's registry, read-only (calls may fan out — each waits on its own child).
 func (e *Engine) toolSubtask() *tools.Tool {
 	return &tools.Tool{
-		Name: "subtask", Category: "work", Base: true, Risk: tools.RiskRead, Timeout: subtaskWaitMax,
+		Name: "core_subtask", Category: "work", Base: true, Risk: tools.RiskRead, Timeout: subtaskWaitMax,
 		Description: "Run a child of yourself on one self-contained piece of work when a job splits into independent parts — from a task run or a conversation alike. The child has the same tools and memory, cannot ask the user anything, and its final answer comes back to you as the tool result. " +
 			"Give the child a crisp, complete instruction — it sees nothing of this conversation. " +
 			"An optional one-line role shapes its temperament ('pedantic verifier — question every number', 'fast skimmer — breadth over depth') without making it a separate agent. " +
@@ -85,7 +85,7 @@ func (e *Engine) runSubtask(ctx context.Context, env *tools.Env, raw json.RawMes
 	}
 	mission := strings.TrimSpace(a.Input)
 	if mission == "" {
-		return "", errors.New("subtask needs the child's complete instruction in input")
+		return "", errors.New("core_subtask needs the child's complete instruction in input")
 	}
 	// a role is instructions, not a person: one line of temperament folded into the child's mission
 	// ("pedantic verifier — question every number", "fast skimmer — breadth over depth"); the child
@@ -94,7 +94,7 @@ func (e *Engine) runSubtask(ctx context.Context, env *tools.Env, raw json.RawMes
 		mission = "## Role\n" + textutil.Cut(role, 200) + "\n\n" + mission
 	}
 	if env == nil {
-		return "", errors.New("subtask needs its calling run; do the work yourself")
+		return "", errors.New("core_subtask needs its calling run; do the work yourself")
 	}
 	if e.Settings == nil || e.Tasks == nil || e.DB == nil {
 		return "", errors.New("this engine has no task machinery; do the work yourself")
@@ -107,7 +107,7 @@ func (e *Engine) runSubtask(ctx context.Context, env *tools.Env, raw json.RawMes
 	ar := e.runs[env.RunID]
 	e.mu.Unlock()
 	if ar == nil {
-		return "", errors.New("the run that called subtask is already gone")
+		return "", errors.New("the run that called core_subtask is already gone")
 	}
 	title := strings.TrimSpace(a.Title)
 	if title == "" {

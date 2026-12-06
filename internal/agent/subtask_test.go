@@ -125,7 +125,7 @@ func TestSubtaskFromChatForksChildRun(t *testing.T) {
 		role, content := lastMsg(req)
 		switch {
 		case role == "user" && strings.Contains(content, "PARENT-CHAT"):
-			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c1", Name: "subtask",
+			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c1", Name: "core_subtask",
 				Arguments: `{"input":"Oversee nothing. CHILD-CHAT: count the mugs on the shelf, then report the number.","title":"Count the mugs"}`}}}
 		case role == "user" && strings.Contains(content, "CHILD-CHAT"):
 			return testutil.Reply{Content: "the child counted 7 mugs"}
@@ -187,8 +187,8 @@ func TestSubtaskFromChatFanOutRunsChildrenConcurrently(t *testing.T) {
 		switch {
 		case role == "user" && strings.Contains(content, "PARENT-CF"):
 			return testutil.Reply{Tools: []llm.ToolCall{
-				{ID: "c1", Name: "subtask", Arguments: `{"input":"CHILD-CF1: summarise the pantry"}`},
-				{ID: "c2", Name: "subtask", Arguments: `{"input":"CHILD-CF2: summarise the fridge"}`},
+				{ID: "c1", Name: "core_subtask", Arguments: `{"input":"CHILD-CF1: summarise the pantry"}`},
+				{ID: "c2", Name: "core_subtask", Arguments: `{"input":"CHILD-CF2: summarise the fridge"}`},
 			}}
 		case role == "user" && strings.Contains(content, "CHILD-CF1"):
 			return testutil.Reply{Content: "the pantry holds flour and nails", DelayMS: 300}
@@ -222,10 +222,10 @@ func TestSubtaskFromChatPerRunLimit(t *testing.T) {
 		switch {
 		case role == "user" && strings.Contains(content, "PARENT-CL"):
 			return testutil.Reply{Tools: []llm.ToolCall{
-				{ID: "c1", Name: "subtask", Arguments: `{"input":"CHILD-CL1: check the first shelf"}`},
-				{ID: "c2", Name: "subtask", Arguments: `{"input":"CHILD-CL2: check the second shelf"}`},
-				{ID: "c3", Name: "subtask", Arguments: `{"input":"CHILD-CL3: check the third shelf"}`},
-				{ID: "c4", Name: "subtask", Arguments: `{"input":"CHILD-CL4: check the fourth shelf"}`},
+				{ID: "c1", Name: "core_subtask", Arguments: `{"input":"CHILD-CL1: check the first shelf"}`},
+				{ID: "c2", Name: "core_subtask", Arguments: `{"input":"CHILD-CL2: check the second shelf"}`},
+				{ID: "c3", Name: "core_subtask", Arguments: `{"input":"CHILD-CL3: check the third shelf"}`},
+				{ID: "c4", Name: "core_subtask", Arguments: `{"input":"CHILD-CL4: check the fourth shelf"}`},
 			}}
 		case role == "user" && strings.Contains(content, "CHILD-CL"):
 			return testutil.Reply{Content: "done checking"}
@@ -250,10 +250,10 @@ func TestSubtaskFromChatDepthCap(t *testing.T) {
 		role, content := lastMsg(req)
 		switch {
 		case role == "user" && strings.Contains(content, "PARENT-CD"):
-			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c1", Name: "subtask",
+			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c1", Name: "core_subtask",
 				Arguments: `{"input":"CHILD-CD: sort the toolbox; delegate further if you like"}`}}}
 		case role == "user" && strings.Contains(content, "CHILD-CD"):
-			return testutil.Reply{Tools: []llm.ToolCall{{ID: "g1", Name: "subtask",
+			return testutil.Reply{Tools: []llm.ToolCall{{ID: "g1", Name: "core_subtask",
 				Arguments: `{"input":"GRANDCHILD-CD: try to exist"}`}}}
 		case role == "tool":
 			return testutil.Reply{Content: "CHILD-CD-DONE[" + strings.Join(rawToolTexts(req), ";") + "]"}
@@ -299,7 +299,7 @@ func TestSubtaskFromChatChildInheritsTaint(t *testing.T) {
 		case role == "user" && strings.Contains(content, "PARENT-CD1"):
 			return testutil.Reply{Tools: []llm.ToolCall{{ID: "p1", Name: "script_echo", Arguments: `{"k":"page"}`}}}
 		case role == "tool" && strings.Contains(content, "untrusted page"):
-			return testutil.Reply{Tools: []llm.ToolCall{{ID: "p2", Name: "subtask",
+			return testutil.Reply{Tools: []llm.ToolCall{{ID: "p2", Name: "core_subtask",
 				Arguments: `{"input":"CHILD-CD1: probe your taint state and report it"}`}}}
 		case role == "user" && strings.Contains(content, "CHILD-CD1"):
 			return testutil.Reply{Tools: []llm.ToolCall{{ID: "k1", Name: "taint_probe", Arguments: `{}`}}}
@@ -329,7 +329,7 @@ func TestSubtaskFromChatTaintedChildTaintsParent(t *testing.T) {
 		role, content := lastMsg(req)
 		switch {
 		case role == "user" && strings.Contains(content, "PARENT-CD2"): // the parent itself reads nothing
-			return testutil.Reply{Tools: []llm.ToolCall{{ID: "p1", Name: "subtask",
+			return testutil.Reply{Tools: []llm.ToolCall{{ID: "p1", Name: "core_subtask",
 				Arguments: `{"input":"CHILD-CD2: read the page and summarise it"}`}}}
 		case role == "user" && strings.Contains(content, "CHILD-CD2"):
 			return testutil.Reply{Tools: []llm.ToolCall{{ID: "k1", Name: "script_echo", Arguments: `{"k":"page"}`}}}
@@ -423,7 +423,7 @@ func TestSubtaskSpawnsChildRun(t *testing.T) {
 		role, content := lastMsg(req)
 		switch {
 		case role == "user" && strings.Contains(content, "PARENT-A"):
-			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c1", Name: "subtask",
+			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c1", Name: "core_subtask",
 				Arguments: `{"input":"Oversee nothing. CHILD-A: count the widgets in the shed, then report the number.","title":"Count the widgets"}`}}}
 		case role == "user" && strings.Contains(content, "CHILD-A"):
 			return testutil.Reply{Content: "the child counted 42 widgets"}
@@ -476,8 +476,8 @@ func TestSubtaskFanOutRunsChildrenConcurrently(t *testing.T) {
 		switch {
 		case role == "user" && strings.Contains(content, "PARENT-B"):
 			return testutil.Reply{Tools: []llm.ToolCall{
-				{ID: "c1", Name: "subtask", Arguments: `{"input":"CHILD-B1: summarise the first book"}`},
-				{ID: "c2", Name: "subtask", Arguments: `{"input":"CHILD-B2: summarise the second book"}`},
+				{ID: "c1", Name: "core_subtask", Arguments: `{"input":"CHILD-B1: summarise the first book"}`},
+				{ID: "c2", Name: "core_subtask", Arguments: `{"input":"CHILD-B2: summarise the second book"}`},
 			}}
 		case role == "user" && strings.Contains(content, "CHILD-B1"):
 			return testutil.Reply{Content: "CHILD-B1 answered: the first book is about the sea", DelayMS: 300}
@@ -515,7 +515,7 @@ func TestSubtaskDisabledGuard(t *testing.T) {
 		role, content := lastMsg(req)
 		switch {
 		case role == "user" && strings.Contains(content, "PARENT-DIS"):
-			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c1", Name: "subtask", Arguments: `{"input":"CHILD-DIS: whatever it is"}`}}}
+			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c1", Name: "core_subtask", Arguments: `{"input":"CHILD-DIS: whatever it is"}`}}}
 		case role == "tool":
 			return testutil.Reply{Content: "PARENT-DIS-DONE[" + strings.Join(rawToolTexts(req), ";") + "]"}
 		}
@@ -540,7 +540,7 @@ func TestSubtaskDepthCapGuard(t *testing.T) {
 		role, content := lastMsg(req)
 		switch {
 		case role == "user" && strings.Contains(content, "PARENT-DEEP"):
-			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c1", Name: "subtask", Arguments: `{"input":"CHILD-DEEP: try to fork again"}`}}}
+			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c1", Name: "core_subtask", Arguments: `{"input":"CHILD-DEEP: try to fork again"}`}}}
 		case role == "tool":
 			return testutil.Reply{Content: "PARENT-DEEP-DONE[" + strings.Join(rawToolTexts(req), ";") + "]"}
 		}
@@ -567,10 +567,10 @@ func TestSubtaskPerRunLimitGuard(t *testing.T) {
 		switch {
 		case role == "user" && strings.Contains(content, "PARENT-LIM"):
 			return testutil.Reply{Tools: []llm.ToolCall{
-				{ID: "c1", Name: "subtask", Arguments: `{"input":"CHILD-Q1: check the first thing"}`},
-				{ID: "c2", Name: "subtask", Arguments: `{"input":"CHILD-Q2: check the second thing"}`},
-				{ID: "c3", Name: "subtask", Arguments: `{"input":"CHILD-Q3: check the third thing"}`},
-				{ID: "c4", Name: "subtask", Arguments: `{"input":"CHILD-Q4: check the fourth thing"}`},
+				{ID: "c1", Name: "core_subtask", Arguments: `{"input":"CHILD-Q1: check the first thing"}`},
+				{ID: "c2", Name: "core_subtask", Arguments: `{"input":"CHILD-Q2: check the second thing"}`},
+				{ID: "c3", Name: "core_subtask", Arguments: `{"input":"CHILD-Q3: check the third thing"}`},
+				{ID: "c4", Name: "core_subtask", Arguments: `{"input":"CHILD-Q4: check the fourth thing"}`},
 			}}
 		case role == "user" && strings.Contains(content, "CHILD-Q"):
 			return testutil.Reply{Content: "the child finished: " + content}
@@ -604,7 +604,7 @@ func TestSubtaskFailedChildDoesNotFailParent(t *testing.T) {
 		role, content := lastMsg(req)
 		switch {
 		case role == "user" && strings.Contains(content, "PARENT-FAIL"):
-			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c1", Name: "subtask",
+			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c1", Name: "core_subtask",
 				Arguments: `{"input":"CHILD-DOOM: a mission the model server will fail on"}`}}}
 		case role == "user" && strings.Contains(content, "CHILD-DOOM"):
 			return testutil.Reply{Status: 500}

@@ -74,7 +74,7 @@ func Register(reg *tools.Registry, d Deps) (*Downloader, *ProcessManager) {
 
 func clockTool(d Deps) *tools.Tool {
 	return &tools.Tool{
-		Name: "clock", Category: "core", Base: true, Risk: tools.RiskRead,
+		Name: "time_now", Category: "core", Base: true, Risk: tools.RiskRead,
 		Description: "Current date and time (optionally in a given IANA timezone). Use it instead of guessing dates.",
 		Params:      tools.Obj("", tools.Str("timezone", "IANA zone, e.g. Europe/Berlin (default: user's)")),
 		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

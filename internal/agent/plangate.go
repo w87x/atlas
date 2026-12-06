@@ -19,7 +19,7 @@ import (
 // for this task, cancel, or answer with a revised numbered list — and the run waits. The ask is the
 // ordinary ask machinery, not a new channel: ask.request lands on every surface that already knows
 // how to answer a task's question, the pending_asks row survives a restart, and an ask nobody
-// answers in time parks the task in waiting_input carrying the question, exactly like an ask_user
+// answers in time parks the task in waiting_input carrying the question, exactly like a core_ask
 // clarify. A run with no plan (or fewer than three steps) never asks — routine checking must not
 // turn the task list into a queue of questions.
 

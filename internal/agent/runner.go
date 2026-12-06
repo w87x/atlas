@@ -88,7 +88,7 @@ type Engine struct {
 	// asking again"); a recovery rerun of the same task must not re-ask (see plangate.go).
 	planSettled map[int64]bool
 	// dispRuns is how many tasks the dispatcher runs at once (set by StartDispatcher; 0 → its default) —
-	// the subtask tool reads it to tell a saturated queue from one with room (see subtask.go)
+	// the core_subtask tool reads it to tell a saturated queue from one with room (see subtask.go)
 	dispRuns atomic.Int64
 	Sinks    []NoticeSink
 	// Bell files a housekeeping notice in the notification bell.
@@ -162,7 +162,7 @@ type activeRun struct {
 	imgMu               sync.Mutex
 	pendingImages       []int64 // pictures sent while the run was working, delivered with the next steering message
 	verification        *verificationBudget
-	// subtasks counts the subtask calls this run has forked (bounded by settings.Subtasks.MaxPerRun);
+	// subtasks counts the core_subtask calls this run has forked (bounded by settings.Subtasks.MaxPerRun);
 	// atomic because fanned-out calls in one turn increment it concurrently
 	subtasks atomic.Int64
 }
@@ -293,7 +293,7 @@ type RunSpec struct {
 type RunResult struct {
 	Text       string
 	NeedsInput string
-	// Sleep is set when the run ended because the agent went to sleep (the sleep tool): the task is resumed at Sleep.Until.
+	// Sleep is set when the run ended because the agent went to sleep (the time_wait tool): the task is resumed at Sleep.Until.
 	Sleep   *tools.Sleep
 	Aborted string
 	// Extensions: how many times the iteration budget was extended because the run was making progress.

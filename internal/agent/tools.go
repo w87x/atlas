@@ -36,7 +36,7 @@ func (e *Engine) RegisterTools(reg *tools.Registry) {
 
 func (e *Engine) toolAskUser() *tools.Tool {
 	return &tools.Tool{
-		Name: "ask_user", Category: "agents", Base: true, Risk: tools.RiskRead,
+		Name: "core_ask", Category: "agents", Base: true, Risk: tools.RiskRead,
 		Description: "Ask the user when you really do not know what to do, or a real choice is theirs (never for things you can decide, look up or settle with a sensible default; check memory first). " +
 			"Ask only when a wrong guess would waste real work or do harm — never to confirm the obvious or to hand a decision back that is yours. " +
 			"The question appears in the user's main chat. Put all your open questions into one call. " +
@@ -60,7 +60,7 @@ func (e *Engine) toolAskUser() *tools.Tool {
 			if len(items) == 0 {
 				o := tools.QOptions(a.Options)
 				if strings.TrimSpace(a.Question) == "" {
-					return "", errors.New(`ask_user needs a question: call it as {"question":"…","options":["…","…"]} (or "questions" for a short form)`)
+					return "", errors.New(`core_ask needs a question: call it as {"question":"…","options":["…","…"]} (or "questions" for a short form)`)
 				}
 				items = []tools.QItem{{Text: strings.TrimSpace(a.Question), Kind: tools.QKind("", o, a.Multiple), Options: o}}
 			}
@@ -102,7 +102,7 @@ const (
 
 func (e *Engine) toolSleep() *tools.Tool {
 	return &tools.Tool{
-		Name: "sleep", Category: "agents", Base: true, Risk: tools.RiskRead, Timeout: inlineSleepMax + time.Minute,
+		Name: "time_wait", Category: "agents", Base: true, Risk: tools.RiskRead, Timeout: inlineSleepMax + time.Minute,
 		Description: "Wait for a while, then continue the same task — use it when something needs time (a download or a build to finish, a page to update, a rate limit to pass) instead of polling in a loop or giving up. " +
 			"Say why you are waiting. Never claim you \"will do it later\": nothing happens later unless you do it, sleep for it here, or set up a watch or a cron that will. " +
 			"Pick the interval from what you saw — soon when a change is imminent, slack when it is far — and never chain such hops past a week; " +
@@ -161,7 +161,7 @@ const maxEscalationsPerTask = 4
 // toolEscalate lets a routine job running on the small model ask the main model one self-contained question.
 func (e *Engine) toolEscalate() *tools.Tool {
 	return &tools.Tool{
-		Name: "escalate", Category: "agents", Base: true, Risk: tools.RiskRead, Timeout: 5 * time.Minute,
+		Name: "core_escalate", Category: "agents", Base: true, Risk: tools.RiskRead, Timeout: 5 * time.Minute,
 		Description: "Ask the stronger main model one question when you — a small model doing routine work — are genuinely unsure: how to read a page, whether something matches, what to conclude. " +
 			"Put everything it needs in 'details' (it sees nothing else: paste the relevant page text or listing). It answers once; use its answer, do not argue with it. A few times per task at most, only when needed.",
 		Params: tools.Obj("question", tools.Str("question", "the one thing you need decided"), tools.Str("details", "all the material it needs: excerpts, listings, your reasoning so far")),
@@ -247,7 +247,7 @@ func formatTaskResult(t tasks.Task) string {
 	case tasks.Done:
 		return fmt.Sprintf("## Task #%d [%s]\n%s", t.ID, t.ToAgent, strings.TrimSpace(t.Result))
 	case tasks.WaitingInput:
-		return fmt.Sprintf("## Task #%d [%s — needs input]\nQuestion: %s\n(Answer it if you can, else use ask_user; the task can then be resumed.)", t.ID, t.ToAgent, t.Question)
+		return fmt.Sprintf("## Task #%d [%s — needs input]\nQuestion: %s\n(Answer it if you can, else use core_ask; the task can then be resumed.)", t.ID, t.ToAgent, t.Question)
 	case tasks.Partial:
 		return fmt.Sprintf("## Task #%d [%s — partial: %s]\n%s\n(This ran out of budget before finishing.)", t.ID, t.ToAgent, t.Error, strings.TrimSpace(t.Result))
 	default:
@@ -264,7 +264,7 @@ var notifyLog = map[string][]time.Time{}
 
 func (e *Engine) toolNotify() *tools.Tool {
 	return &tools.Tool{
-		Name: "notify_user", Category: "agents", Risk: tools.RiskWrite, Auto: true,
+		Name: "core_notify", Category: "agents", Risk: tools.RiskWrite, Auto: true,
 		Description: "Proactively send the user a message outside the normal reply flow (result of a background job, something they asked to be told about). " +
 			"Optionally route it to a named Telegram topic so the main chat stays clean; if the user replies there, that topic's context is used. Rate-limited. The result states where the message really went; if it says it was not delivered or went elsewhere, tell the user so instead of claiming success.",
 		Params: tools.Obj("text",

@@ -136,7 +136,7 @@ type Autonomy struct {
 	// check drops messages that merely say nothing was found or nothing changed. "all": every reply is delivered as before.
 	NoticeFilter string `json:"notice_filter"`
 	// RoutineModel: which model runs cron and standing-intent jobs (checking listings, polling pages…). "" or "fast" (the default):
-	// the small, cheap fast model, which may call the escalate tool to ask the main model when it is unsure; "main": the main
+	// the small, cheap fast model, which may call the core_escalate tool to ask the main model when it is unsure; "main": the main
 	// chat model like any other task; or the name of a specific model. An agent whose profile pins a model keeps it.
 	RoutineModel string `json:"routine_model"`
 	// RunbooksOff stops the learning of runbooks (the default is on: a routine job runs on the main model until it has succeeded
@@ -513,13 +513,13 @@ type LastFM struct {
 	APIKey string `json:"api_key"` // free key from last.fm/api
 }
 
-// Subtasks bounds the subtask tool: the one agent forking short-lived sub-runs of
+// Subtasks bounds the core_subtask tool: the one agent forking short-lived sub-runs of
 // itself. No new agent is involved — a child is the same agent on the same queue,
 // marked Depth>0 under its parent, invisible to the user-facing belts and failure
 // notices (a failed sub-task is its parent's business).
 type Subtasks struct {
 	Enabled   bool `json:"enabled"`
-	MaxPerRun int  `json:"max_per_run"` // subtask calls one run may fork (0 → the default)
+	MaxPerRun int  `json:"max_per_run"` // core_subtask calls one run may fork (0 → the default)
 	MaxDepth  int  `json:"max_depth"`   // how deep sub-runs may fork sub-runs (0 → the default; 1 → children cannot fork)
 }
 

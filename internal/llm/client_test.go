@@ -27,14 +27,14 @@ func TestChatStreamThinkAndTools(t *testing.T) {
 			`{"choices":[{"delta":{"content":"<thi"}}]}`,
 			`{"choices":[{"delta":{"content":"nk>plan it</think>Hel"}}]}`,
 			`{"choices":[{"delta":{"content":"lo"}}]}`,
-			`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"clock","arguments":"{\"tz\":"}}]}}]}`,
+			`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"time_now","arguments":"{\"tz\":"}}]}}]}`,
 			`{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"UTC\"}"}}]}}]}`,
 			`{"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":11,"completion_tokens":7}}`)
 	}))
 	defer srv.Close()
 	var reasoning, content strings.Builder
 	res, err := NewClient().Chat(context.Background(), Endpoint{BaseURL: srv.URL, Model: "m", Tools: true},
-		Request{Messages: []Message{{Role: "user", Content: "hi"}}, Tools: []ToolSpec{{Name: "clock"}}},
+		Request{Messages: []Message{{Role: "user", Content: "hi"}}, Tools: []ToolSpec{{Name: "time_now"}}},
 		func(d Delta) { reasoning.WriteString(d.Reasoning); content.WriteString(d.Content) })
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestChatStreamThinkAndTools(t *testing.T) {
 	if res.Content != "Hello" || reasoning.String() != "plan it" || content.String() != "Hello" {
 		t.Fatalf("content=%q reasoning=%q", res.Content, reasoning.String())
 	}
-	if len(res.ToolCalls) != 1 || res.ToolCalls[0].Name != "clock" || res.ToolCalls[0].Arguments != `{"tz":"UTC"}` {
+	if len(res.ToolCalls) != 1 || res.ToolCalls[0].Name != "time_now" || res.ToolCalls[0].Arguments != `{"tz":"UTC"}` {
 		t.Fatalf("tool calls: %+v", res.ToolCalls)
 	}
 	if res.Usage.Prompt != 11 || res.Usage.Completion != 7 {

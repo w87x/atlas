@@ -157,9 +157,9 @@ func newResearchRig(t *testing.T, plan []string, report string) *researchRig {
 // call runs the research tool the way the runner would.
 func (r *researchRig) call(t *testing.T, args string) (string, error) {
 	t.Helper()
-	tt, ok := r.e.Tools.Get("research")
+	tt, ok := r.e.Tools.Get("core_research")
 	if !ok {
-		t.Fatal("research tool not registered")
+		t.Fatal("core_research tool not registered")
 	}
 	env := &tools.Env{
 		Agent: AtlasName,

@@ -105,7 +105,7 @@ type researchPage struct {
 // toolResearch is the deep-research tool: one call, one bounded pass, one cited report.
 func (e *Engine) toolResearch() *tools.Tool {
 	return &tools.Tool{
-		Name: "research", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true, BigResult: true,
+		Name: "core_research", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true, BigResult: true,
 		// Timeout sits above the internal wall clock so the tool reports its own honest ending
 		// (partial, out of time, done) instead of being cut off mid-report by the runner.
 		Timeout: researchWallClock + time.Minute,
@@ -139,7 +139,7 @@ func (e *Engine) runResearch(ctx context.Context, env *tools.Env, raw json.RawMe
 	}
 	topic := strings.TrimSpace(a.Topic)
 	if topic == "" {
-		return "", errors.New(`research needs a topic: call it as {"topic":"what to investigate"}`)
+		return "", errors.New(`core_research needs a topic: call it as {"topic":"what to investigate"}`)
 	}
 	depth := a.Depth
 	if depth <= 0 {
@@ -170,7 +170,7 @@ func (e *Engine) runResearch(ctx context.Context, env *tools.Env, raw json.RawMe
 	ws, wok := e.Tools.Get("web_search")
 	wf, fok := e.Tools.Get("web_fetch")
 	if !wok || !fok || !e.Tools.State("web_search").Enabled || !e.Tools.State("web_fetch").Enabled {
-		return "", errors.New("research needs the web tools (web_search and web_fetch), which are not available here")
+		return "", errors.New("core_research needs the web tools (web_search and web_fetch), which are not available here")
 	}
 
 	// postInterim (runner.go) mirrors a run's narration into its chat, but it needs the RunSpec —

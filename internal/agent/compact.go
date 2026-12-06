@@ -10,7 +10,7 @@ import (
 )
 
 // Tools whose results can be re-fetched at will: dropped first during compaction.
-var refetchable = map[string]bool{"memory_find": true, "memory_list": true, "memory_banks": true, "tool_search": true, "skill_search": true, "clock": true}
+var refetchable = map[string]bool{"memory_find": true, "memory_list": true, "memory_banks": true, "tool_search": true, "skill_search": true, "time_now": true}
 
 const summaryTemplate = `Summarize the conversation so far so the agent can continue seamlessly. Use EXACTLY this template, be dense, under 450 words, keep concrete values (ids, URLs, paths, numbers, names):
 

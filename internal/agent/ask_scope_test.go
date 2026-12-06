@@ -40,7 +40,7 @@ func TestPendingQuestionCarriesItsChatInEventsAndSnapshots(t *testing.T) {
 	<-done
 }
 
-// Stopping the chat must cancel a pending ask_user of the running turn and leave "Stopped." in the log.
+// Stopping the chat must cancel a pending core_ask of the running turn and leave "Stopped." in the log.
 func TestStopChatCancelsItsQuestion(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -53,7 +53,7 @@ func TestStopChatCancelsItsQuestion(t *testing.T) {
 			return testutil.Reply{Content: `{"kind":"convo"}`}
 		}
 		if len(h.e.PendingAsks()) == 0 {
-			return testutil.Reply{Tools: []llm.ToolCall{{ID: "t1", Name: "ask_user", Arguments: `{"question":"Which one?"}`}}}
+			return testutil.Reply{Tools: []llm.ToolCall{{ID: "t1", Name: "core_ask", Arguments: `{"question":"Which one?"}`}}}
 		}
 		return testutil.Reply{Content: "ok"}
 	}

@@ -233,8 +233,8 @@ func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc 
 	tenv.Taint = func() { marked = true }
 	runCtx := ctx
 	var cancel context.CancelFunc
-	// ask_user waits for the user, which has no business eating a fixed tool timeout
-	if tool.Name != "ask_user" {
+	// core_ask waits for the user, which has no business eating a fixed tool timeout
+	if tool.Name != "core_ask" {
 		limit := tool.Timeout
 		if limit <= 0 {
 			limit = defaultToolTimeout * 3

@@ -97,7 +97,7 @@ func TestSubtaskChildInheritsTaint(t *testing.T) {
 		case role == "user" && strings.Contains(content, "PARENT-B"):
 			return testutil.Reply{Tools: []llm.ToolCall{{ID: "p1", Name: "script_echo", Arguments: `{"k":"page"}`}}}
 		case role == "tool" && strings.Contains(content, "untrusted page"):
-			return testutil.Reply{Tools: []llm.ToolCall{{ID: "p2", Name: "subtask",
+			return testutil.Reply{Tools: []llm.ToolCall{{ID: "p2", Name: "core_subtask",
 				Arguments: `{"input":"CHILD-B count the widgets in the shed","title":"Count"}`}}}
 		case role == "user" && strings.Contains(content, "CHILD-B"):
 			return testutil.Reply{Content: "the child counted 42 widgets"} // the child itself reads nothing untrusted
@@ -130,7 +130,7 @@ func TestSubtaskTaintedChildTaintsParent(t *testing.T) {
 		role, content := lastMsg(req)
 		switch {
 		case role == "user" && strings.Contains(content, "PARENT-C"):
-			return testutil.Reply{Tools: []llm.ToolCall{{ID: "p1", Name: "subtask",
+			return testutil.Reply{Tools: []llm.ToolCall{{ID: "p1", Name: "core_subtask",
 				Arguments: `{"input":"CHILD-C count the widgets","title":"Count"}`}}} // the parent itself reads nothing
 		case role == "user" && strings.Contains(content, "CHILD-C"):
 			return testutil.Reply{Tools: []llm.ToolCall{{ID: "k1", Name: "script_echo", Arguments: `{"k":"page"}`}}}
