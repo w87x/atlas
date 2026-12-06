@@ -85,7 +85,8 @@ func waitDownload(t *testing.T, dl *Downloader, id int64) Download {
 
 // One video with a realistic format set: an audio-only stream, two video heights, one
 // filesize_approx (marked ~), a duplicate row yt-dlp is known to repeat, and a storyboard the
-// condensed output must drop.
+// condensed output must drop. The subtitle maps carry three real tracks and twelve auto-generated
+// languages — enough to prove both counts, the sorting, and the 10-code cap in one fixture.
 const mediaProbeDump = `{
   "_type": "video",
   "id": "abc123",
@@ -97,6 +98,25 @@ const mediaProbeDump = `{
   "view_count": 1234567,
   "like_count": 8910,
   "webpage_url": "https://example.com/watch?v=abc123",
+  "subtitles": {
+    "en": [{"ext": "vtt", "url": "https://example.com/sub/en.vtt"}],
+    "es": [{"ext": "vtt", "url": "https://example.com/sub/es.vtt"}],
+    "ru": [{"ext": "vtt", "url": "https://example.com/sub/ru.vtt"}]
+  },
+  "automatic_captions": {
+    "en": [{"ext": "vtt", "url": "https://example.com/cap/en.vtt"}],
+    "ru": [{"ext": "vtt", "url": "https://example.com/cap/ru.vtt"}],
+    "fr": [{"ext": "vtt"}],
+    "de": [{"ext": "vtt"}],
+    "es": [{"ext": "vtt"}],
+    "ja": [{"ext": "vtt"}],
+    "zh-Hans": [{"ext": "vtt"}],
+    "pt": [{"ext": "vtt"}],
+    "it": [{"ext": "vtt"}],
+    "ko": [{"ext": "vtt"}],
+    "ar": [{"ext": "vtt"}],
+    "hi": [{"ext": "vtt"}]
+  },
   "formats": [
     {"format_id": "sb0", "ext": "mhtml", "vcodec": "none", "acodec": "none", "format_note": "storyboard", "resolution": "100x50"},
     {"format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "filesize": 3345000, "format_note": "audio only"},
@@ -141,6 +161,38 @@ func TestMediaInfoCondensesTheProbe(t *testing.T) {
 	}
 	if n := strings.Count(out, "137"); n != 1 {
 		t.Errorf("duplicate format rows not collapsed (137 appears %d times):\n%s", n, out)
+	}
+	// The subtitle block: both counts, sorted codes, and the 10-code cap on the auto list.
+	for _, want := range []string{
+		"real: 3 languages (en, es, ru)",
+		"auto-generated: 12 languages (ar, de, en, es, fr, hi, it, ja, ko, pt) +2 more",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("media_info output missing subtitle block %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "zh-Hans") {
+		t.Errorf("an auto code past the 10-language cap leaked into the output:\n%s", out)
+	}
+}
+
+// A page whose dump carries no subtitle maps at all (or empty ones): the block must say so in a
+// single line, so the agent knows subtitles=true on download_start would get nothing before it
+// spends the download finding out.
+func TestMediaInfoReportsNoSubtitles(t *testing.T) {
+	reg, deps, _, _ := setup(t)
+	_ = deps.Settings.Set(context.Background(), settings.KeyWeb, settings.Web{AllowPrivate: true})
+	stubYtdlp(t, `{"_type": "video", "title": "Silent Clip", "formats": [
+		{"format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "format_note": "audio only"}]}`)
+	out, err := run(t, reg, "media_info", map[string]any{"url": "https://example.com/watch?v=quiet"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "subtitles: none") {
+		t.Errorf("a page without subtitles must say so in one line:\n%s", out)
+	}
+	if strings.Contains(out, "real:") || strings.Contains(out, "auto-generated:") {
+		t.Errorf("subtitle language lists rendered for a page with no subtitles:\n%s", out)
 	}
 }
 
