@@ -203,6 +203,12 @@ func Bool(name, desc string) Prop {
 	return Prop{name, map[string]any{"type": "boolean", "description": desc}}
 }
 func Enum(name, desc string, vals ...string) Prop {
+	// An enum with no values must omit the key entirely, not marshal it as null: "enum":null is
+	// invalid JSON Schema, and strict servers reject the WHOLE request over one malformed tool —
+	// every chat turn broke this way once (v0.10, download_start called Enum without values).
+	if len(vals) == 0 {
+		return Prop{name, map[string]any{"type": "string", "description": desc}}
+	}
 	return Prop{name, map[string]any{"type": "string", "description": desc, "enum": vals}}
 }
 func StrList(name, desc string) Prop {

@@ -392,7 +392,7 @@ func registerDownloads(reg *tools.Registry, d Deps) *Downloader {
 			Params: tools.Obj("url", tools.Str("url", "http(s)/ftp/magnet URL, or a video page"), tools.Str("filename", "optional file name or absolute path inside a writable root (a folder when downloading media)"),
 				tools.Bool("media", "force yt-dlp (video/audio site)"),
 				tools.Bool("playlist", "with media: download the whole playlist/season, not one video"),
-				tools.Enum("quality", "with media: resolution cap from media_info — best (the default pick), 2160, 1440, 1080, 720, 480, 360, or audio (sound only, m4a)"),
+				tools.Enum("quality", "with media: resolution cap from media_info — best (the default pick), 2160, 1440, 1080, 720, 480, 360, or audio (sound only, m4a)", mediaQualities...),
 				tools.Bool("subtitles", "with media: also write English subtitles (real and auto-generated)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				a, err := tools.Decode[struct {

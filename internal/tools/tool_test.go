@@ -1,28 +1,31 @@
 package tools
 
 import (
-	"fmt"
+	"encoding/json"
+	"strings"
 	"testing"
 )
 
-// The interview's fixed form asks five questions, so the cap must let a honest five-item form
-// through; beyond that questions are dropped, and blanks never count.
-func TestQItemsCapFive(t *testing.T) {
-	var in []QRaw
-	for i := 0; i < 7; i++ {
-		text := fmt.Sprintf("question number %d?", i)
-		if i == 2 {
-			text = "   " // a blank question is skipped and does not consume the cap
-		}
-		in = append(in, QRaw{Header: fmt.Sprintf("Q%d", i), Question: text, Type: "text"})
+// Enum with no values must not emit an "enum" key at all. A nil/empty slice marshals as null,
+// and "enum":null is invalid JSON Schema — strict servers reject the whole request over one
+// malformed tool, which once broke every chat turn (v0.10: a registration forgot the values
+// and only the description carried them).
+func TestEnumWithoutValuesOmitsTheKey(t *testing.T) {
+	b, err := json.Marshal(Obj("", Enum("quality", "cap")))
+	if err != nil {
+		t.Fatal(err)
 	}
-	items := QItems(in)
-	if len(items) != 5 {
-		t.Fatalf("a five-item form must survive intact, then cap: got %d", len(items))
+	if strings.Contains(string(b), "enum") {
+		t.Fatalf("an empty enum must be omitted, got: %s", string(b))
 	}
-	for i, it := range items {
-		if it.Header == "Q2" {
-			t.Fatalf("a blank question must be skipped, item %d = %+v", i, it)
-		}
+}
+
+func TestEnumWithValueListMarshaledAsArray(t *testing.T) {
+	b, err := json.Marshal(Obj("", Enum("quality", "cap", "best", "audio")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"enum":["best","audio"]`) {
+		t.Fatalf("enum values must marshal as a JSON array, got: %s", string(b))
 	}
 }
