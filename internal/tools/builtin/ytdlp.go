@@ -77,10 +77,26 @@ func (y *ytProgress) overall() float64 {
 	return y.pct
 }
 
+// ytDlpBin resolves the yt-dlp executable. YTDLP_BIN is a deliberate seam for tests, checked
+// before the PATH lookup: the sandbox (and CI) has no yt-dlp installed, and faking one by
+// rewriting PATH would hide the real binary from everything else in the process. An explicit
+// env override instead names exactly the binary the code under test runs — a stub script that
+// records its argv and replays canned output — which is the honest way to assert on what the
+// real yt-dlp would be told to do.
+func ytDlpBin() (string, error) {
+	if p := os.Getenv("YTDLP_BIN"); p != "" {
+		return p, nil
+	}
+	if p, err := exec.LookPath("yt-dlp"); err == nil {
+		return p, nil
+	}
+	return "", errors.New("yt-dlp not found on PATH")
+}
+
 func (dl *Downloader) runYtdlp(ctx context.Context, x Download, dir string) {
-	bin, err := exec.LookPath("yt-dlp")
+	bin, err := ytDlpBin()
 	if err != nil {
-		dl.finish(x, "failed", 0, 0, errors.New("video downloads need yt-dlp (brew install yt-dlp)"), x.Dest)
+		dl.finish(x, "failed", 0, 0, errors.New("video downloads need yt-dlp (brew install yt-dlp or pip install yt-dlp)"), x.Dest)
 		return
 	}
 	// x.Dest: empty → the downloads folder; an existing dir or a name without extension → a folder;

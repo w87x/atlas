@@ -428,6 +428,8 @@ func registerDownloads(reg *tools.Registry, d Deps) *Downloader {
 				return "cancelling", dl.Cancel(ctx, a.ID)
 			},
 		},
+		// the read half of download_start: probe first, then pick quality (see mediainfo.go).
+		mediaInfoTool(d),
 	)
 	return dl
 }
