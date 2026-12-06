@@ -160,9 +160,9 @@ func (s *Service) listFeeds(ctx context.Context) (string, error) {
 			r.id, r.display, r.url, r.total, r.unread, fetched)
 	}
 	if unreadTotal > 0 {
-		fmt.Fprintf(&sb, "\n%d unread item(s) across your feeds — rss_whats_new reports and dismisses them.", unreadTotal)
+		fmt.Fprintf(&sb, "\n%d unread item(s) across your feeds — rss_summarize reports and dismisses them.", unreadTotal)
 	} else {
-		sb.WriteString("\nNo unread items — rss_whats_new says so too, after refreshing every feed.")
+		sb.WriteString("\nNo unread items — rss_summarize says so too, after refreshing every feed.")
 	}
 	return strings.TrimRight(sb.String(), "\n"), nil
 }

@@ -211,7 +211,7 @@ func TestRegisterToolsFlags(t *testing.T) {
 		"rss_add_feed":      {tools.RiskWrite, true, true},
 		"rss_remove_feed":   {tools.RiskWrite, false, false},
 		"rss_list_feeds":    {tools.RiskRead, false, true},
-		"rss_whats_new":     {tools.RiskWrite, true, true},
+		"rss_summarize":     {tools.RiskWrite, true, true},
 		"rss_mark_all_read": {tools.RiskWrite, true, false},
 	}
 	for name, w := range want {
@@ -258,7 +258,7 @@ func TestAddFeedMarksBacklogRead(t *testing.T) {
 	if n := f.count(t, "unread"); n != 0 {
 		t.Fatalf("%d unread right after add; the backlog must be inserted as read", n)
 	}
-	if out := f.must("rss_whats_new", map[string]any{}); out != "No unread items." {
+	if out := f.must("rss_summarize", map[string]any{}); out != "No unread items." {
 		t.Fatalf("whats_new right after add = %q, want a clean start", out)
 	}
 
@@ -269,7 +269,7 @@ func TestAddFeedMarksBacklogRead(t *testing.T) {
 		"g3|Old three|https://a.example/3|Sat, 14 Nov 2026 11:00:00 +0000",
 		"g4|Fresh|https://a.example/4|Sun, 15 Nov 2026 11:00:00 +0000",
 	)
-	out = f.must("rss_whats_new", map[string]any{})
+	out = f.must("rss_summarize", map[string]any{})
 	if !strings.Contains(out, "Fresh") || !strings.Contains(out, "── Label A ──") {
 		t.Fatalf("whats_new = %q, want the fresh item under the feed's label", out)
 	}
@@ -313,7 +313,7 @@ func TestWhatsNewGroupsByFeedAndMarksRead(t *testing.T) {
 	b.set("bg1|B back|https://b.example/1|Fri, 13 Nov 2026 09:00:00 +0000",
 		"bg2|B fresh|https://b.example/2|Sun, 15 Nov 2026 09:00:00 +0000")
 
-	out := f.must("rss_whats_new", map[string]any{})
+	out := f.must("rss_summarize", map[string]any{})
 	ia, ib := strings.Index(out, "── Label A ──"), strings.Index(out, "── Feed B ──")
 	if ia < 0 || ib < 0 {
 		t.Fatalf("whats_new = %q, want both group headers", out)
@@ -329,7 +329,7 @@ func TestWhatsNewGroupsByFeedAndMarksRead(t *testing.T) {
 	if n := f.count(t, "unread"); n != 0 {
 		t.Errorf("%d items left unread; the report must mark its items read", n)
 	}
-	if out := f.must("rss_whats_new", map[string]any{}); out != "No unread items." {
+	if out := f.must("rss_summarize", map[string]any{}); out != "No unread items." {
 		t.Errorf("second whats_new = %q; the same item must not repeat", out)
 	}
 }
@@ -344,7 +344,7 @@ func TestWhatsNewFeedFilterAndMarkReadChoice(t *testing.T) {
 		"bg2|B new|https://b.example/2|Sun, 15 Nov 2026 09:00:00 +0000")
 
 	// filtered to B: A is not even fetched, and mark_read false keeps B unread
-	out := f.must("rss_whats_new", map[string]any{"feed": b.URL, "mark_read": false})
+	out := f.must("rss_summarize", map[string]any{"feed": b.URL, "mark_read": false})
 	if !strings.Contains(out, "B new") {
 		t.Fatalf("filtered whats_new = %q, want B's new item", out)
 	}
@@ -361,17 +361,17 @@ func TestWhatsNewFeedFilterAndMarkReadChoice(t *testing.T) {
 
 	// the same filtered call repeats the item until mark_read clears the way;
 	// numeric feed IDs address the same feed
-	out = f.must("rss_whats_new", map[string]any{"feed": "2"})
+	out = f.must("rss_summarize", map[string]any{"feed": "2"})
 	if !strings.Contains(out, "B new") {
 		t.Fatalf("whats_new by numeric id = %q", out)
 	}
 	if n := f.count(t, "unread"); n != 0 {
 		t.Errorf("%d unread after the default mark_read", n)
 	}
-	if out := f.must("rss_whats_new", map[string]any{"feed": b.URL}); out != "No unread items." {
+	if out := f.must("rss_summarize", map[string]any{"feed": b.URL}); out != "No unread items." {
 		t.Errorf("drained feed reports %q", out)
 	}
-	if _, err := f.call("rss_whats_new", map[string]any{"feed": "99"}); err == nil {
+	if _, err := f.call("rss_summarize", map[string]any{"feed": "99"}); err == nil {
 		t.Error("unknown feed id must be an error, not an empty report")
 	}
 }
@@ -386,14 +386,14 @@ func TestWhatsNewLimitMarksOnlyTheReported(t *testing.T) {
 		"g2|Middling|https://a.example/2|Sun, 15 Nov 2026 11:00:00 +0000",
 		"g3|Oldest fresh|https://a.example/3|Sun, 15 Nov 2026 10:00:00 +0000",
 	)
-	out := f.must("rss_whats_new", map[string]any{"limit": 1})
+	out := f.must("rss_summarize", map[string]any{"limit": 1})
 	if !strings.Contains(out, "Newest") || strings.Contains(out, "Middling") {
 		t.Fatalf("limit 1 report = %q, want only the newest item", out)
 	}
 	if n := f.count(t, "unread"); n != 2 {
 		t.Fatalf("%d unread after a limit-1 report, want the unreported two", n)
 	}
-	out = f.must("rss_whats_new", map[string]any{})
+	out = f.must("rss_summarize", map[string]any{})
 	for _, want := range []string{"Middling", "Oldest fresh"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the next batch is missing %q:\n%s", want, out)
@@ -411,7 +411,7 @@ func TestWhatsNewReportsBrokenFeedsButContinues(t *testing.T) {
 		"ag2|A saves the day|https://a.example/2|Sun, 15 Nov 2026 10:00:00 +0000")
 	b.setFail(true)
 
-	out := f.must("rss_whats_new", map[string]any{})
+	out := f.must("rss_summarize", map[string]any{})
 	if !strings.Contains(out, "A saves the day") {
 		t.Errorf("a broken feed must not hide the others' news: %q", out)
 	}
@@ -423,7 +423,7 @@ func TestWhatsNewReportsBrokenFeedsButContinues(t *testing.T) {
 	b.setFail(false)
 	b.set("bg1|B back|https://b.example/1|Fri, 13 Nov 2026 09:00:00 +0000",
 		"bg2|B fresh|https://b.example/2|Sun, 15 Nov 2026 10:00:00 +0000")
-	_ = f.must("rss_whats_new", map[string]any{})
+	_ = f.must("rss_summarize", map[string]any{})
 }
 
 // ── conditional fetching ────────────────────────────────────────────────────
@@ -438,7 +438,7 @@ func TestETagConditionalSkip(t *testing.T) {
 		t.Fatalf("stored etag = %q, want the server's", got)
 	}
 
-	if out := f.must("rss_whats_new", map[string]any{}); out != "No unread items." {
+	if out := f.must("rss_summarize", map[string]any{}); out != "No unread items." {
 		t.Fatalf("whats_new after a 304 = %q", out)
 	}
 	hits, inm, _, ua := feed.requests()
@@ -455,7 +455,7 @@ func TestETagConditionalSkip(t *testing.T) {
 	feed.set("g1|Old one|https://c.example/1|Sat, 14 Nov 2026 09:00:00 +0000",
 		"g2|Brand new|https://c.example/2|Sun, 15 Nov 2026 09:00:00 +0000")
 	feed.setETag(`"v2"`)
-	out := f.must("rss_whats_new", map[string]any{})
+	out := f.must("rss_summarize", map[string]any{})
 	if !strings.Contains(out, "Brand new") {
 		t.Fatalf("whats_new after the etag changed = %q", out)
 	}
@@ -472,7 +472,7 @@ func TestLastModifiedConditionalSkip(t *testing.T) {
 	if got := f.feedColumn(t, "last_modified", feed.URL); got != "Sat, 14 Nov 2026 12:00:00 GMT" {
 		t.Fatalf("stored last_modified = %q", got)
 	}
-	if out := f.must("rss_whats_new", map[string]any{}); out != "No unread items." {
+	if out := f.must("rss_summarize", map[string]any{}); out != "No unread items." {
 		t.Fatalf("whats_new after a 304 = %q", out)
 	}
 	_, _, ims, _ := feed.requests()
@@ -498,7 +498,7 @@ func TestGUIDFallbackHashingViaTools(t *testing.T) {
 	}
 
 	// the same body again: same hashes, no duplicates
-	if out := f.must("rss_whats_new", map[string]any{}); out != "No unread items." {
+	if out := f.must("rss_summarize", map[string]any{}); out != "No unread items." {
 		t.Fatalf("whats_new = %q; a repeat of the same id-less body must not double-report", out)
 	}
 	if n := f.count(t, "items"); n != 2 {
@@ -524,7 +524,7 @@ func TestListFeedsUnreadCounts(t *testing.T) {
 	f.must("rss_add_feed", map[string]any{"url": b.URL})
 	b.set("bg1|B back|https://b.example/1|Fri, 13 Nov 2026 09:00:00 +0000",
 		"bg2|B fresh|https://b.example/2|Sun, 15 Nov 2026 09:00:00 +0000")
-	f.must("rss_whats_new", map[string]any{"feed": b.URL, "mark_read": false})
+	f.must("rss_summarize", map[string]any{"feed": b.URL, "mark_read": false})
 
 	out := f.must("rss_list_feeds", map[string]any{})
 	for _, want := range []string{
@@ -586,7 +586,7 @@ func TestMarkAllRead(t *testing.T) {
 	b.set("bg1|B one|https://b.example/1|Fri, 13 Nov 2026 09:00:00 +0000",
 		"bg2|B pending|https://b.example/2|Sun, 15 Nov 2026 09:00:00 +0000")
 	// refresh both without reporting or marking
-	_ = f.must("rss_whats_new", map[string]any{"mark_read": false, "limit": 1})
+	_ = f.must("rss_summarize", map[string]any{"mark_read": false, "limit": 1})
 	if n := f.count(t, "unread"); n != 2 {
 		t.Fatalf("%d unread before dismissing, want 2", n)
 	}

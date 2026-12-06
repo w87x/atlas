@@ -21,7 +21,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 		&tools.Tool{
 			Name: "rss_add_feed", Category: "rss", Risk: tools.RiskWrite, Auto: true, Untrusted: true,
 			Description: "Subscribe to an RSS or Atom feed. The feed is fetched immediately to validate the URL and " +
-				"record its title; ALL items present at that moment are stored as already-read, so rss_whats_new " +
+				"record its title; ALL items present at that moment are stored as already-read, so rss_summarize " +
 				"starts clean and reports only what the feed publishes from now on — subscribe first, ask what's new later. " +
 				"name is an optional label the feed is shown under instead of its own title.",
 			Params: tools.Obj("url",
@@ -69,7 +69,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 		},
 
 		&tools.Tool{
-			Name: "rss_whats_new", Category: "rss", Risk: tools.RiskWrite, Auto: true, Untrusted: true,
+			Name: "rss_summarize", Category: "rss", Risk: tools.RiskWrite, Auto: true, Untrusted: true,
 			Timeout: 5 * time.Minute,
 			Description: "Refresh all feeds (or just one, with feed), then report unread items grouped by feed, newest first: " +
 				"title, link, published date and a one-line summary. Unchanged feeds cost nothing (ETag / If-Modified-Since). " +
