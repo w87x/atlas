@@ -145,20 +145,6 @@ function toolLines(r, e) {
   else if (e.phase === 'end' && e.ok === false) r.buf = (r.buf + `✗ ${e.tool} failed${e.error ? ': ' + e.error : ''}\n`).slice(-BUF);
 }
 
-// the morse bar: one mark per completed tool call — a dot for a quick call, a dash for a grind
-// (8s+). The bar is a real transcription of the run's shape at a glance: bursts of dots, a wall
-// of dashes, the rhythm between them; failed calls stay marks too, because a call that died
-// still took its time. Kept to the last 24 marks; a long run reads by its recent shape, not its
-// length. Replay from a server tail folds to dots — the gap between replayed events is not the
-// time the calls actually took.
-function morseMark(r, e) {
-  if (e.phase === 'start') { r._toolAt = Date.now(); return; }
-  if (e.phase !== 'end') return;
-  const ms = r._toolAt ? Date.now() - r._toolAt : 0;
-  r.morse = (r.morse + (ms >= 8000 ? '—' : '·')).slice(-24);
-  r._toolAt = 0;
-}
-
 // Rebuild what a run streamed before this window existed from the server's shared tail (runs.snapshot → live), so a
 // window opened mid-run starts mid-thought. Live events then carry on from here.
 function replayTail(r, events) {
@@ -167,7 +153,7 @@ function replayTail(r, events) {
       timelineDelta(r, e);
       if (e.kind === 'break') r.buf += '\n';
       else { r.buf = (r.buf + e.text).slice(-BUF); r.phase = e.kind === 'thinking' ? 'thinking' : 'acting'; }
-    } else if (e.type === 'run.tool') { toolLines(r, e); morseMark(r, e); timelineTool(r, e); recordToolActivity(S.activity, e, r); if (e.phase === 'start') r.phase = 'acting'; else if (e.phase === 'end') r.phase = 'thinking'; }
+    } else if (e.type === 'run.tool') { toolLines(r, e); timelineTool(r, e); recordToolActivity(S.activity, e, r); if (e.phase === 'start') r.phase = 'acting'; else if (e.phase === 'end') r.phase = 'thinking'; }
     else if (e.type === 'run.compacted') { r.buf += '\n⟲ context compacted\n'; timelineNote(r, '⟲ context compacted'); }
   }
 }
@@ -178,7 +164,7 @@ export function activeRuns() {
 
 function newRun(e) {
   return { id: e.run, agent: e.agent, depth: e.depth || 0, task: e.task || 0, parent_run: e.parent_run || 0, kind: e.kind || '', title: e.title || '', task_text: '', plan: null,
-    tokens_in: 0, tokens_out: 0, context: 0, window: 0, buf: '', timeline: [], started: Date.now(), phase: 'thinking', done: false, calls: 0, live: false, liveMs: LIVE_MS_DEFAULT, kb: e.kb || 0, compactions: 0, morse: '', _toolAt: 0,
+    tokens_in: 0, tokens_out: 0, context: 0, window: 0, buf: '', timeline: [], started: Date.now(), phase: 'thinking', done: false, calls: 0, live: false, liveMs: LIVE_MS_DEFAULT, kb: e.kb || 0, compactions: 0,
     chat: e.is_chat ? (e.chat_topic || '') : S.runs[e.parent_run]?.chat, // which chat a run belongs to (sub-agents inherit it)
     _baseCtx: 0, _estChars: 0 }; // context/window as of the last real run.usage, plus a live char count streamed since — see estimateLiveContext
 }
@@ -267,7 +253,6 @@ function wire() {
     const r = S.runs[e.run];
     if (!r) return;
     toolLines(r, e);
-    morseMark(r, e);
     timelineTool(r, e);
     recordToolActivity(S.activity, e, r);
     if (e.phase === 'start') {

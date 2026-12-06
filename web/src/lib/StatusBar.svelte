@@ -1,6 +1,7 @@
 <script>
   import { S, activeRuns, fmtTokens, go, ago, connStatusText } from './store.svelte.js';
   import Led from './ui/Led.svelte';
+  import Bar from './ui/Bar.svelte';
 
   const st = $derived(S.status);
   const runs = $derived(activeRuns());
@@ -14,14 +15,15 @@
   // one, rather than a permanent list of them. Reads `now` so the "Xm ago" stays fresh across a hover.
   const connTitle = $derived.by(() => { now; return S.lastConn ? `Last connection: ${S.lastConn.addr} · ${ago(S.lastConn.at)} ago` : 'No remote connections seen this session'; });
 
-  // The most-recent live run with morse marks: the status bar is global, so when several run at
-  // once the one that last made progress is the one worth watching. Same marks the chat header
-  // renders on its live-run row (a dot per tool call, a dash when it ran 8s or longer), so the
-  // two never disagree — this is just the bar version, always in view at the bottom.
-  const morseRun = $derived.by(() => {
+  // The most-recent live run with a bar: the status bar is global, so when several run at
+  // once the one that last made progress is the one worth watching. Same slim equalize bar
+  // the splash screen and the chat run rows render (it ticks at the run's live token-arrival
+  // rate, ambient through silent tool work), so the views never disagree — this is just the
+  // always-in-view-at-the-bottom version.
+  const barRun = $derived.by(() => {
     let best = null;
     for (const r of runs) {
-      if (r.done || !r.morse) continue;
+      if (r.done) continue;
       if (!best || (r.lastDeltaAt || r.started) > (best.lastDeltaAt || best.started)) best = r;
     }
     return best;
@@ -58,7 +60,7 @@
       {:else}<span class="mute" title="no tasks queued, running or waiting for an answer">tasks idle</span>{/if}
     {/if}
     {#if st && !st.pgvector}<span class="warnc" title="The pgvector extension is missing: memory search works, but compares embeddings in the app, which gets slow as memory grows.">vectors: fallback</span>{/if}
-    {#if morseRun}<span class="morsebar" title="{morseRun.agent} — each mark is a tool call, a dash ran 8s or longer">{morseRun.morse}<span class="cur">·</span></span>{/if}
+    {#if barRun}<span class="actbar" title="{barRun.agent} — the bar moves with live output"><Bar equalize live={barRun.live} liveMs={barRun.liveMs} height={3} /></span>{/if}
     <button class="wallbtn" title="Full-screen thinking wall" onclick={() => (S.wallOpen = true)}><Led state={runs.some((r) => !r.done) ? 'ok' : 'off'} live={runs.some((r) => !r.done)} size={6} /> thinking{#if runs.filter((r) => !r.done).length} · {runs.filter((r) => !r.done).length}{/if}</button>
     <span class="conn" title={connTitle}><Led state={connLed} pulse={S.conn !== 'open'} size={7} /> {connText}</span>
     <span class="clock" title="local time">{pad(now.getHours())}<span class="blink">:</span>{pad(now.getMinutes())}<span class="blink">:</span>{pad(now.getSeconds())}</span>
@@ -80,9 +82,7 @@
   .lk { background: none; border: 0; padding: 0; font-size: 10.5px; letter-spacing: 0.07em; text-transform: uppercase; } .lk:hover { color: var(--fg); }
   .wallbtn { display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; padding: 0; color: var(--fg-dim); font-size: 10.5px; letter-spacing: 0.07em; text-transform: uppercase; }
   .wallbtn:hover { color: var(--fg-hi); }
-  .morsebar { font-variant-numeric: tabular-nums; font-size: 10.5px; letter-spacing: 0.18em; color: var(--fg-faint); white-space: nowrap; max-width: 14em; overflow: hidden; }
-  .morsebar .cur { animation: morsedot 1.2s steps(1) infinite; }
-  @keyframes morsedot { 50% { opacity: 0.12; } }
+  .actbar { width: 72px; flex: none; opacity: 0.7; }
   .warnc { color: var(--warn); }
   .pausedbtn { display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; padding: 0; color: var(--err, var(--warn)); font-size: 10.5px; letter-spacing: 0.07em; text-transform: uppercase; }
   .pausedbtn:hover { color: var(--fg-hi); }

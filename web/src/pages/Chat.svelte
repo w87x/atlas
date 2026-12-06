@@ -11,6 +11,7 @@
   import ToolCall from '../lib/ToolCall.svelte';
   import AskCard from '../lib/AskCard.svelte';
   import Led from '../lib/ui/Led.svelte';
+  import Bar from '../lib/ui/Bar.svelte';
   import { artifactUrl } from '../lib/ws.js';
   import { prepareImage, imagesFrom, MAX_IMAGES } from '../lib/image.js';
   import { readFile, filesFrom, sizeText, MAX_FILES, MAX_TOTAL } from '../lib/attach.js';
@@ -348,7 +349,7 @@
             <span class="lglyph"><Glyph name={r.agent} size={12} /></span>
             <span class="lnm">{r.agent}</span>
             <span class="phase">{phaseWord(r)}</span>
-            {#if !r.done && r.morse}<span class="morsebar" title="each mark is a tool call — a dash ran 8s or longer">{r.morse}<span class="cur">·</span></span>{/if}
+            {#if !r.done}<span class="actbar" title="working — the bar moves with live output"><Bar equalize live={r.live} liveMs={r.liveMs} height={3} /></span>{/if}
             {#if r.depth > 0}<span class="subtag">subtask</span>{#if r.title}<span class="subt" title={r.title}>{r.title}</span>{/if}{/if}
             <span class="grow"></span>
             {#if r.context && r.window}<span class="ctxbar" title={`context ${fmtTokens(r.context)} of a ${fmtTokens(r.window)} window`}><span class="fill" style={`width:${Math.min(100, Math.round((r.context / r.window) * 100))}%`}></span></span>{/if}
@@ -575,11 +576,10 @@
   .lglyph { display: inline-flex; color: var(--fg-mute); }
   .lnm { color: var(--fg-dim); font-weight: 600; font-size: 11px; white-space: nowrap; }
   .phase { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--info); }
-  /* the morse bar rides next to the phase word: dim, tight, done when the run is done — the
-     blinking cursor dot is the "still working" half of the signal, the marks are its history */
-  .morsebar { font-size: 10px; letter-spacing: 0.18em; color: var(--fg-faint); white-space: nowrap; max-width: 16em; overflow: hidden; }
-  .morsebar .cur { animation: morsedot 1.2s steps(1) infinite; }
-  @keyframes morsedot { 50% { opacity: 0.12; } }
+  /* the activity bar rides next to the phase word: the same slim equalize bar the splash screen
+     uses, wired to the run's live token-arrival rate — it ticks at the real output speed while
+     the model streams and falls back to an ambient scroll through silent tool work */
+  .actbar { width: 56px; flex: none; align-self: center; opacity: 0.75; }
   .subtag { font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-faint); border: 1px solid var(--line-3); padding: 0 4px; }
   .subt { font-size: 10px; color: var(--fg-faint); white-space: nowrap; max-width: 18em; overflow: hidden; text-overflow: ellipsis; } /* what the child is doing, next to its tag */
   .grow { flex: 1; }
