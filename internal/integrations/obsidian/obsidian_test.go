@@ -53,7 +53,7 @@ func TestVaultToolsAndConfinement(t *testing.T) {
 	if !strings.Contains(string(b), "Alfama") || !strings.Contains(string(b), "- pack passport") {
 		t.Fatalf("append lost data: %s", b)
 	}
-	if _, err = call("obsidian_daily", map[string]any{"text": "- called mom"}); err != nil {
+	if _, err = call("obsidian_get_daily", map[string]any{"text": "- called mom"}); err != nil {
 		t.Fatal(err)
 	}
 	matches, _ := filepath.Glob(filepath.Join(vault, "Daily", "*.md"))

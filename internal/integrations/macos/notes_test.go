@@ -23,11 +23,11 @@ func TestNotesToolRegistration(t *testing.T) {
 		risk     tools.Risk
 		category string
 	}{
-		"notes_search": {tools.RiskRead, "notes"},
-		"notes_recent": {tools.RiskRead, "notes"},
-		"notes_read":   {tools.RiskRead, "notes"},
-		"notes_create": {tools.RiskWrite, "notes"},
-		"notes_append": {tools.RiskWrite, "notes"},
+		"notes_search":      {tools.RiskRead, "notes"},
+		"notes_list_recent": {tools.RiskRead, "notes"},
+		"notes_read":        {tools.RiskRead, "notes"},
+		"notes_create":      {tools.RiskWrite, "notes"},
+		"notes_append":      {tools.RiskWrite, "notes"},
 	}
 	for name, w := range want {
 		tool, ok := reg.Get(name)
@@ -194,7 +194,7 @@ func TestNotesRoundTripOnThisMac(t *testing.T) {
 		t.Fatalf("search must find the note by its unique prefix:\n%s", out)
 	}
 
-	out, err = runTool(t, reg, "notes_recent", map[string]any{"limit": 50}, nil)
+	out, err = runTool(t, reg, "notes_list_recent", map[string]any{"limit": 50}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

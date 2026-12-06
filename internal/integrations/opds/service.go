@@ -41,7 +41,7 @@ const (
 	// defaultSearchLimit / maxSearchLimit bound a search's result list.
 	defaultSearchLimit = 15
 	maxSearchLimit     = 40
-	// bookDetailLimit bounds how many acquisition entries opds_book renders
+	// bookDetailLimit bounds how many acquisition entries opds_get_book renders
 	// in full before pointing at opds_browse.
 	bookDetailLimit = 10
 )
@@ -54,7 +54,7 @@ var errNotConfigured = errors.New("no OPDS catalog configured — Settings → I
 
 // Service is the OPDS integration state: the settings store plus the catalog
 // root (title, shelves, search template) cached per settings generation, so
-// opds_shelves and search-template discovery cost an extra request only once
+// opds_list_shelves and search-template discovery cost an extra request only once
 // per settings change. A single Service is safe for concurrent use.
 type Service struct {
 	Settings *settings.Store

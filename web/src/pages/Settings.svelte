@@ -611,7 +611,7 @@
             <Switch bind:checked={opds.insecure_tls} label="accept self-signed certificate" />
             <Switch bind:checked={opds.allow_private} label="allow LAN addresses" />
             <div class="row"><Button variant="primary" onclick={saveOpds}>Save</Button></div>
-            <div class="sm mute">Enables the opds_search, opds_shelves, opds_browse and opds_book tools over your e-book library. Downloads come back as links — books are never fetched.</div>
+            <div class="sm mute">Enables the opds_search, opds_list_shelves, opds_browse and opds_get_book tools over your e-book library. Downloads come back as links — books are never fetched.</div>
           </Panel>
           <Panel title="Last.fm — music">
             <Field label="API key" hint="free key from last.fm → api → create an API account"><Input type="password" bind:value={lfm.api_key} /></Field>

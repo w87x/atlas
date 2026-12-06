@@ -243,7 +243,7 @@ func notesErr(err error) error {
 	case strings.Contains(msg, "(-1743)"):
 		return errors.New("automation permission for Notes was not granted (allow it in System Settings → Privacy & Security → Automation, or run once from the terminal and click Allow)")
 	case strings.Contains(msg, "(-1728)") && strings.Contains(msg, "note id"):
-		return errors.New("no note with that id — ids come from notes_search and notes_recent")
+		return errors.New("no note with that id — ids come from notes_search and notes_list_recent")
 	}
 	return err
 }
@@ -293,14 +293,14 @@ func registerNotes(reg *tools.Registry) {
 			},
 		},
 		&tools.Tool{
-			Name: "notes_recent", Category: "notes", Risk: tools.RiskRead,
+			Name: "notes_list_recent", Category: "notes", Risk: tools.RiskRead,
 			Description: "List the user's most recently modified Apple Notes, with the id for notes_read/notes_append.",
 			Params:      tools.Obj("", tools.Int("limit", "max notes (default 10, max 50)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				if err := installed(); err != nil {
 					return "", err
 				}
-				if err := tools.ConfirmIfTainted(ctx, env, "notes_recent", "your Apple Notes"); err != nil { // a page must not be able to direct reads of the user's notes
+				if err := tools.ConfirmIfTainted(ctx, env, "notes_list_recent", "your Apple Notes"); err != nil { // a page must not be able to direct reads of the user's notes
 					return "", err
 				}
 				a, err := tools.Decode[struct {
@@ -323,8 +323,8 @@ func registerNotes(reg *tools.Registry) {
 		},
 		&tools.Tool{
 			Name: "notes_read", Category: "notes", Risk: tools.RiskRead,
-			Description: "Read one Apple Note in full, as clean text. `id` is the long x-coredata:// string from notes_search or notes_recent.",
-			Params:      tools.Obj("id", tools.Str("id", "note id from notes_search/notes_recent")),
+			Description: "Read one Apple Note in full, as clean text. `id` is the long x-coredata:// string from notes_search or notes_list_recent.",
+			Params:      tools.Obj("id", tools.Str("id", "note id from notes_search/notes_list_recent")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				if err := installed(); err != nil {
 					return "", err
@@ -339,7 +339,7 @@ func registerNotes(reg *tools.Registry) {
 					return "", err
 				}
 				if strings.TrimSpace(a.ID) == "" {
-					return "", errors.New("id is required (it comes from notes_search or notes_recent)")
+					return "", errors.New("id is required (it comes from notes_search or notes_list_recent)")
 				}
 				out, err := osascript(ctx, notesReadScript, a.ID)
 				if err != nil {
@@ -379,8 +379,8 @@ func registerNotes(reg *tools.Registry) {
 		},
 		&tools.Tool{
 			Name: "notes_append", Category: "notes", Risk: tools.RiskWrite,
-			Description: "Append a paragraph to the end of an existing Apple Note. `id` is the long x-coredata:// string from notes_search or notes_recent.",
-			Params:      tools.Obj("id,text", tools.Str("id", "note id from notes_search/notes_recent"), tools.Str("text", "text to append (each line becomes a paragraph)")),
+			Description: "Append a paragraph to the end of an existing Apple Note. `id` is the long x-coredata:// string from notes_search or notes_list_recent.",
+			Params:      tools.Obj("id,text", tools.Str("id", "note id from notes_search/notes_list_recent"), tools.Str("text", "text to append (each line becomes a paragraph)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				if err := installed(); err != nil {
 					return "", err
@@ -392,7 +392,7 @@ func registerNotes(reg *tools.Registry) {
 					return "", err
 				}
 				if strings.TrimSpace(a.ID) == "" {
-					return "", errors.New("id is required (it comes from notes_search or notes_recent)")
+					return "", errors.New("id is required (it comes from notes_search or notes_list_recent)")
 				}
 				if strings.TrimSpace(a.Text) == "" {
 					return "", errors.New("text is required")

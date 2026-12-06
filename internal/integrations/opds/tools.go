@@ -36,7 +36,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 			Name: "opds_search", Category: "opds", Risk: tools.RiskRead, Untrusted: true,
 			Description: "Search the e-book library's OPDS catalog for books by title or author text. " +
 				"Each result lists title, authors, genres, a short summary and direct download links per format " +
-				"(epub, fb2, pdf…); result pages are followed up to three. opds_shelves/opds_browse explore by " +
+				"(epub, fb2, pdf…); result pages are followed up to three. opds_list_shelves/opds_browse explore by " +
 				"section instead when the catalog has no search.",
 			Params: tools.Obj("query",
 				tools.Str("query", "Title or author text to search for."),
@@ -52,7 +52,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 		},
 
 		&tools.Tool{
-			Name: "opds_shelves", Category: "opds", Risk: tools.RiskRead, Untrusted: true,
+			Name: "opds_list_shelves", Category: "opds", Risk: tools.RiskRead, Untrusted: true,
 			Description: "List the OPDS catalog's root shelves and sections (genres, authors, series…), " +
 				"each with the path to drill into with opds_browse. The first stop for \"what's in my library\" " +
 				"questions.",
@@ -69,7 +69,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 				"“More:” line when another page follows (browse that path for the next page). Empty path = " +
 				"the catalog root.",
 			Params: tools.Obj("",
-				tools.Str("path", "Path from opds_shelves/opds_browse output, or an absolute URL. Empty = catalog root."),
+				tools.Str("path", "Path from opds_list_shelves/opds_browse output, or an absolute URL. Empty = catalog root."),
 			),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				a, err := tools.Decode[opdsBrowseArgs](raw)
@@ -81,7 +81,7 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 		},
 
 		&tools.Tool{
-			Name: "opds_book", Category: "opds", Risk: tools.RiskRead, Untrusted: true,
+			Name: "opds_get_book", Category: "opds", Risk: tools.RiskRead, Untrusted: true,
 			Description: "Show one book's full record from a detail path or URL printed by opds_browse or " +
 				"opds_search: authors, genres, the whole description and every downloadable format's URL. " +
 				"The book itself is never downloaded — the URL is the deliverable.",
@@ -131,7 +131,7 @@ func (s *Service) searchTool(ctx context.Context, query string, limit int) (stri
 		return "", fmt.Errorf("OPDS catalog: %w", err)
 	}
 	if root.searchTemplate == "" {
-		return "", errors.New("the catalog does not advertise a search endpoint — use opds_shelves and opds_browse instead")
+		return "", errors.New("the catalog does not advertise a search endpoint — use opds_list_shelves and opds_browse instead")
 	}
 
 	feedURL := searchURL(root.searchTemplate, query, cfg.URL)
@@ -164,7 +164,7 @@ func (s *Service) searchTool(ctx context.Context, query string, limit int) (stri
 	return strings.TrimRight(sb.String(), "\n"), nil
 }
 
-// shelvesTool handles opds_shelves: the cached root feed's sections.
+// shelvesTool handles opds_list_shelves: the cached root feed's sections.
 func (s *Service) shelvesTool(ctx context.Context) (string, error) {
 	cfg, hc, err := s.prepare(ctx)
 	if err != nil {
@@ -249,7 +249,7 @@ func feedTitle(feed *atomFeed, feedURL string) string {
 	return feedURL
 }
 
-// bookTool handles opds_book: fetch the feed at the given detail link and
+// bookTool handles opds_get_book: fetch the feed at the given detail link and
 // render its acquisition entries in full — the whole description, every
 // format's URL. A navigation feed gets guidance instead of a book.
 func (s *Service) bookTool(ctx context.Context, detail string) (string, error) {

@@ -398,7 +398,7 @@ func RegisterTools(reg *tools.Registry, v *Vault) {
 			},
 		},
 		&tools.Tool{
-			Name: "obsidian_daily", Category: "obsidian", Risk: tools.RiskWrite,
+			Name: "obsidian_get_daily", Category: "obsidian", Risk: tools.RiskWrite,
 			Description: "Append a line/block to today's daily note (honours the vault's daily-notes settings); with no text it returns today's note.",
 			Params:      tools.Obj("", tools.Str("text", "markdown to append (omit to read)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

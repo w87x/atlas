@@ -250,7 +250,7 @@ func TestRegisterToolsFlags(t *testing.T) {
 	reg := tools.NewRegistry(d.Pool)
 	RegisterTools(reg, svc)
 
-	for _, name := range []string{"opds_search", "opds_shelves", "opds_browse", "opds_book"} {
+	for _, name := range []string{"opds_search", "opds_list_shelves", "opds_browse", "opds_get_book"} {
 		tool, ok := reg.Get(name)
 		if !ok {
 			t.Errorf("tool %s is not registered", name)
@@ -274,7 +274,7 @@ func TestRegisterToolsFlags(t *testing.T) {
 func TestShelvesListsSectionsAndCachesRoot(t *testing.T) {
 	f := newFixture(t, nil)
 
-	out := f.must("opds_shelves", nil)
+	out := f.must("opds_list_shelves", nil)
 	if !strings.Contains(out, "Test Library — shelves and sections:") {
 		t.Errorf("output missing the catalog header:\n%s", out)
 	}
@@ -289,7 +289,7 @@ func TestShelvesListsSectionsAndCachesRoot(t *testing.T) {
 	}
 
 	// The second listing is served from the cached root feed.
-	if out2 := f.must("opds_shelves", nil); out2 != out {
+	if out2 := f.must("opds_list_shelves", nil); out2 != out {
 		t.Errorf("second listing differs:\n%s", out2)
 	}
 	if n := f.roots(); n != 1 {
@@ -302,7 +302,7 @@ func TestShelvesListsSectionsAndCachesRoot(t *testing.T) {
 	if err := f.st.Set(context.Background(), settings.KeyOpds, cfg); err != nil {
 		t.Fatal(err)
 	}
-	f.must("opds_shelves", nil)
+	f.must("opds_list_shelves", nil)
 	if n := f.roots(); n != 2 {
 		t.Errorf("root fetched %d times after a settings change, want 2", n)
 	}
@@ -379,7 +379,7 @@ func TestSearchWithoutSearchEndpoint(t *testing.T) {
 		t.Errorf("err = %v, want the no-search-endpoint guidance", err)
 	}
 	// Browsing still works there.
-	if out := f.must("opds_shelves", nil); !strings.Contains(out, "No Search Catalog") {
+	if out := f.must("opds_list_shelves", nil); !strings.Contains(out, "No Search Catalog") {
 		t.Errorf("shelves should still work without search:\n%s", out)
 	}
 }
@@ -437,7 +437,7 @@ func TestBrowseAcquisitionFeedWithMore(t *testing.T) {
 
 func TestBookDetailFull(t *testing.T) {
 	f := newFixture(t, nil)
-	out := f.must("opds_book", map[string]any{"book": "/opds/detail/42"})
+	out := f.must("opds_get_book", map[string]any{"book": "/opds/detail/42"})
 
 	summary := truncateRunes(stripHTML(strings.Repeat("Blend ", 400)), detailSummaryRunes)
 	if !strings.Contains(out, summary) {
@@ -460,15 +460,15 @@ func TestBookDetailFull(t *testing.T) {
 
 func TestBookOnSectionErrorsWithGuidance(t *testing.T) {
 	f := newFixture(t, nil)
-	_, err := f.call("opds_book", map[string]any{"book": "/opds/sections/authors"})
+	_, err := f.call("opds_get_book", map[string]any{"book": "/opds/sections/authors"})
 	if err == nil || !strings.Contains(err.Error(), "is a section") || !strings.Contains(err.Error(), "opds_browse") {
 		t.Errorf("err = %v, want the browse-this-section guidance", err)
 	}
-	_, err = f.call("opds_book", map[string]any{"book": " "})
+	_, err = f.call("opds_get_book", map[string]any{"book": " "})
 	if err == nil || !strings.Contains(err.Error(), "detail path or URL") {
 		t.Errorf("blank err = %v, want the required-argument error", err)
 	}
-	_, err = f.call("opds_book", map[string]any{"book": "/opds/missing"})
+	_, err = f.call("opds_get_book", map[string]any{"book": "/opds/missing"})
 	if err == nil || !strings.Contains(err.Error(), "book feed failed") {
 		t.Errorf("404 err = %v, want the fetch failure", err)
 	}
@@ -478,7 +478,7 @@ func TestBasicAuth(t *testing.T) {
 	f := newFixture(t, func(c *settings.Opds) { c.Username, c.Password = "u", "p" })
 	f.authUser, f.authPass = "u", "p"
 
-	if out := f.must("opds_shelves", nil); !strings.Contains(out, "Test Library") {
+	if out := f.must("opds_list_shelves", nil); !strings.Contains(out, "Test Library") {
 		t.Errorf("authenticated shelves failed:\n%s", out)
 	}
 
@@ -488,7 +488,7 @@ func TestBasicAuth(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := f.call("opds_shelves", nil)
+	_, err := f.call("opds_list_shelves", nil)
 	if err == nil || !strings.Contains(err.Error(), "401") {
 		t.Errorf("bad credentials err = %v, want an HTTP 401 report", err)
 	}
@@ -500,7 +500,7 @@ func TestNotConfigured(t *testing.T) {
 	reg := tools.NewRegistry(d.Pool)
 	RegisterTools(reg, svc)
 	b, _ := json.Marshal(nil)
-	for _, name := range []string{"opds_search", "opds_shelves", "opds_browse", "opds_book"} {
+	for _, name := range []string{"opds_search", "opds_list_shelves", "opds_browse", "opds_get_book"} {
 		tool, ok := reg.Get(name)
 		if !ok {
 			t.Fatalf("%s not registered", name)
@@ -521,7 +521,7 @@ func TestConcurrentToolCalls(t *testing.T) {
 			defer wg.Done()
 			switch i % 4 {
 			case 0:
-				if _, err := f.call("opds_shelves", nil); err != nil {
+				if _, err := f.call("opds_list_shelves", nil); err != nil {
 					t.Error(err)
 				}
 			case 1:
@@ -533,7 +533,7 @@ func TestConcurrentToolCalls(t *testing.T) {
 					t.Error(err)
 				}
 			case 3:
-				if _, err := f.call("opds_book", map[string]any{"book": "/opds/detail/42"}); err != nil {
+				if _, err := f.call("opds_get_book", map[string]any{"book": "/opds/detail/42"}); err != nil {
 					t.Error(err)
 				}
 			}
