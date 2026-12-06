@@ -40,7 +40,7 @@ func call(t *testing.T, reg *tools.Registry, name string, args any) (string, err
 	// The registered set must expose the risk conventions: reads read,
 	// local writes write and are armed.
 	switch name {
-	case "watch_page", "watch_remove":
+	case "watch_read_page", "watch_remove":
 		if tl.Risk != tools.RiskWrite || !tl.Auto {
 			t.Errorf("%s: risk = %v (auto %v), want an armed local write", name, tl.Risk, tl.Auto)
 		}
@@ -72,18 +72,18 @@ func hostPath(t *testing.T, rawURL string) string {
 	return u.Host + u.Path
 }
 
-// ── watch_page ──────────────────────────────────────────────────────────────
+// ── watch_read_page ──────────────────────────────────────────────────────────────
 
 func TestWatchPageToolBaselinesImmediately(t *testing.T) {
 	f, reg := newToolFixture(t)
 	const pageURL = "/y"
-	out := mustCall(t, reg, "watch_page", map[string]any{
+	out := mustCall(t, reg, "watch_read_page", map[string]any{
 		"url": f.url(pageURL), "extract": priceExtract, "label": "Guitar", "interval_minutes": 3,
 	})
 	want := fmt.Sprintf("Now watching %s (id 1, every 5 min). Baseline value: %q — changes from here will be reported.",
 		f.url(pageURL), "$649")
 	if out != want {
-		t.Errorf("watch_page output:\n%s\nwant:\n%s", out, want)
+		t.Errorf("watch_read_page output:\n%s\nwant:\n%s", out, want)
 	}
 	row := f.watchOf(f.url(pageURL))
 	if row.LastHash == "" || row.LastValue != "$649" || row.LastChecked == nil {
@@ -94,11 +94,11 @@ func TestWatchPageToolBaselinesImmediately(t *testing.T) {
 func TestWatchPageToolBaselineFailureIsKept(t *testing.T) {
 	f, reg := newToolFixture(t)
 	f.setStatus(http.StatusForbidden)
-	out := mustCall(t, reg, "watch_page", map[string]any{"url": f.url("/denied"), "extract": priceExtract})
+	out := mustCall(t, reg, "watch_read_page", map[string]any{"url": f.url("/denied"), "extract": priceExtract})
 	want := fmt.Sprintf("Now watching %s (id 1, every 30 min). First check failed: HTTP 403 — errors never alert, but value changes after it recovers do.",
 		f.url("/denied"))
 	if out != want {
-		t.Errorf("watch_page output = %q, want %q", out, want)
+		t.Errorf("watch_read_page output = %q, want %q", out, want)
 	}
 	if row := f.watchOf(f.url("/denied")); row.LastValue != "error: HTTP 403" {
 		t.Errorf("row value = %q, want the recorded error state", row.LastValue)
@@ -109,10 +109,10 @@ func TestWatchPageToolUpdatesByURL(t *testing.T) {
 	f, reg := newToolFixture(t)
 	const pageURL = "/edit"
 	rawURL := f.url(pageURL)
-	mustCall(t, reg, "watch_page", map[string]any{"url": rawURL, "extract": priceExtract, "label": "Guitar"})
+	mustCall(t, reg, "watch_read_page", map[string]any{"url": rawURL, "extract": priceExtract, "label": "Guitar"})
 
 	// Partial edit: label and interval change, extract keeps, baseline stays.
-	out := mustCall(t, reg, "watch_page", map[string]any{"url": rawURL, "label": "SG price", "interval_minutes": 45})
+	out := mustCall(t, reg, "watch_read_page", map[string]any{"url": rawURL, "label": "SG price", "interval_minutes": 45})
 	want := fmt.Sprintf("Updated %s (id 1, every 45 min). Baseline stays: %q.", rawURL, "$649")
 	if out != want {
 		t.Errorf("update output = %q, want %q", out, want)
@@ -120,7 +120,7 @@ func TestWatchPageToolUpdatesByURL(t *testing.T) {
 
 	// Extract change: the baseline is voided and re-recorded from the new
 	// observation (a groupless pattern matches its whole span).
-	out = mustCall(t, reg, "watch_page", map[string]any{"url": rawURL, "extract": `30-day return window`})
+	out = mustCall(t, reg, "watch_read_page", map[string]any{"url": rawURL, "extract": `30-day return window`})
 	want = fmt.Sprintf("Updated %s (id 1, every 45 min). Baseline value: %q — changes from here will be reported.",
 		rawURL, "30-day return window")
 	if out != want {
@@ -130,11 +130,11 @@ func TestWatchPageToolUpdatesByURL(t *testing.T) {
 
 func TestWatchPageToolValidation(t *testing.T) {
 	f, reg := newToolFixture(t)
-	_, err := call(t, reg, "watch_page", map[string]any{"url": f.url("/x"), "extract": "([unclosed"})
+	_, err := call(t, reg, "watch_read_page", map[string]any{"url": f.url("/x"), "extract": "([unclosed"})
 	if err == nil || !strings.Contains(err.Error(), "extract pattern does not compile") {
 		t.Errorf("bad regex err = %v", err)
 	}
-	_, err = call(t, reg, "watch_page", map[string]any{"url": "ftp://example.com/x"})
+	_, err = call(t, reg, "watch_read_page", map[string]any{"url": "ftp://example.com/x"})
 	if err == nil || err.Error() != "url must start with http:// or https://" {
 		t.Errorf("scheme err = %v", err)
 	}
@@ -144,10 +144,10 @@ func TestWatchPageToolValidation(t *testing.T) {
 
 func TestWatchListToolGolden(t *testing.T) {
 	f, reg := newToolFixture(t)
-	if out := mustCall(t, reg, "watch_list", nil); out != "No pages are being watched yet. Add one with watch_page(url)." {
+	if out := mustCall(t, reg, "watch_list", nil); out != "No pages are being watched yet. Add one with watch_read_page(url)." {
 		t.Errorf("empty list = %q", out)
 	}
-	mustCall(t, reg, "watch_page", map[string]any{
+	mustCall(t, reg, "watch_read_page", map[string]any{
 		"url": f.url("/g"), "extract": priceExtract, "label": "Guitar", "interval_minutes": 5,
 	})
 	// A second, service-added watch that was never checked.
@@ -192,9 +192,9 @@ func TestWatchCheckToolReportsThePollerLine(t *testing.T) {
 	const pageURL = "/on-demand"
 	rawURL := f.url(pageURL)
 	ref := hostPath(t, rawURL)
-	mustCall(t, reg, "watch_page", map[string]any{"url": rawURL, "extract": priceExtract})
+	mustCall(t, reg, "watch_read_page", map[string]any{"url": rawURL, "extract": priceExtract})
 
-	// The watch was baselined by watch_page; a fresh value, checked now.
+	// The watch was baselined by watch_read_page; a fresh value, checked now.
 	f.setBody(productPage("In stock", "$579"))
 	out := mustCall(t, reg, "watch_check", map[string]any{"watch": "1"})
 	if want := fmt.Sprintf("$649 → $579 (-$70) at %s", ref); out != want {
@@ -213,7 +213,7 @@ func TestWatchCheckToolReportsThePollerLine(t *testing.T) {
 	if err := f.svc.poll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.hitCount(pageURL); got != 3 { // the watch_page baseline + a change check + an unchanged check
+	if got := f.hitCount(pageURL); got != 3 { // the watch_read_page baseline + a change check + an unchanged check
 		t.Errorf("page fetched %d times, want 3", got)
 	}
 }
@@ -241,7 +241,7 @@ func TestWatchCheckToolBaselineLine(t *testing.T) {
 func TestWatchCheckToolReportsErrorsQuietly(t *testing.T) {
 	f, reg := newToolFixture(t)
 	const pageURL = "/dead"
-	mustCall(t, reg, "watch_page", map[string]any{"url": f.url(pageURL), "extract": priceExtract})
+	mustCall(t, reg, "watch_read_page", map[string]any{"url": f.url(pageURL), "extract": priceExtract})
 	f.setStatus(http.StatusNotFound)
 	out := mustCall(t, reg, "watch_check", map[string]any{"watch": f.url(pageURL)})
 	if want := hostPath(t, f.url(pageURL)) + ": could not be checked: HTTP 404."; out != want {

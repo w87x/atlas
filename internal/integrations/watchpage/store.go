@@ -58,7 +58,7 @@ func normalizeInterval(minutes int) int {
 
 // addWatch stores a watch by URL — a new row, or an update of the existing
 // one. On update, an empty label, extract or zero interval keep their stored
-// values (the watch_page tool's partial edit), and only a changed extract
+// values (the watch_read_page tool's partial edit), and only a changed extract
 // voids the baseline — what the watch observes changed, so the stored
 // snapshot no longer describes it. It reports whether the row was created.
 func (s *Service) addWatch(ctx context.Context, rawURL, label, extract string, intervalMinutes int) (watch, bool, error) {

@@ -59,7 +59,7 @@ func errorObservation(err error) observation {
 // observe fetches one watch's page and pulls the watched value out of it. A
 // stored extract that no longer compiles (nothing in the tool path can store
 // one, but a hand-edited row can) also lands as an error state: it heals on
-// the next watch_page edit instead of wedging the row.
+// the next watch_read_page edit instead of wedging the row.
 func (s *Service) observe(ctx context.Context, w watch) (observation, error) {
 	text, err := s.fetchText(ctx, w.URL)
 	if err != nil {

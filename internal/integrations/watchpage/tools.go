@@ -26,14 +26,14 @@ type (
 )
 
 // RegisterTools installs the watch_* tools. The reads are RiskRead;
-// watch_page and watch_remove only write local state, so like memory's
+// watch_read_page and watch_remove only write local state, so like memory's
 // local writes they are RiskWrite armed by default. Tool output that can
 // carry page content is Untrusted: watched pages sit outside the trust
 // boundary.
 func RegisterTools(reg *tools.Registry, s *Service) {
 	reg.Register(
 		&tools.Tool{
-			Name: "watch_page", Category: "watchpage", Risk: tools.RiskWrite, Auto: true, Untrusted: true,
+			Name: "watch_read_page", Category: "watchpage", Risk: tools.RiskWrite, Auto: true, Untrusted: true,
 			Description: "Watch a web page and get alerted when it changes — back in stock, price drops, new releases. " +
 				"A deterministic checker re-fetches the page every interval_minutes (default 30, floor 5) and compares what it extracts; " +
 				"the first check only records the baseline, after that every change of the watched value is reported as a one-line diff, " +
@@ -197,7 +197,7 @@ func (s *Service) watchListTool(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if len(ws) == 0 {
-		return "No pages are being watched yet. Add one with watch_page(url).", nil
+		return "No pages are being watched yet. Add one with watch_read_page(url).", nil
 	}
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "Watched pages (%d):\n\n", len(ws))

@@ -16,7 +16,7 @@ import (
 // tools. The service underneath is deterministic and typed; the tools mostly
 // marshal flat agent input into it and render its receipts as dense plain
 // text. Output that carries row values (observed prices, statuses, listings)
-// is Untrusted like watch_page's: the rows usually come from web pages.
+// is Untrusted like watch_read_page's: the rows usually come from web pages.
 
 // RegisterTools installs the tracker_* tools. Without a database there is
 // nothing to serve, so like watchpage's RegisterTools it registers nothing
