@@ -62,7 +62,7 @@ func TestCalendarToolsTalkToTheHelper(t *testing.T) {
 	registerCalendar(reg, nil, h)
 
 	// listing: one line per event with what the model needs to act on it, and repeating/all-day flags
-	out, err := runTool(t, reg, "calendar_events", map[string]any{"from": "2026-09-22", "to": "2026-09-24", "query": "it's a \"quoted\" query\nwith a newline"}, nil)
+	out, err := runTool(t, reg, "calendar_list_events", map[string]any{"from": "2026-09-22", "to": "2026-09-24", "query": "it's a \"quoted\" query\nwith a newline"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestHelperErrorsAreReadable(t *testing.T) {
 	h, _ := fakeHelper(t, map[string]string{"events": `{"error":"access to Calendars was not granted"}`})
 	reg := tools.NewRegistry(nil)
 	registerCalendar(reg, nil, h)
-	_, err := runTool(t, reg, "calendar_events", map[string]any{}, nil)
+	_, err := runTool(t, reg, "calendar_list_events", map[string]any{}, nil)
 	if err == nil || !strings.Contains(err.Error(), "access to Calendars was not granted") {
 		t.Fatalf("%v", err)
 	}
