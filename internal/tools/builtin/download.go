@@ -235,6 +235,11 @@ func humanBytes(n int64) string {
 
 func (dl *Downloader) run(ctx context.Context, x Download, u *url.URL, dir string) {
 	if x.media && (u.Scheme == "http" || u.Scheme == "https") {
+		// native first: in-process, no yt-dlp install needed for the sites ydl covers; any
+		// refusal or failure falls through to the yt-dlp run below (see runYdl for the split)
+		if dl.runYdl(ctx, x, dir) {
+			return
+		}
 		dl.runYtdlp(ctx, x, dir)
 		return
 	}
@@ -411,7 +416,7 @@ func registerDownloads(reg *tools.Registry, d Deps) *Downloader {
 		&tools.Tool{
 			Name: "download_start", Category: "downloads", Base: true, Risk: tools.RiskWrite,
 			Description: "Download in the background and get a download id at once; the user is notified when it finishes and download_status shows real progress. " +
-				"Handles plain files (http/https natively with resume), magnet/torrent/ftp (aria2c) and VIDEO/AUDIO pages — YouTube, Rutube, VK Video, Vimeo, Twitch, Dailymotion, Bilibili and 1000+ more — through yt-dlp (chosen automatically for the well-known sites, or set media). " +
+				"Handles plain files (http/https natively with resume), magnet/torrent/ftp (aria2c) and VIDEO/AUDIO pages: YouTube, Rutube, Vimeo, Dailymotion and direct stream links download natively in-process, everything else (VK Video, Twitch, Bilibili and 1000+ more) through yt-dlp when installed (chosen automatically for the well-known sites, or set media). " +
 				"For a video use this, not a code_shell yt-dlp: progress, resume and notification come built in. Probe first with media_probe to see title, duration and the available formats, then pick quality (a height from that list, or audio for sound only); set subtitles to fetch English subs too. " +
 				"Set playlist to fetch a whole playlist/season page and playlist_items to take a slice of it (\"1:5\", \"3:7,10\", \"2:\" — from entry 2 through the last); filename can be a folder for media.",
 			Params: tools.Obj("url", tools.Str("url", "http(s)/ftp/magnet URL, or a video page"), tools.Str("filename", "optional file name or absolute path inside a writable root (a folder when downloading media)"),

@@ -307,8 +307,12 @@ func playlistSummary(info ytInfo) string {
 	return sb.String()
 }
 
-// probeMedia runs the yt-dlp -J probe and returns the condensed answer.
+// probeMedia answers the condensed media info: natively when the ydl engine knows the site
+// (in-process, no yt-dlp install needed), otherwise through the yt-dlp -J probe.
 func probeMedia(ctx context.Context, rawURL string) (string, error) {
+	if info, ok := probeYdl(ctx, rawURL); ok {
+		return condenseMediaInfo(*info), nil
+	}
 	bin, err := ytDlpBin()
 	if err != nil {
 		return "", errors.New("media_probe needs yt-dlp installed (brew install yt-dlp or pip install yt-dlp)")
