@@ -56,6 +56,8 @@ github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu
 github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD981Nm4B6U=
 github.com/w87x/ydl v0.3.0 h1:KoaQvLyJAflx5DfuyR5vIyFbqHZaIk/J4Wr7ZEw3EPk=
 github.com/w87x/ydl v0.3.0/go.mod h1:xuhGeu3rEddjsEQ+s1TQoM+Ypi21QGdrmAOSmeCeRKE=
+github.com/w87x/ydl v0.4.0 h1:9VPb8KtkfwfYl90MOZiL7ZApAVowTznOaaszaFzO4Bw=
+github.com/w87x/ydl v0.4.0/go.mod h1:xuhGeu3rEddjsEQ+s1TQoM+Ypi21QGdrmAOSmeCeRKE=
 golang.org/x/crypto v0.0.0-20210421170649-83a5a9bb288b/go.mod h1:T9bdIzuCu7OtxOm1hfPfRQxPLYneinmdGuTeoZ9dtd4=
 golang.org/x/crypto v0.57.0 h1:3ZVCjf8Ggz7zneR/EHRVx68Ctf+2pmIMP2UFhh9cC6M=
 golang.org/x/crypto v0.57.0/go.mod h1:Fdz0i5U6CoizGwLda9DttjSk6qlZo25zYNtR+ycvuZA=

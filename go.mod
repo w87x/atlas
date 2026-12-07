@@ -10,7 +10,7 @@ require (
 	github.com/go-pdf/fpdf v0.9.0
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/ledongthuc/pdf v0.0.0-20261125152515-e8918f005efa
-	github.com/w87x/ydl v0.3.0
+	github.com/w87x/ydl v0.4.0
 	golang.org/x/net v0.59.0
 )
 
