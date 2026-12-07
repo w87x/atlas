@@ -26,6 +26,8 @@ export const THEMES = [
   { id: 'obsidian', family: 'mineral', name: 'Obsidian', blurb: 'volcanic glass: neutral greys, cool cyan', swatch: ['#060606', '#d4d4d8', '#5b5e66', '#44d9e6'] },
   { id: 'hud', family: 'avionics', name: 'HUD', blurb: 'phosphor green symbology on cockpit glass', swatch: ['#020606', '#3dff8f', '#ffb347', '#ff5a4d'] },
   { id: 'nixie', family: 'electronics', name: 'Nixie', blurb: 'neon digits glowing in glass tubes on a dark faceplate', swatch: ['#0a0605', '#ff8f3f', '#57e0a8', '#ff6a52'] },
+  { id: 'copper', family: 'electronics', name: 'Copper', blurb: 'bare board: solder-mask green, copper traces, silkscreen white', swatch: ['#071009', '#dba57c', '#dde6dd', '#ff5a4d'] },
+  { id: 'valve', family: 'electronics', name: 'Valve', blurb: 'violet glass over an amber filament, warm and glowing', swatch: ['#0b0608', '#c99bf2', '#ffb054', '#ff5a4d'] },
 ];
 // names used by earlier versions
 const LEGACY = { terminal: 'emerald', cobalt: 'cobaltite' };

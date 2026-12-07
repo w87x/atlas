@@ -571,3 +571,115 @@ body::after {
     var(--bg);
   background-attachment: fixed;
 }
+
+/* ── Copper ─ a bare circuit board before the case goes on: matte solder-mask green ground, copper
+   traces at the board angles, silkscreen-white labels, gold vias catching the light ── */
+:root[data-theme='copper'] {
+  --rgb-fg: 219 165 124;
+  --rgb-accent: 221 230 221;
+  --rgb-attn: 255 90 77;
+  --rgb-warn: 255 230 109;
+
+  --bg: #071009;
+  --bg-1: #0b1810;
+  --bg-2: #102016;
+  --bg-3: #16301f;
+  --bg-4: #1d3f29;
+  --line: #12291a;
+  --line-2: #1f4a2c;
+  --line-3: #2f6b40;
+
+  --fg: #dba57c;
+  --fg-hi: #ffe6cf;
+  --fg-dim: #b9845e;
+  --fg-mute: #916646;
+  --fg-faint: #5f4530;
+
+  --ico: #8fa898;
+  --ico-hi: #c2d4c4;
+
+  /* the accent is silkscreen white — the printing on the board — which no other theme carries */
+  --accent: #dde6dd;
+  --accent-hi: #f2f7f2;
+  --accent-dim: #8fa893;
+  --accent-bg: #14231b;
+
+  --attn: #ff5a4d;
+  --attn-hi: #ff9b93;
+  --attn-dim: #a83a31;
+  --attn-bg: #230b09;
+
+  --warn: #ffe66d;
+  --warn-dim: #a89c40;
+  --warn-bg: #1d1b07;
+}
+:root[data-theme='copper'] body {
+  background:
+    /* copper traces running at the two board angles */
+    repeating-linear-gradient(45deg, transparent 0 118px, rgb(219 165 124 / 0.045) 118px 119px),
+    repeating-linear-gradient(135deg, transparent 0 178px, rgb(219 165 124 / 0.035) 178px 179px),
+    /* gold vias catching the light */
+    radial-gradient(circle at 22% 28%, rgb(240 192 96 / 0.10) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 71% 61%, rgb(240 192 96 / 0.08) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 47% 84%, rgb(240 192 96 / 0.07) 0 1.5px, transparent 2.5px),
+    /* a sheen across the mask */
+    radial-gradient(ellipse 85% 50% at 50% -12%, rgb(120 200 140 / 0.07), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* ── Valve ─ a vacuum tube at idle: violet glass lit from within, an amber filament glowing at the
+   bottom of the envelope ── */
+:root[data-theme='valve'] {
+  --rgb-fg: 201 155 242;
+  --rgb-accent: 255 176 84;
+  --rgb-attn: 255 90 77;
+  --rgb-warn: 255 230 109;
+
+  --bg: #0b0608;
+  --bg-1: #120a10;
+  --bg-2: #1a0e16;
+  --bg-3: #26141f;
+  --bg-4: #341a2a;
+  --line: #241220;
+  --line-2: #3d1f35;
+  --line-3: #5a2e4d;
+
+  --fg: #c99bf2;
+  --fg-hi: #ecd9ff;
+  --fg-dim: #a378d1;
+  --fg-mute: #8057ab;
+  --fg-faint: #563a75;
+
+  --ico: #ab8fbe;
+  --ico-hi: #d6c3e2;
+
+  /* violet glass carries the text; the filament amber is the accent — warmer than Tanzanite blue
+     or Amethyst aqua, which keeps the three violet themes apart */
+  --accent: #ffb054;
+  --accent-hi: #ffd6a0;
+  --accent-dim: #b57732;
+  --accent-bg: #241608;
+
+  --attn: #ff5a4d;
+  --attn-hi: #ff9b93;
+  --attn-dim: #a83a31;
+  --attn-bg: #230b09;
+
+  --warn: #ffe66d;
+  --warn-dim: #a89c40;
+  --warn-bg: #1d1b07;
+}
+:root[data-theme='valve'] body {
+  background:
+    /* two envelopes of violet glass */
+    radial-gradient(ellipse 7% 42% at 30% 24%, rgb(190 130 250 / 0.12), transparent 70%),
+    radial-gradient(ellipse 7% 46% at 66% 60%, rgb(170 120 240 / 0.10), transparent 70%),
+    /* the filaments inside them, near the bottom of each envelope */
+    radial-gradient(ellipse 3% 6% at 30% 42%, rgb(255 176 84 / 0.14), transparent 70%),
+    radial-gradient(ellipse 3% 6% at 66% 78%, rgb(255 176 84 / 0.12), transparent 70%),
+    /* panel light from above */
+    radial-gradient(ellipse 90% 40% at 50% -10%, rgb(180 130 240 / 0.05), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
