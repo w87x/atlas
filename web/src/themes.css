@@ -410,3 +410,91 @@ body::after {
   pointer-events: none;
   background: linear-gradient(105deg, transparent 38%, rgb(185 205 255 / 0.055) 47%, rgb(225 235 255 / 0.08) 50%, rgb(185 205 255 / 0.055) 53%, transparent 62%);
 }
+
+/* ═══ Avionics family ═══ a jet fighter at night. The family owns the parts of the design language that
+   are not colour: the LEDs become square annunciator lamps that blink hard on and off (a cockpit tells
+   with light, not with a soft swell), and the texture becomes a graticule (textures.js). The theme below
+   owns the colours. */
+
+:root[data-family='avionics'] .led { border-radius: 1px; } /* annunciator lamps are square, not round dots */
+/* the annunciator blink: full bright, full dark, a hard step — the way a caution lamp actually behaves.
+   Filter and shadow only, so the lamp keeps its colour semantics (ok green, warn yellow, error red). */
+:root[data-family='avionics'] .led.pulse { animation: avionics-blink 1.4s linear infinite; }
+:root[data-family='avionics'] .led.error.pulse { animation-duration: 0.85s; } /* master caution blinks faster */
+:root[data-family='avionics'] .led.live { animation: avionics-blink var(--live-ms, 750ms) linear infinite; }
+:root[data-family='avionics'] .led.off { animation: none !important; } /* out lamps are out — beats the scoped pulse rules above */
+@keyframes avionics-blink {
+  0%, 54% { filter: brightness(1.2); box-shadow: 0 0 5px currentColor, 0 0 14px color-mix(in srgb, currentColor 70%, transparent); }
+  55%, 100% { filter: brightness(0.35); box-shadow: 0 0 2px currentColor; }
+}
+@media (prefers-reduced-motion: reduce) { :root[data-family='avionics'] .led { animation: none !important; } }
+
+/* ── HUD ─ the classic picture: phosphor green symbology projected on cockpit glass, amber caution
+   lamps, a red master caution ── */
+:root[data-theme='hud'] {
+  --rgb-fg: 61 255 143;
+  --rgb-accent: 255 179 71;
+  --rgb-attn: 255 90 77;
+  --rgb-warn: 255 230 109;
+
+  --bg: #020606;
+  --bg-1: #050d0c;
+  --bg-2: #091614;
+  --bg-3: #0d211e;
+  --bg-4: #12302b;
+  --line: #0f2822;
+  --line-2: #1a4a3c;
+  --line-3: #26705c;
+
+  --fg: #3dff8f;
+  --fg-hi: #ccffe4;
+  --fg-dim: #2acc76;
+  --fg-mute: #1f9c5b;
+  --fg-faint: #146b3f;
+
+  --ico: #58c4b8;
+  --ico-hi: #8fe0d6;
+
+  /* amber is the accent here (caution lamps, the working parts of the panel), so attention moves to the
+     red of a master caution annunciator */
+  --accent: #ffb347;
+  --accent-hi: #ffd699;
+  --accent-dim: #b57a2a;
+  --accent-bg: #221503;
+
+  --attn: #ff5a4d;
+  --attn-hi: #ff9b93;
+  --attn-dim: #a83a31;
+  --attn-bg: #230b09;
+
+  --warn: #ffe66d;
+  --warn-dim: #a89c40;
+  --warn-bg: #1d1b07;
+
+  /* standby lamps read as the blue of cockpit floodlights, apart from the amber accent */
+  --info: #56b4ff;
+}
+:root[data-theme='hud'] body {
+  background:
+    /* the combiner glass: the field the symbology projects onto, brighter ahead of the eye */
+    radial-gradient(ellipse 68% 52% at 50% 42%, rgb(61 255 143 / 0.05), transparent 70%),
+    /* glass edge light from above, instrument glow from below right */
+    radial-gradient(ellipse 90% 40% at 50% -10%, rgb(61 255 143 / 0.08), transparent 60%),
+    radial-gradient(ellipse 55% 45% at 104% 104%, rgb(255 179 71 / 0.07), transparent 62%),
+    var(--bg);
+  background-attachment: fixed;
+}
+/* the HUD itself: a horizon line across the glass with pitch ticks crossing it, masked to a thin band so
+   it stays symbology and never becomes a stripe across the page */
+:root[data-theme='hud'] body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, transparent calc(50vh - 1px), rgb(61 255 143 / 0.11) calc(50vh - 1px), rgb(61 255 143 / 0.11) calc(50vh + 1px), transparent calc(50vh + 1px)),
+    repeating-linear-gradient(to right, rgb(61 255 143 / 0.07) 0 1px, transparent 1px 56px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent calc(50vh - 6px), #000 calc(50vh - 6px), #000 calc(50vh + 6px), transparent calc(50vh + 6px));
+  mask-image: linear-gradient(to bottom, transparent calc(50vh - 6px), #000 calc(50vh - 6px), #000 calc(50vh + 6px), transparent calc(50vh + 6px));
+}

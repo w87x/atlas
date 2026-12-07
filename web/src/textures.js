@@ -33,7 +33,21 @@ export function paintTexture(theme = currentTheme(), mode = document.documentEle
   root.style.setProperty('--tex-repeat', 'repeat');
 }
 
+// the Avionics pattern: minor lines every cell, majors every fourth — the same tile size as the grid,
+// so switching family never moves the page rhythm, only its character
+function graticule() {
+  const s = 19, n = 12, W = s * n;
+  let minor = '', major = '';
+  for (let i = 0; i < n; i++) {
+    const p = i * s;
+    if (i % 4 === 0) major += `M${p},0V${W}M0,${p}H${W}`;
+    else minor += `M${p},0V${W}M0,${p}H${W}`;
+  }
+  return { url: svgUrl(`<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${W}'><path d='${minor}' stroke='white' stroke-width='0.5' opacity='0.45' fill='none'/><path d='${major}' stroke='white' stroke-width='0.9' opacity='0.9' fill='none'/></svg>`), size: `${W}px ${W}px` };
+}
+
 // A family brings its own pattern; the minerals grid is the default every family falls back to.
 function familyPattern(family) {
+  if (family === 'avionics') return graticule();
   return grid();
 }

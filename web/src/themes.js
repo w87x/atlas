@@ -10,6 +10,7 @@ import { paintTexture } from './textures.js';
 
 export const FAMILIES = [
   { id: 'mineral', name: 'Minerals', blurb: 'gemstones and stone — the original language' },
+  { id: 'avionics', name: 'Avionics', blurb: 'jet fighter glass: HUD symbology, annunciator lamps, cockpit night' },
 ];
 
 export const THEMES = [
@@ -22,6 +23,7 @@ export const THEMES = [
   { id: 'aquamarine', family: 'mineral', name: 'Aquamarine', blurb: 'clear sea-water, light drifting through it', swatch: ['#021416', '#7fe8f2', '#1c6b70', '#7aa8ff'] },
   { id: 'moonstone', family: 'mineral', name: 'Moonstone', blurb: 'milky blue-white with a slow floating sheen', swatch: ['#090c14', '#d6def5', '#5a6b96', '#8fa8ff'] },
   { id: 'obsidian', family: 'mineral', name: 'Obsidian', blurb: 'volcanic glass: neutral greys, cool cyan', swatch: ['#060606', '#d4d4d8', '#5b5e66', '#44d9e6'] },
+  { id: 'hud', family: 'avionics', name: 'HUD', blurb: 'phosphor green symbology on cockpit glass', swatch: ['#020606', '#3dff8f', '#ffb347', '#ff5a4d'] },
 ];
 // names used by earlier versions
 const LEGACY = { terminal: 'emerald', cobalt: 'cobaltite' };
