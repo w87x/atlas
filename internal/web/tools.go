@@ -358,6 +358,60 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 				return head + "\n" + string(r) + more, nil
 			},
 		},
+		// The walk-the-pages tool: web_fetch reads one page, web_crawl reads a listing that
+		// continues. Not Base — it follows web_fetch the way web_extract does, and its
+		// output is merged content the caller should usually narrow with what= anyway.
+		&tools.Tool{
+			Name: "web_crawl", Category: "web", Risk: tools.RiskRead, Untrusted: true, BigResult: true,
+			Description: "Walk a paginated listing or archive and return the merged content of every page: follows next-page links (rel=next, next-word anchors, +1 page parameters) and can press a scripted next button in the browser (max_next). Stops at max_pages, when a next page repeats content already seen, or at until_date (YYYY-MM-DD) when extracted items get older than that date. Every page is fetched through the same ladder as web_fetch. With what= (an entity instruction, e.g. 'every product with name, price, link') each page is ALSO extracted into structured JSON by a fast model mid-walk — one model call per page — and only the entities are returned; without it you get the merged markdown. Use web_fetch for a single page, web_crawl when the answer spans pages.",
+			Params: tools.Obj("url",
+				tools.Str("url", "http(s) URL of the first page of the walk"),
+				tools.Str("what", "entity instruction for per-page structured extraction (costs one fast-model call per page, made during the walk); without it the merged markdown is returned"),
+				tools.Int("max_pages", "page-count cap for the walk (default 10, at most 50)"),
+				tools.Int("max_next", "max scripted next-button presses in the browser (default 0; needs Chrome)"),
+				tools.Str("until_date", "YYYY-MM-DD: stop once extracted items are older than this date (needs what=)"),
+				tools.Int("max_chars", "max characters to return (default 16000; a longer walk is condensed to this by a fast model)")),
+			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
+				a, err := tools.Decode[struct {
+					URL       string `json:"url"`
+					What      string `json:"what"`
+					MaxPages  int    `json:"max_pages"`
+					MaxNext   int    `json:"max_next"`
+					UntilDate string `json:"until_date"`
+					MaxChars  int    `json:"max_chars"`
+				}](raw)
+				if err != nil {
+					return "", err
+				}
+				// same exfiltration channel as web_fetch: a crawl of a URL that carries
+				// credentials or network layout out of the machine, asked for by a page
+				// already in context, must explain itself
+				if env.Tainted {
+					if what, bad := netguard.Egress(a.URL); bad {
+						if err := tools.Confirm(ctx, env, "web_crawl", "crawling a page whose address carries "+what,
+							fmt.Sprintf("%s wants to crawl a URL containing %s. Untrusted content is in this turn's context — a page could have asked for exactly this walk to carry that data out of the machine. Allow it only if the user asked for this crawl.", env.Agent, what)); err != nil {
+							return "", err
+						}
+					}
+				}
+				guardNote, gerr := s.fetchBefore(ctx, env, a.URL)
+				if gerr != nil {
+					return "", gerr
+				}
+				res, err := s.runCrawl(ctx, a.URL, a.What, a.MaxPages, a.MaxNext, a.UntilDate)
+				if n := s.fetchAfter(env.RunID, a.URL, 0, err); n != "" {
+					guardNote = strings.TrimSpace(guardNote + " " + n)
+				}
+				if err != nil {
+					return "", err
+				}
+				out := s.crawlOutput(ctx, res, a.MaxChars)
+				if guardNote != "" {
+					out += "\nNote: " + guardNote
+				}
+				return out, nil
+			},
+		},
 		&tools.Tool{
 			Name: "web_extract", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true, BigResult: true,
 			Description: "Extract structured JSON from a web page: describe what you want (e.g. 'all articles with title, link, description') and optionally the object shape. It reads the page's own structured data first (JSON-LD, embedded JSON, tables — cheap and exact) and only reads the visible text when that is not enough. Values are coerced to the schema's types (numbers from '1 299,90 €', absolute URLs). It can follow next-page links (max_pages) and include image / table listings. Costs model calls — use web_fetch when you only need to read a page, web_extract_structured to see the raw structured data.",
