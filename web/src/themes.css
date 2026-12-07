@@ -473,6 +473,12 @@ body::after {
 
   /* standby lamps read as the blue of cockpit floodlights, apart from the amber accent */
   --info: #56b4ff;
+
+  /* panels are the instrument glass: flatter, darker, a fine scanline etch —
+     the combiner you read the symbology through, not the mineral glass */
+  --panel-bg:
+    repeating-linear-gradient(to bottom, transparent 0 3px, rgb(61 255 143 / 0.02) 3px 4px),
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-2) 88%, transparent), color-mix(in srgb, var(--bg-1) 82%, transparent));
 }
 :root[data-theme='hud'] body {
   background:
@@ -557,6 +563,12 @@ body::after {
   --warn: #ffdc6d;
   --warn-dim: #a3873a;
   --warn-bg: #1d1607;
+
+  /* panels are the faceplate the tubes sit in: warm glass with the perfboard
+     dot grid bleeding through from the bench underneath */
+  --panel-bg:
+    radial-gradient(rgb(255 138 56 / 0.03) 0 0.8px, transparent 0.9px) 0 0 / 19px 19px,
+    linear-gradient(155deg, color-mix(in srgb, var(--bg-2) 82%, transparent), color-mix(in srgb, var(--bg-1) 70%, transparent) 55%, color-mix(in srgb, var(--bg-1) 78%, transparent));
 }
 :root[data-theme='nixie'] body {
   background:
@@ -612,6 +624,12 @@ body::after {
   --warn: #ffe66d;
   --warn-dim: #a89c40;
   --warn-bg: #1d1b07;
+
+  /* panels are board areas: the glass with a faint copper hatch, as if the
+     traces ran under the solder mask the panel is made of */
+  --panel-bg:
+    repeating-linear-gradient(45deg, transparent 0 11px, rgb(219 165 124 / 0.028) 11px 12px),
+    linear-gradient(155deg, color-mix(in srgb, var(--bg-2) 82%, transparent), color-mix(in srgb, var(--bg-1) 70%, transparent) 55%, color-mix(in srgb, var(--bg-1) 78%, transparent));
 }
 :root[data-theme='copper'] body {
   background:
@@ -669,6 +687,12 @@ body::after {
   --warn: #ffe66d;
   --warn-dim: #a89c40;
   --warn-bg: #1d1b07;
+
+  /* panels sit above the tubes: violet glass, warm at the bottom edge where
+     the filament light reaches up into them */
+  --panel-bg:
+    linear-gradient(to top, rgb(255 176 84 / 0.05), transparent 18%),
+    linear-gradient(155deg, color-mix(in srgb, var(--bg-2) 82%, transparent), color-mix(in srgb, var(--bg-1) 70%, transparent) 55%, color-mix(in srgb, var(--bg-1) 78%, transparent));
 }
 :root[data-theme='valve'] body {
   background:
