@@ -2,20 +2,36 @@ import { paintTexture } from './textures.js';
 
 // Colour themes. The tokens live in app.css (default "emerald") and themes.css; this picks one, remembers it
 // on this device, and applies it before the app mounts so there is no flash of the default colours.
+//
+// A theme belongs to a family, and the family owns the design language — the texture pattern, the LED
+// behaviour, the shape of the background art — while the theme itself is a colour variant of that language.
+// Minerals is the original: glass panels, a plain grid, round LEDs that swell softly. Avionics is a jet
+// fighter at night: HUD symbology in the glass, a graticule, square annunciator lamps that blink hard.
+
+export const FAMILIES = [
+  { id: 'mineral', name: 'Minerals', blurb: 'gemstones and stone — the original language' },
+];
+
 export const THEMES = [
-  { id: 'emerald', name: 'Emerald', blurb: 'mint on black — the original', swatch: ['#030806', '#3ee8a6', '#4499ee', '#ff9900'] },
-  { id: 'tanzanite', name: 'Tanzanite', blurb: 'blue-violet gemstone, a galaxy in a pocket', swatch: ['#04021a', '#a99bff', '#4fb4ff', '#ff48c8'] },
-  { id: 'cobaltite', name: 'Cobaltite', blurb: 'blue and silver, orange accent', swatch: ['#030914', '#c4d2e6', '#26518f', '#ff8a1f'] },
-  { id: 'amber', name: 'Amber', blurb: 'honey resin with a warm glow', swatch: ['#0d0702', '#ffb347', '#a8661f', '#5eb8ff'] },
-  { id: 'amethyst', name: 'Amethyst', blurb: 'lilac crystal, magenta depth', swatch: ['#0b0414', '#d3a6ff', '#7c3dd6', '#5ee0c8'] },
-  { id: 'opal', name: 'Opal', blurb: 'pale stone, slowly moving flashes of colour', swatch: ['#060a11', '#bfe9ee', '#4a7d97', '#ff9ee0'] },
-  { id: 'aquamarine', name: 'Aquamarine', blurb: 'clear sea-water, light drifting through it', swatch: ['#021416', '#7fe8f2', '#1c6b70', '#7aa8ff'] },
-  { id: 'moonstone', name: 'Moonstone', blurb: 'milky blue-white with a slow floating sheen', swatch: ['#090c14', '#d6def5', '#5a6b96', '#8fa8ff'] },
-  { id: 'obsidian', name: 'Obsidian', blurb: 'volcanic glass: neutral greys, cool cyan', swatch: ['#060606', '#d4d4d8', '#5b5e66', '#44d9e6'] },
+  { id: 'emerald', family: 'mineral', name: 'Emerald', blurb: 'mint on black — the original', swatch: ['#030806', '#3ee8a6', '#4499ee', '#ff9900'] },
+  { id: 'tanzanite', family: 'mineral', name: 'Tanzanite', blurb: 'blue-violet gemstone, a galaxy in a pocket', swatch: ['#04021a', '#a99bff', '#4fb4ff', '#ff48c8'] },
+  { id: 'cobaltite', family: 'mineral', name: 'Cobaltite', blurb: 'blue and silver, orange accent', swatch: ['#030914', '#c4d2e6', '#26518f', '#ff8a1f'] },
+  { id: 'amber', family: 'mineral', name: 'Amber', blurb: 'honey resin with a warm glow', swatch: ['#0d0702', '#ffb347', '#a8661f', '#5eb8ff'] },
+  { id: 'amethyst', family: 'mineral', name: 'Amethyst', blurb: 'lilac crystal, magenta depth', swatch: ['#0b0414', '#d3a6ff', '#7c3dd6', '#5ee0c8'] },
+  { id: 'opal', family: 'mineral', name: 'Opal', blurb: 'pale stone, slowly moving flashes of colour', swatch: ['#060a11', '#bfe9ee', '#4a7d97', '#ff9ee0'] },
+  { id: 'aquamarine', family: 'mineral', name: 'Aquamarine', blurb: 'clear sea-water, light drifting through it', swatch: ['#021416', '#7fe8f2', '#1c6b70', '#7aa8ff'] },
+  { id: 'moonstone', family: 'mineral', name: 'Moonstone', blurb: 'milky blue-white with a slow floating sheen', swatch: ['#090c14', '#d6def5', '#5a6b96', '#8fa8ff'] },
+  { id: 'obsidian', family: 'mineral', name: 'Obsidian', blurb: 'volcanic glass: neutral greys, cool cyan', swatch: ['#060606', '#d4d4d8', '#5b5e66', '#44d9e6'] },
 ];
 // names used by earlier versions
 const LEGACY = { terminal: 'emerald', cobalt: 'cobaltite' };
 const KEY = 'assistant.theme';
+
+// The family a theme id belongs to; unknown ids fall back to the original language.
+export function familyOf(id) {
+  const t = THEMES.find((x) => x.id === id);
+  return t ? t.family : 'mineral';
+}
 
 export function currentTheme() {
   try { let t = JSON.parse(localStorage.getItem(KEY)); t = LEGACY[t] || t; if (THEMES.some((x) => x.id === t)) return t; } catch {}
@@ -26,6 +42,7 @@ export function applyTheme(id, save = true) {
   id = LEGACY[id] || id;
   if (!THEMES.some((x) => x.id === id)) id = 'emerald';
   const root = document.documentElement;
+  root.dataset.family = familyOf(id); // the design language: texture, LEDs, background art style
   if (id === 'emerald') delete root.dataset.theme; else root.dataset.theme = id; // Emerald is the base tokens in app.css
   // the browser chrome (iOS status bar, tab strip) follows the page background
   const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
@@ -36,7 +53,8 @@ export function applyTheme(id, save = true) {
   return id;
 }
 
-// Texture: the plain "grid" over a subtle colour wash (the default), or "none". Remembered per device.
+// Texture: the family pattern (the graticule for Avionics, the plain grid otherwise) over a subtle colour
+// wash (the default), or "none". Remembered per device.
 export const TEXTURES = [{ id: 'grid', name: 'Grid' }, { id: 'none', name: 'None' }];
 const TKEY = 'assistant.texture';
 const LEGACY_TEXTURE = { mineral: 'grid' }; // name used by earlier versions
