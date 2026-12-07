@@ -18,11 +18,12 @@ import (
 	"time"
 
 	cdpbrowser "github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/network"
-	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/chromedp/chromedp/remote"
 
 	"atlas/internal/netguard"
 	"atlas/internal/settings"
@@ -149,7 +150,8 @@ func (m *Manager) launch(cfg settings.Browser) error {
 	var alloc context.Context
 	var acancel context.CancelFunc
 	if cfg.RemoteURL != "" {
-		alloc, acancel = chromedp.NewRemoteAllocator(context.Background(), cfg.RemoteURL)
+		// the remote allocator moved to its own package in chromedp v0.24
+		alloc, acancel = remote.NewAllocator(context.Background(), cfg.RemoteURL)
 	} else {
 		bin := m.chromeBin(cfg)
 		if bin == "" {
@@ -179,9 +181,10 @@ func (m *Manager) launch(cfg settings.Browser) error {
 	}
 	bctx, bcancel := chromedp.NewContext(alloc)
 	// The first Run starts the browser and its lifetime is tied to that context, so the
-	// startup timeout is a watchdog rather than a derived context.
+	// startup timeout is a watchdog rather than a derived context. Do with no steps is
+	// the v0.24 idiom for "start it": Run needs an action, Do accepts none.
 	watchdog := time.AfterFunc(45*time.Second, bcancel)
-	err := chromedp.Run(bctx)
+	err := chromedp.Do(bctx)
 	watchdog.Stop()
 	if err != nil {
 		bcancel()
@@ -239,11 +242,13 @@ func (m *Manager) guardLocation(ctx context.Context) error {
 		return nil
 	}
 	var loc string
-	if err := chromedp.Run(ctx, chromedp.Location(&loc)); err != nil {
+	if l, err := chromedp.Run(ctx, chromedp.Location()); err != nil {
 		return err
+	} else {
+		loc = l
 	}
 	if err := netguard.CheckURL(ctx, loc); err != nil {
-		_ = chromedp.Run(ctx, chromedp.Navigate("about:blank"))
+		_ = chromedp.Do(ctx, chromedp.Navigate("about:blank"))
 		return fmt.Errorf("navigation ended on a blocked address: %w", err)
 	}
 	return nil
@@ -262,7 +267,7 @@ func (m *Manager) Render(ctx context.Context, rawURL, waitSelector string, wait 
 	m.mu.Unlock()
 	tabCtx, cancel := chromedp.NewContext(bctx)
 	defer cancel()
-	if err := chromedp.Run(tabCtx); err != nil { // allocate the tab before deriving timeouts
+	if err := chromedp.Do(tabCtx); err != nil { // allocate the tab before deriving timeouts
 		return "", fmt.Errorf("open tab: %w", err)
 	}
 	tctx, cancelT := context.WithTimeout(tabCtx, 50*time.Second)
@@ -280,17 +285,17 @@ func (m *Manager) Render(ctx context.Context, rawURL, waitSelector string, wait 
 	if wait <= 0 {
 		wait = 900 * time.Millisecond
 	}
-	var out string
-	err := chromedp.Run(tctx,
+	err := chromedp.Do(tctx,
 		chromedp.Navigate(rawURL),
-		chromedp.WaitReady(waitSelector, chromedp.ByQuery),
+		chromedp.WaitReady(waitSelector),
 		chromedp.Sleep(wait),
 	)
 	if err == nil {
 		err = m.guardLocation(tctx)
 	}
+	var out string
 	if err == nil {
-		err = chromedp.Run(tctx, chromedp.OuterHTML("html", &out, chromedp.ByQuery))
+		out, err = chromedp.Run(tctx, chromedp.OuterHTML("html"))
 	}
 	if err != nil {
 		return "", fmt.Errorf("render %s: %w", rawURL, err)
@@ -331,20 +336,6 @@ func (m *Manager) Capture(ctx context.Context, rawURL, waitSelector string, wait
 	}
 	bctx := m.browser
 	m.mu.Unlock()
-	tabCtx, cancel := chromedp.NewContext(bctx)
-	defer cancel()
-	if err := chromedp.Run(tabCtx); err != nil {
-		return "", cp, fmt.Errorf("open tab: %w", err)
-	}
-	tctx, cancelT := context.WithTimeout(tabCtx, 70*time.Second)
-	defer cancelT()
-	go func() {
-		select {
-		case <-ctx.Done():
-			cancelT()
-		case <-tctx.Done():
-		}
-	}()
 	type pending struct {
 		id     network.RequestID
 		url    string
@@ -353,7 +344,9 @@ func (m *Manager) Capture(ctx context.Context, rawURL, waitSelector string, wait
 	var mu sync.Mutex
 	var pend []pending
 	seenMedia := map[string]bool{}
-	chromedp.ListenTarget(tctx, func(ev any) {
+	// v0.24 replaced ListenTarget with a context option: the listener rides on the
+	// tab context itself. It is set before the first action so no early response escapes.
+	tabCtx, cancel := chromedp.NewContext(bctx, chromedp.WithListener(func(ev any) {
 		e, ok := ev.(*network.EventResponseReceived)
 		if !ok || e.Response == nil {
 			return
@@ -371,7 +364,20 @@ func (m *Manager) Capture(ctx context.Context, rawURL, waitSelector string, wait
 		case strings.Contains(mime, "json") && (e.Type == network.ResourceTypeXHR || e.Type == network.ResourceTypeFetch) && !noisy(u) && len(pend) < 40:
 			pend = append(pend, pending{id: e.RequestID, url: u, status: int(e.Response.Status)})
 		}
-	})
+	}))
+	defer cancel()
+	if err := chromedp.Do(tabCtx); err != nil {
+		return "", cp, fmt.Errorf("open tab: %w", err)
+	}
+	tctx, cancelT := context.WithTimeout(tabCtx, 70*time.Second)
+	defer cancelT()
+	go func() {
+		select {
+		case <-ctx.Done():
+			cancelT()
+		case <-tctx.Done():
+		}
+	}()
 	if waitSelector == "" {
 		waitSelector = "body"
 	}
@@ -379,19 +385,27 @@ func (m *Manager) Capture(ctx context.Context, rawURL, waitSelector string, wait
 		wait = 1500 * time.Millisecond
 	}
 	var out string
-	err := chromedp.Run(tctx,
-		network.Enable(),
+	err := chromedp.Do(tctx,
+		chromedp.Func(func(c context.Context, t *chromedp.Target) error {
+			_, err := cdp.Call(c, t, network.Enable, network.EnableParams{})
+			return err
+		}),
 		chromedp.Navigate(rawURL),
-		chromedp.WaitReady(waitSelector, chromedp.ByQuery),
+		chromedp.WaitReady(waitSelector),
 		chromedp.Sleep(wait),
-		chromedp.Evaluate(`window.scrollTo(0, document.body ? document.body.scrollHeight : 0)`, nil), // trigger lazy loading
-		chromedp.Sleep(900*time.Millisecond),
 	)
+	if err == nil {
+		// trigger lazy loading; a throwaway evaluation, not part of the void sequence
+		_, err = chromedp.Run(tctx, chromedp.Evaluate[any](`window.scrollTo(0, document.body ? document.body.scrollHeight : 0)`))
+	}
+	if err == nil {
+		err = chromedp.Do(tctx, chromedp.Sleep(900*time.Millisecond))
+	}
 	if err == nil {
 		err = m.guardLocation(tctx)
 	}
 	if err == nil {
-		err = chromedp.Run(tctx, chromedp.OuterHTML("html", &out, chromedp.ByQuery))
+		out, err = chromedp.Run(tctx, chromedp.OuterHTML("html"))
 	}
 	if err != nil {
 		return "", cp, fmt.Errorf("capture %s: %w", rawURL, err)
@@ -402,9 +416,9 @@ func (m *Manager) Capture(ctx context.Context, rawURL, waitSelector string, wait
 	const maxBody = 150 << 10
 	for _, p := range todo {
 		var body []byte
-		gerr := chromedp.Run(tctx, chromedp.ActionFunc(func(c context.Context) error {
-			b, err := network.GetResponseBody(p.id).Do(c)
-			body = b
+		gerr := chromedp.Do(tctx, chromedp.Func(func(c context.Context, t *chromedp.Target) error {
+			res, err := cdp.Call(c, t, network.GetResponseBody, network.GetResponseBodyParams{RequestID: p.id})
+			body = res.Body
 			return err
 		}))
 		if gerr != nil || len(body) == 0 {
@@ -467,7 +481,7 @@ func (m *Manager) tabCtx(id string) (context.Context, error) {
 	tab, tcancel := chromedp.NewContext(m.browser)
 	// allocate the target now: a tab's lifetime is bound to the first context it runs under
 	wd := time.AfterFunc(30*time.Second, tcancel)
-	err := chromedp.Run(tab)
+	err := chromedp.Do(tab)
 	wd.Stop()
 	if err != nil {
 		tcancel()
@@ -475,8 +489,9 @@ func (m *Manager) tabCtx(id string) (context.Context, error) {
 	}
 	dldir := m.downloadDir(id)
 	_ = os.MkdirAll(dldir, 0o755)
-	_ = chromedp.Run(tab, chromedp.ActionFunc(func(ctx context.Context) error {
-		return cdpbrowser.SetDownloadBehavior(cdpbrowser.SetDownloadBehaviorBehaviorAllow).WithDownloadPath(dldir).Do(ctx)
+	_ = chromedp.Do(tab, chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+		_, err := cdp.Call(ctx, t, cdpbrowser.SetDownloadBehavior, cdpbrowser.SetDownloadBehaviorParams{Behavior: cdpbrowser.SetDownloadBehaviorBehaviorAllow, DownloadPath: dldir})
+		return err
 	}))
 	if m.tabs == nil {
 		m.tabs = map[string]*tabHandle{}
@@ -526,7 +541,12 @@ func (m *Manager) listTabs() []TabInfo {
 	for _, id := range ids {
 		var loc, title string
 		tctx, cancel := context.WithTimeout(ctxs[id], 5*time.Second)
-		_ = chromedp.Run(tctx, chromedp.Location(&loc), chromedp.Title(&title))
+		if l, err := chromedp.Run(tctx, chromedp.Location()); err == nil {
+			loc = l
+			if t, terr := chromedp.Run(tctx, chromedp.Title()); terr == nil {
+				title = t
+			}
+		}
 		cancel()
 		out = append(out, TabInfo{ID: id, URL: loc, Title: title})
 	}
@@ -565,8 +585,8 @@ type snapshot struct {
 func (m *Manager) snapshot(tab context.Context, textLimit int) (string, error) {
 	tctx, cancel := context.WithTimeout(tab, 30*time.Second)
 	defer cancel()
-	var raw string
-	if err := chromedp.Run(tctx, chromedp.Evaluate(fmt.Sprintf(snapshotJS, textLimit), &raw)); err != nil {
+	raw, err := chromedp.Run(tctx, chromedp.Evaluate[string](fmt.Sprintf(snapshotJS, textLimit)))
+	if err != nil {
 		return "", err
 	}
 	var s snapshot
@@ -608,9 +628,9 @@ func sel(ref int, selector string) (string, error) {
 // waitAfter is the action to run after a page-changing interaction: waiting for a specific selector is far
 // more reliable than a blind sleep, but a sleep is kept as the default so existing behaviour is unchanged
 // when the caller doesn't know what to wait for.
-func waitAfter(waitSelector string, waitMS int, fallback time.Duration) chromedp.Action {
+func waitAfter(waitSelector string, waitMS int, fallback time.Duration) chromedp.Action[chromedp.Void] {
 	if waitSelector != "" {
-		return chromedp.WaitVisible(waitSelector, chromedp.ByQuery)
+		return chromedp.WaitVisible(waitSelector)
 	}
 	d := fallback
 	if waitMS > 0 {
@@ -664,7 +684,7 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 				}
 				tctx, cancel := context.WithTimeout(tab, 45*time.Second)
 				defer cancel()
-				if err := chromedp.Run(tctx, chromedp.Navigate(a.URL), chromedp.WaitReady("body", chromedp.ByQuery), waitAfter(a.WaitSelector, a.WaitMS, 700*time.Millisecond)); err != nil {
+				if err := chromedp.Do(tctx, chromedp.Navigate(a.URL), chromedp.WaitReady("body"), waitAfter(a.WaitSelector, a.WaitMS, 700*time.Millisecond)); err != nil {
 					return "", err
 				}
 				if err := m.guardLocation(tctx); err != nil {
@@ -729,7 +749,8 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 				}
 				tctx, cancel := context.WithTimeout(tab, 30*time.Second)
 				defer cancel()
-				if err := chromedp.Run(tctx, chromedp.Click(s, chromedp.ByQuery, chromedp.NodeVisible), waitAfter(a.WaitSelector, a.WaitMS, 900*time.Millisecond)); err != nil {
+				// Click waits for visibility itself in v0.24
+				if err := chromedp.Do(tctx, chromedp.Click(s), waitAfter(a.WaitSelector, a.WaitMS, 900*time.Millisecond)); err != nil {
 					return "", err
 				}
 				return m.snapshot(tab, 3500)
@@ -769,17 +790,24 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 				// most modern search boxes), then insert the text into whatever has focus: it fires the input events frameworks listen to.
 				var status string
 				selJSON, _ := json.Marshal(s)
-				if err := chromedp.Run(tctx, chromedp.Evaluate(fmt.Sprintf(focusAndClearJS, selJSON), &status)); err != nil {
+				if st, err := chromedp.Run(tctx, chromedp.Evaluate[string](fmt.Sprintf(focusAndClearJS, selJSON))); err != nil {
 					return "", err
+				} else {
+					status = st
 				}
 				if status != "ok" {
 					return "", fmt.Errorf("cannot type into that element (%s): pick the input field itself from the snapshot", status)
 				}
-				acts := []chromedp.Action{chromedp.ActionFunc(func(c context.Context) error { return input.InsertText(a.Text).Do(c) })}
+				acts := []chromedp.Action[chromedp.Void]{
+					chromedp.Func(func(c context.Context, t *chromedp.Target) error {
+						_, err := cdp.Call(c, t, input.InsertText, input.InsertTextParams{Text: a.Text})
+						return err
+					}),
+				}
 				if a.Submit {
 					acts = append(acts, chromedp.KeyEvent(kb.Enter), waitAfter(a.WaitSelector, a.WaitMS, 1200*time.Millisecond))
 				}
-				if err := chromedp.Run(tctx, acts...); err != nil {
+				if err := chromedp.Do(tctx, acts...); err != nil {
 					return "", err
 				}
 				return m.snapshot(tab, 3500)
@@ -826,7 +854,7 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 				}
 				tctx, cancel := context.WithTimeout(tab, 30*time.Second)
 				defer cancel()
-				if err := chromedp.Run(tctx, chromedp.SetUploadFiles(s, []string{abs}, chromedp.ByQuery)); err != nil {
+				if err := chromedp.Do(tctx, chromedp.SetUploadFiles(s, []string{abs})); err != nil {
 					return "", err
 				}
 				return m.snapshot(tab, 3500)
@@ -912,11 +940,12 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 				tctx, cancel := context.WithTimeout(tab, 40*time.Second)
 				defer cancel()
 				var buf []byte
-				act := chromedp.CaptureScreenshot(&buf)
 				if a.FullPage {
-					act = chromedp.FullScreenshot(&buf, 90)
+					buf, err = chromedp.Run(tctx, chromedp.FullScreenshot(90))
+				} else {
+					buf, err = chromedp.Run(tctx, chromedp.CaptureScreenshot())
 				}
-				if err := chromedp.Run(tctx, act); err != nil {
+				if err != nil {
 					return "", err
 				}
 				if m.Save == nil {
@@ -949,12 +978,10 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 				}
 				tctx, cancel := context.WithTimeout(tab, 30*time.Second)
 				defer cancel()
-				var res any
-				await := func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }
-				err = chromedp.Run(tctx, chromedp.Evaluate(a.JS, &res, await))
+				res, err := chromedp.Run(tctx, chromedp.Evaluate[any](a.JS, chromedp.EvalAwaitPromise))
 				if err != nil && strings.Contains(err.Error(), "Illegal return statement") {
 					// a script written as a function body ("return document.title"): run it as one
-					err = chromedp.Run(tctx, chromedp.Evaluate("(async function(){\n"+a.JS+"\n})()", &res, await))
+					res, err = chromedp.Run(tctx, chromedp.Evaluate[any]("(async function(){\n"+a.JS+"\n})()", chromedp.EvalAwaitPromise))
 				}
 				if err != nil {
 					return "", err

@@ -12,6 +12,8 @@ import (
 	"atlas/internal/netguard"
 	"atlas/internal/settings"
 	"atlas/internal/tools"
+
+	"github.com/w87x/wextract/render"
 )
 
 // Service bundles the web tools' dependencies.
@@ -629,6 +631,18 @@ func renderPage(p *Page, format string) (body, title string) {
 	if !isHTML {
 		return p.Body, ""
 	}
+	// markdown and text render through wextract: its DOM walk drops nav, footer,
+	// asides and forms wholesale and emits GFM tables, so the model reads content
+	// instead of boilerplate. html, dom and links are structured output the caller
+	// wants verbatim — those keep the local htmlx tree.
+	if format == "text" {
+		r := render.PageOpts([]byte(p.Body), p.FinalURL, false)
+		return r.MD, r.Title
+	}
+	if format == "" || format == "markdown" {
+		r := render.Page([]byte(p.Body), p.FinalURL)
+		return r.MD, r.Title
+	}
 	doc, err := Parse(p.Body)
 	if err != nil {
 		return p.Body, ""
@@ -646,10 +660,9 @@ func renderPage(p *Page, format string) (body, title string) {
 			fmt.Fprintf(&sb, "%s — %s\n", l[0], l[1])
 		}
 		return sb.String(), title
-	case "text":
-		return Markdown(doc, base, false), title
 	}
-	return Markdown(doc, base, true), title
+	r := render.Page([]byte(p.Body), p.FinalURL)
+	return r.MD, r.Title
 }
 
 // RenderText renders a fetched page as plain readable text (used by watchers).
