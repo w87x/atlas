@@ -46,8 +46,18 @@ function graticule() {
   return { url: svgUrl(`<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${W}'><path d='${minor}' stroke='white' stroke-width='0.5' opacity='0.45' fill='none'/><path d='${major}' stroke='white' stroke-width='0.9' opacity='0.9' fill='none'/></svg>`), size: `${W}px ${W}px` };
 }
 
+// the Electronics pattern: perfboard — a dot at every hole, the prototype
+// board every circuit starts on. Same tile size as the grid and graticule.
+function perfboard() {
+  const s = 19, n = 12, W = s * n;
+  let c = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) c += `<circle cx='${x * s + s / 2}' cy='${y * s + s / 2}' r='0.8'/>`;
+  return { url: svgUrl(`<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${W}' fill='white' opacity='0.85'>${c}</svg>`), size: `${W}px ${W}px` };
+}
+
 // A family brings its own pattern; the minerals grid is the default every family falls back to.
 function familyPattern(family) {
   if (family === 'avionics') return graticule();
+  if (family === 'electronics') return perfboard();
   return grid();
 }

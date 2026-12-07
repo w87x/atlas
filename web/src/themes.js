@@ -11,6 +11,7 @@ import { paintTexture } from './textures.js';
 export const FAMILIES = [
   { id: 'mineral', name: 'Minerals', blurb: 'gemstones and stone — the original language' },
   { id: 'avionics', name: 'Avionics', blurb: 'jet fighter glass: HUD symbology, annunciator lamps, cockpit night' },
+  { id: 'electronics', name: 'Electronics', blurb: 'workbench parts: tubes glowing in glass, solder, dark panels' },
 ];
 
 export const THEMES = [
@@ -24,6 +25,7 @@ export const THEMES = [
   { id: 'moonstone', family: 'mineral', name: 'Moonstone', blurb: 'milky blue-white with a slow floating sheen', swatch: ['#090c14', '#d6def5', '#5a6b96', '#8fa8ff'] },
   { id: 'obsidian', family: 'mineral', name: 'Obsidian', blurb: 'volcanic glass: neutral greys, cool cyan', swatch: ['#060606', '#d4d4d8', '#5b5e66', '#44d9e6'] },
   { id: 'hud', family: 'avionics', name: 'HUD', blurb: 'phosphor green symbology on cockpit glass', swatch: ['#020606', '#3dff8f', '#ffb347', '#ff5a4d'] },
+  { id: 'nixie', family: 'electronics', name: 'Nixie', blurb: 'neon digits glowing in glass tubes on a dark faceplate', swatch: ['#0a0605', '#ff8f3f', '#57e0a8', '#ff6a52'] },
 ];
 // names used by earlier versions
 const LEGACY = { terminal: 'emerald', cobalt: 'cobaltite' };

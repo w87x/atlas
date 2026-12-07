@@ -498,3 +498,76 @@ body::after {
   -webkit-mask-image: linear-gradient(to bottom, transparent calc(50vh - 6px), #000 calc(50vh - 6px), #000 calc(50vh + 6px), transparent calc(50vh + 6px));
   mask-image: linear-gradient(to bottom, transparent calc(50vh - 6px), #000 calc(50vh - 6px), #000 calc(50vh + 6px), transparent calc(50vh + 6px));
 }
+
+/* ═══ Electronics family ═══ the workbench: glowing parts on dark panels. The family owns the parts of the
+   design language that are not colour: the LEDs become glowing lamps with the faint warm flicker of a
+   tube instead of the mineral swell (steady glow, not a hard blink — an electronics part glows, an
+   annunciator shouts), and the texture becomes perfboard (textures.js). */
+
+:root[data-family='electronics'] .led.pulse { animation: electronics-flicker 3.4s linear infinite; }
+:root[data-family='electronics'] .led.live { animation: electronics-flicker var(--live-ms, 750ms) linear infinite; }
+:root[data-family='electronics'] .led.off { animation: none !important; } /* dark lamps stay dark — beats the scoped pulse rules above */
+@keyframes electronics-flicker {
+  0%, 100% { filter: brightness(1); }
+  28% { filter: brightness(1.07); }
+  34% { filter: brightness(0.93); }
+  56% { filter: brightness(1.03); }
+  78% { filter: brightness(0.96); }
+}
+@media (prefers-reduced-motion: reduce) { :root[data-family='electronics'] .led { animation: none !important; } }
+
+/* ── Nixie ─ neon-orange digits glowing in glass tubes, sunk in a dark faceplate; the cool green of a
+   phosphor indicator as accent, red for the power-lamp attention ── */
+:root[data-theme='nixie'] {
+  --rgb-fg: 255 143 63;
+  --rgb-accent: 87 224 168;
+  --rgb-attn: 255 106 82;
+  --rgb-warn: 255 220 109;
+
+  --bg: #0a0605;
+  --bg-1: #120b08;
+  --bg-2: #1b110c;
+  --bg-3: #271811;
+  --bg-4: #372216;
+  --line: #2a1a10;
+  --line-2: #4a2c18;
+  --line-3: #6e421f;
+
+  --fg: #ff8f3f;
+  --fg-hi: #ffd9ad;
+  --fg-dim: #d0702a;
+  --fg-mute: #a55620;
+  --fg-faint: #6d3a17;
+
+  --ico: #cc8a52;
+  --ico-hi: #edc79a;
+
+  /* amber-warm text is the glow of the digits; the accent is the cool green of a phosphor indicator
+     lamp, deliberately not the blue the Amber mineral uses */
+  --accent: #57e0a8;
+  --accent-hi: #a3f2d2;
+  --accent-dim: #2f9c74;
+  --accent-bg: #0a2018;
+
+  --attn: #ff6a52;
+  --attn-hi: #ffa89a;
+  --attn-dim: #a83f30;
+  --attn-bg: #250c08;
+
+  --warn: #ffdc6d;
+  --warn-dim: #a3873a;
+  --warn-bg: #1d1607;
+}
+:root[data-theme='nixie'] body {
+  background:
+    /* tubes behind the faceplate: tall warm glows and one green indicator, at rest depths */
+    radial-gradient(ellipse 4.5% 34% at 12% 26%, rgb(255 138 56 / 0.13), transparent 70%),
+    radial-gradient(ellipse 4.5% 38% at 26% 64%, rgb(255 122 40 / 0.10), transparent 70%),
+    radial-gradient(ellipse 4.5% 34% at 58% 22%, rgb(255 148 66 / 0.11), transparent 70%),
+    radial-gradient(ellipse 4.5% 40% at 74% 58%, rgb(255 132 50 / 0.12), transparent 70%),
+    radial-gradient(ellipse 4.5% 36% at 90% 34%, rgb(87 224 168 / 0.08), transparent 70%),
+    /* faceplate light from above */
+    radial-gradient(ellipse 90% 40% at 50% -10%, rgb(255 150 80 / 0.06), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
