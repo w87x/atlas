@@ -359,7 +359,7 @@
           <Field label="Anything else" hint="freeform notes on how it should respond — 256 characters max"><Textarea bind:value={pers.extra} rows={2} mono={false} maxlength="256" placeholder="e.g. calm and direct, occasional dry humor, no filler" /></Field>
           <div class="row"><Button variant="primary" onclick={savePers}>Save</Button></div>
           <hr />
-          <div class="sm mute">Teach it about yourself: a short interview — homelab, media flow, how to reach you, hard limits. The answers become memory facts and can be updated any time by running it again.</div>
+          <div class="sm mute">Teach it about yourself: a short interview — your tech, how you want watch-and-listen handled, how to reach you, hard limits. The answers become memory facts and can be updated any time by running it again.</div>
           <div class="row"><Button loading={teachBusy} onclick={teach}>Teach Atlas about yourself</Button></div>
         </Panel>
         <Panel title="Theme">

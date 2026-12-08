@@ -60,8 +60,8 @@ func TestPostSetupInterviewQueuedOnce(t *testing.T) {
 		t.Fatalf("wrong interview task shape: %+v", x)
 	}
 	for _, want := range []string{
-		`question: "How is your homelab laid out`,
-		`question: "When you look for media, how should the search-and-download flow go?"`,
+		`question: "What tech is around you that I should know about`,
+		`question: "When you want something to watch or listen to, how should I handle it?"`,
 		`question: "When something needs you, how should I reach you?"`,
 		`question: "Anything I should never do without asking first? Empty is fine."`,
 		`question: "And what should I call myself? A short name I go by with you — 'Atlas' or an empty answer keeps the default."`,
@@ -161,8 +161,8 @@ func TestInterviewAnswersBecomeUserFacts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ask("1. How is your homelab laid out…\n2. …\n(answer each, one per line)",
-		"Homelab: DS923+ with a couple of VMs\nMedia: Confirm, then download (Recommended)\nReach: In-app bell (Recommended)\nLimits: never touch the DSM Settings app\nName: X-99")
+	ask("1. What tech is around you…\n2. …\n(answer each, one per line)",
+		"Tech: DS923+ with a couple of VMs\nMedia: Find, then get it on my go-ahead\nReach: In-app bell (Recommended)\nLimits: never touch the DSM Settings app\nName: X-99")
 	ask("Which VM runs the indexers?", "the one called media")
 
 	if err := a.Tasks.Finish(ctx, x.ID, tasks.Done, "Thank you — noted.", "", "", false); err != nil {
@@ -200,11 +200,11 @@ func TestInterviewAnswersBecomeUserFacts(t *testing.T) {
 		facts = append(facts, f)
 	}
 	wantExact := map[string]bool{
-		"The user's homelab: DS923+ with a couple of VMs":                          true,
-		"How the user wants media handled: Confirm, then download":                 true,
-		"How to reach the user when something needs them: In-app bell":             true,
-		"Atlas must never, without asking first: never touch the DSM Settings app": true,
-		"From the interview — Which VM runs the indexers? — the one called media":  true,
+		"The tech around the user: DS923+ with a couple of VMs":                         true,
+		"How the user wants watch-and-listen handled: Find, then get it on my go-ahead": true,
+		"How to reach the user when something needs them: In-app bell":                  true,
+		"Atlas must never, without asking first: never touch the DSM Settings app":      true,
+		"From the interview — Which VM runs the indexers? — the one called media":       true,
 	}
 	var sawSummary bool
 	for _, f := range facts {
@@ -216,7 +216,7 @@ func TestInterviewAnswersBecomeUserFacts(t *testing.T) {
 		}
 		if strings.HasPrefix(f.text, "The user's setup at a glance: ") {
 			sawSummary = true
-			for _, want := range []string{"DS923+", "Confirm, then download", "In-app bell", "DSM Settings app", "media"} {
+			for _, want := range []string{"DS923+", "Find, then get it on my go-ahead", "In-app bell", "DSM Settings app", "media"} {
 				if !strings.Contains(f.text, want) {
 					t.Fatalf("the summary fact lost an answer: %q", f.text)
 				}

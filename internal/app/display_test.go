@@ -179,7 +179,7 @@ func TestParkAsksParksPendingAskBeforeStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := a.DB.Exec(ctx, `INSERT INTO pending_asks(id,run_id,task_id,agent,kind,question,options,tool,args)
-		VALUES(99,1,$1,'Atlas','clarify','How is your homelab laid out?','{}','','')`, task.ID); err != nil {
+		VALUES(99,1,$1,'Atlas','clarify','What tech is around you?','{}','','')`, task.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -189,7 +189,7 @@ func TestParkAsksParksPendingAskBeforeStop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Status != tasks.WaitingInput || out.Question != "How is your homelab laid out?" {
+	if out.Status != tasks.WaitingInput || out.Question != "What tech is around you?" {
 		t.Fatalf("parkAsks must park the interview: status=%q question=%q", out.Status, out.Question)
 	}
 	var rows int

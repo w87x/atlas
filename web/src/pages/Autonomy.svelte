@@ -281,14 +281,14 @@
     </Panel>
   {:else if tab === 'heart'}
     <div class="body scroll">
-      <div class="sm mute">One checklist, looked through every so often by the fast routine model — and silent unless an item needs you. Write what you want watched, one item per line ("new episode of X out?", "anything urgent in my mail?", "is the NAS reachable?"). Each beat is told what you were already told, so the same news is not repeated.</div>
+      <div class="sm mute">One checklist, looked through every so often by the fast routine model — and silent unless an item needs you. Write what you want watched, one item per line ("new episode of X out?", "anything urgent in my mail?", "is the site back up?"). Each beat is told what you were already told, so the same news is not repeated.</div>
       <div class="row wrap gap-8" style="margin:8px 0">
         <Switch bind:checked={hb.enabled} label="heartbeat on" onchange={saveHb} />
         <span class="sm mute">every</span>
         <Select size="sm" value={String(hb.every_min)} options={[{ value: '15', label: '15 minutes' }, { value: '30', label: '30 minutes' }, { value: '60', label: 'hour' }, { value: '120', label: '2 hours' }, { value: '360', label: '6 hours' }]} onchange={(v) => { hb.every_min = Number(v); }} />
         {#if hb.next_run && hb.enabled}<span class="sm mute">next beat {until(hb.next_run)}</span>{/if}
       </div>
-      <Textarea bind:value={hb.checklist} rows={9} mono={false} placeholder={'- Is there a new episode of Haunted Hotel S02 on the tracker?\n- Any unread mail that needs a reply today?\n- Is the Synology NAS reachable and under 90% full?'} />
+      <Textarea bind:value={hb.checklist} rows={9} mono={false} placeholder={'- Is there a new episode of Haunted Hotel S02 on the tracker?\n- Any unread mail that needs a reply today?\n- Is the delivery I am expecting out for delivery yet?'} />
       <div class="row end" style="margin-top:6px"><Button variant="ghost" onclick={beatNow}>Beat now</Button><Button variant="primary" onclick={saveHb}>Save</Button></div>
       <h4>Recent beats</h4>
       {#each hb.beats as b (b.id)}

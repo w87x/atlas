@@ -13,10 +13,12 @@ import (
 )
 
 // The get-to-know-you interview: one short task for Atlas, run once after the setup wizard
-// finishes (and re-runnable any time from Settings). Atlas asks the four questions below in a
+// finishes (and re-runnable any time from Settings). Atlas asks the five questions below in a
 // single core_ask form; the answers are filed as user-bank facts here when the task finishes,
 // never by the model itself — fixed storage to match the fixed wording, and source "user" so
-// memory treats them as the user's own word (see Memory.Store).
+// memory treats them as the user's own word (see Memory.Store). The questions are written for
+// an everyday owner first: the tech question welcomes "just this machine" as a full answer, and
+// the media question starts at discovery (where to watch), not at a download flow.
 
 const (
 	interviewTitle    = "Getting to know you"
@@ -26,10 +28,10 @@ const (
 )
 
 var interviewHeaders = map[string]string{ // form header → the lead-in of the fact stored from its answer
-	"homelab": "The user's homelab: ",
-	"media":   "How the user wants media handled: ",
-	"reach":   "How to reach the user when something needs them: ",
-	"limits":  "Atlas must never, without asking first: ",
+	"tech":   "The tech around the user: ",
+	"media":  "How the user wants watch-and-listen handled: ",
+	"reach":  "How to reach the user when something needs them: ",
+	"limits": "Atlas must never, without asking first: ",
 	// "name" is recognized so its answer routes out of the follow-up catch-all, but it is not a
 	// memory fact: it becomes the personality display name (settings), from which the app takes
 	// its title (see Status.Name).
@@ -47,8 +49,8 @@ func (a *App) interviewInput(ctx context.Context) string {
 	var sb strings.Builder
 	sb.WriteString("Your user is taking the get-to-know-you interview: a short, five-question chat so you can work well for them. Keep it warm and brief — no research, no analysis, nothing beyond the interview.\n\n")
 	fmt.Fprintf(&sb, "Call core_ask ONCE, as a form (the %q argument) of exactly these five items, word for word, and do nothing else first:\n", "questions")
-	sb.WriteString(`1. question: "How is your homelab laid out — NAS, hosts, key services — in a sentence?", header: "Homelab", type: "text"
-2. question: "When you look for media, how should the search-and-download flow go?", header: "Media", type: "single", options: ["Confirm, then download (Recommended) — show me what you found and wait for my go-ahead", "Handle it end to end — once I ask, search and start the download without further check-ins", "Search only — leave the downloading to me"]
+	sb.WriteString(`1. question: "What tech is around you that I should know about — a NAS, other computers, smart-home things — or is it just this machine? One sentence is plenty.", header: "Tech", type: "text"
+2. question: "When you want something to watch or listen to, how should I handle it?", header: "Media", type: "single", options: ["Find and tell me (Recommended) — where it streams, what it costs, how well it is rated; I decide from there", "Find, then get it on my go-ahead — show me what you found and download when I say so", "Handle it end to end — once I ask, search and start the download without further check-ins"]
 `)
 	fmt.Fprintf(&sb, "3. question: %q, header: \"Reach\", type: \"single\", options: [%s]\n", "When something needs you, how should I reach you?",
 		`"`+strings.Join(reach, `", "`)+`"`)
@@ -186,7 +188,7 @@ func (a *App) saveInterview(ctx context.Context, t tasks.Task) {
 	}
 	stored := 0
 	var parts []string
-	for _, header := range []string{"homelab", "media", "reach", "limits"} {
+	for _, header := range []string{"tech", "media", "reach", "limits"} {
 		ans, ok := answers[header]
 		if !ok || isNothing(ans) {
 			continue
