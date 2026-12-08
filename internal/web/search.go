@@ -110,9 +110,12 @@ func Search(ctx context.Context, c settings.Web, query string, limit int) (resul
 
 // ── DuckDuckGo (HTML endpoint, no key) ─────────────────────────────────────
 
+// ddgSearchURL is a variable so tests can point the provider at a local server.
+var ddgSearchURL = "https://html.duckduckgo.com/html/"
+
 func searchDDG(ctx context.Context, c settings.Web, q string, limit int) ([]Result, error) {
 	form := url.Values{"q": {q}}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://html.duckduckgo.com/html/", strings.NewReader(form.Encode()))
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, ddgSearchURL, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("User-Agent", userAgent(c))
 	resp, err := apiClient(c, 30*time.Second).Do(req)
@@ -123,7 +126,15 @@ func searchDDG(ctx context.Context, c settings.Web, q string, limit int) ([]Resu
 	if resp.StatusCode/100 != 2 {
 		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	doc, err := html.Parse(resp.Body)
+	b := readAll(resp.Body)
+	// the anomaly wall answers HTTP 202 with a challenge page — a 2xx success by
+	// status. Without this check the parser finds no results in it and the chain
+	// reports "no results", which reads as an empty answer to the query rather
+	// than a block; naming it lets the model (and the user) tell the two apart.
+	if resp.StatusCode == http.StatusAccepted || strings.Contains(string(b), "anomaly.js") {
+		return nil, errors.New("blocked by an anti-bot challenge (keyless DuckDuckGo is rate-limited from this network)")
+	}
+	doc, err := html.Parse(bytes.NewReader(b))
 	if err != nil {
 		return nil, err
 	}
