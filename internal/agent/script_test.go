@@ -242,3 +242,63 @@ func TestScriptInRunTaintsFromUntrustedInnerCalls(t *testing.T) {
 		t.Fatalf("the script's return value must reach the model; got:\n%s", txt)
 	}
 }
+
+// llm.ask puts the fast model inside the program: the fake answers from the material it was
+// given, so the assertions prove which text each ask saw — the extract-inside-a-loop shape.
+func TestScriptAsksTheModel(t *testing.T) {
+	s := newScriptHarness(t)
+	s.fake.Handler = func(req map[string]any, _ int) testutil.Reply {
+		ms := req["messages"].([]any)
+		user := ms[len(ms)-1].(map[string]any)["content"].(string)
+		switch {
+		case strings.Contains(user, "page one"):
+			return testutil.Reply{Content: "extracted: one"}
+		case strings.Contains(user, "page two"):
+			return testutil.Reply{Content: "extracted: two"}
+		}
+		return testutil.Reply{Content: "extracted: nothing"}
+	}
+	out := s.callScript(t, `
+		const pages = ["page one", "page two"];
+		return pages.map(p => llm.ask("what does this page say?", p)).join(" | ");
+	`)
+	if out != "extracted: one | extracted: two" {
+		t.Fatalf("asks must run per item and return the answers; got %q", out)
+	}
+}
+
+// llm.ask with no material is a plain small question, and a non-string prompt is a catchable
+// error rather than a crash.
+func TestScriptAskEdgeCases(t *testing.T) {
+	s := newScriptHarness(t)
+	s.fake.Handler = func(_ map[string]any, _ int) testutil.Reply {
+		return testutil.Reply{Content: "fine"}
+	}
+	if out := s.callScript(t, `return llm.ask("say fine");`); out != "fine" {
+		t.Fatalf("a bare ask must work; got %q", out)
+	}
+	if out := s.callScript(t, `
+		try { llm.ask(42); return "no error"; } catch (e) { return "caught"; }
+	`); out != "caught" {
+		t.Fatalf("a bad prompt must throw catchably; got %q", out)
+	}
+}
+
+// the ask budget is its own: exhausting it fails the script while tool calls still work.
+func TestScriptAskBudget(t *testing.T) {
+	s := newScriptHarness(t)
+	s.fake.Handler = func(_ map[string]any, _ int) testutil.Reply {
+		return testutil.Reply{Content: "x"}
+	}
+	if out := s.callScript(t, `
+		try {
+			for (let i = 0; i < 100; i++) llm.ask("q");
+			return "no budget";
+		} catch (e) {
+			const sum = tools.call('script_add', {a: 2, b: 3});
+			return "budget hit, tool calls fine: " + sum.sum;
+		}
+	`); !strings.Contains(out, "budget hit, tool calls fine: 5") {
+		t.Fatalf("the ask budget must be separate from the call budget; got %q", out)
+	}
+}

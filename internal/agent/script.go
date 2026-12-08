@@ -3,10 +3,11 @@ package agent
 // The script runtime: the model composes tools into a program instead of unrolling the same work
 // across a dozen turns. A "for loop over web_fetch" becomes one call. The language is JavaScript,
 // run in goja — a pure-Go VM with no files, network or OS of its own: a script's only powers are
-// the tools it calls, and those calls go through env.Script (the runner installs it per run),
-// which is the engine's own gated path. Mounting, SAFE-mode confirmation, taint and the loop
-// guard all apply to a script's inner calls exactly as they do to the model's own; the run's tool
-// timeline even shows them. Toolchains (toolchain.go) are saved scripts on top of this runtime.
+// the tools it calls and llm.ask (the fast model, budgeted like the calls), and every tool call
+// goes through env.Script (the runner installs it per run), which is the engine's own gated path.
+// Mounting, SAFE-mode confirmation, taint and the loop guard all apply to a script's inner calls
+// exactly as they do to the model's own; the run's tool timeline even shows them. Toolchains
+// (toolchain.go) are saved scripts on top of this runtime.
 
 import (
 	"context"
@@ -26,6 +27,8 @@ import (
 const (
 	scriptMaxCalls   = 128       // tool calls one script may make: a runaway loop stops here
 	scriptMaxBatch   = 16        // tools.calls fan-out width
+	scriptMaxLLM     = 24        // model asks one script may make: its own budget, separate from tool calls
+	scriptLLMTextCap = 24000     // runes of material one ask may carry: bigger belongs in chunks, not one prompt
 	scriptMaxOutput  = 64 * 1024 // the result handed back to the model
 	scriptDefaultRun = 120 * time.Second
 	scriptMaxRun     = 10 * time.Minute
@@ -143,6 +146,44 @@ func (e *Engine) runScript(ctx context.Context, env *tools.Env, code string, inp
 	})
 	vm.Set("tools", toolsObj)
 
+	// llm.ask is the model inside the program: extract from every page a loop fetches,
+	// judge which results are worth keeping, summarise inside the loop — the shape that
+	// otherwise ships as a new Go tool per variation (web_crawl's what= is the compiled
+	// version of exactly this call). It runs on the fast role, is budgeted separately
+	// from tool calls, and is action-tracked like every other model call, so routing
+	// and accounting see it. A failed ask throws like a failed tool call.
+	var llmCalls atomic.Int64
+	llmObj := vm.NewObject()
+	_ = llmObj.Set("ask", func(prompt, text goja.Value) (string, error) {
+		if llmCalls.Add(1) > scriptMaxLLM {
+			return "", fmt.Errorf("the script's model-call budget is exhausted (%d asks); narrow the work or split it into steps", scriptMaxLLM)
+		}
+		if e.LLM == nil {
+			return "", errors.New("no model is configured")
+		}
+		p, err := jsString(prompt, "prompt")
+		if err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(p) == "" {
+			return "", errors.New("llm.ask needs a prompt")
+		}
+		body, err := jsString(text, "text")
+		if err != nil {
+			return "", err
+		}
+		if r := []rune(body); len(r) > scriptLLMTextCap {
+			body = string(r[:scriptLLMTextCap]) + "\n…[material truncated]"
+		}
+		sys := "You answer one small question inside a script that is chaining tools. Be brief and concrete: only the answer, no commentary."
+		user := p
+		if strings.TrimSpace(body) != "" {
+			user = p + "\n\n" + body
+		}
+		return e.LLM.Complete(ctx, e.LLM.ActionRef(ctx, "script_llm", "fast"), sys, user, false)
+	})
+	vm.Set("llm", llmObj)
+
 	var logs []string
 	console := vm.NewObject()
 	_ = console.Set("log", func(args ...goja.Value) {
@@ -209,6 +250,18 @@ func (e *Engine) runScript(ctx context.Context, env *tools.Env, code string, inp
 	return out, nil
 }
 
+// jsString reads one optional string argument of a script builtin.
+func jsString(v goja.Value, what string) (string, error) {
+	if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
+		return "", nil
+	}
+	s, ok := v.Export().(string)
+	if !ok {
+		return "", fmt.Errorf("%s must be a string", what)
+	}
+	return s, nil
+}
+
 // jsArgs converts a script's arguments value to the map the engine marshals; a missing or null
 // argument means "no parameters".
 func jsArgs(vm *goja.Runtime, v goja.Value) (map[string]any, error) {
@@ -257,6 +310,7 @@ func (e *Engine) toolScript() *tools.Tool {
 		Description: "Chain the other tools into one JavaScript program instead of many turns: loops, conditionals, data flow between calls. " +
 			"tools.call(name, args) runs one tool and returns its parsed result (a loop over URLs, a filter, a join — all plain JS); " +
 			"tools.calls([{name, args}, …]) runs read-only tools in parallel and answers in order; tools.list() names every callable tool. " +
+			"llm.ask(prompt, text?) asks the fast model one small question mid-program — extract from every page a loop fetches, judge which results to keep (own budget of " + "24 asks). " +
 			"A failed call throws (try/catch works). Example: const r = tools.call('web_search', {query: q}); " +
 			"const pages = tools.calls(r.results.map(x => ({name: 'web_fetch', args: {url: x.url}}))); return pages.map(p => p.title). " +
 			"Every inner call obeys the normal rules — confirmations still ask. Return the value you want as the result.",
