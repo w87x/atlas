@@ -500,7 +500,9 @@ func registerArtifacts(reg *tools.Registry, d Deps) {
 			Name: "artifact_save", Category: "files", Base: true, Risk: tools.RiskWrite, Auto: true,
 			Description: "Save a file (report, CSV, markdown, code, JSON) as an artifact and get its id. By default it is TEMPORARY and deletes itself after 7 days, which is right for working notes, " +
 				"intermediate results and hand-offs to another agent (set ttl_minutes, e.g. 120, for a shorter life; tell your requester 'see artifact #N' and they read it with artifact_read). " +
-				"Set keep=true ONLY for a deliverable the user asked for and will want to find later. Saving the same file again does not create a duplicate. " +
+				"Set keep=true ONLY for a deliverable the user asked for and will want to find later. A markdown artifact renders to the user as a document, and [image:N] markers inside it display " +
+				"their pictures inline — a report can carry its own pictures: fetch them with image_fetch (keep=true, so they outlive the report) and put the markers in the content. " +
+				"Saving the same file again does not create a duplicate. " +
 				"Prefer an artifact over pasting a long result into your answer.",
 			Params: tools.Obj("name,content", tools.Str("name", "file name with extension"), tools.Str("content", "file content (text)"),
 				tools.Str("mime", "MIME type, default inferred text/plain"),

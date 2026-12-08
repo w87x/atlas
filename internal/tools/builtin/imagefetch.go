@@ -42,7 +42,9 @@ func rasterKind(b []byte) (mime, ext string) {
 }
 
 // FetchImage downloads a picture through the private-address guard and saves it as an artifact.
-func FetchImage(ctx context.Context, d Deps, rawURL, by string) (*Artifact, string, error) {
+// keep buys the picture a permanent place: embedded pictures must outlive the report that carries
+// them, so a kept markdown artifact needs its [image:N] markers kept too.
+func FetchImage(ctx context.Context, d Deps, rawURL, by string, keep bool) (*Artifact, string, error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, "", fmt.Errorf("invalid image URL %q (http/https only)", rawURL)
@@ -88,7 +90,11 @@ func FetchImage(ctx context.Context, d Deps, rawURL, by string) (*Artifact, stri
 	if i := strings.LastIndex(name, "."); i > 0 {
 		name = name[:i]
 	}
-	art, err := SaveArtifactOpts(ctx, d, name+ext, mime, b, by, ArtifactOpts{TTL: imageArtifactTTL, Tainted: true})
+	life := ArtifactOpts{TTL: imageArtifactTTL, Tainted: true}
+	if keep {
+		life.TTL = 0 // for good: the report carrying this marker will be kept too
+	}
+	art, err := SaveArtifactOpts(ctx, d, name+ext, mime, b, by, life)
 	if err != nil {
 		return nil, "", err
 	}
@@ -98,12 +104,13 @@ func FetchImage(ctx context.Context, d Deps, rawURL, by string) (*Artifact, stri
 func registerImageFetch(reg *tools.Registry, d Deps) {
 	reg.Register(&tools.Tool{
 		Name: "image_fetch", Category: "web", Base: true, Risk: tools.RiskWrite, Auto: true,
-		Description: "Show the user a picture from the web: downloads the image at a URL (PNG, JPEG, GIF or WebP, up to 8 MB) and saves it, then returns a marker like [image:12] — put that marker in your reply and the chat displays the picture (keep it for a week). Pasting a raw image link or ![](url) does NOT show a picture. When you have read web content, the URL must be one that appeared in it (find image URLs with web_extract_media).",
-		Params:      tools.Obj("url", tools.Str("url", "address of the image file"), tools.Str("caption", "what it shows (optional, shown under the picture)")),
+		Description: "Show the user a picture from the web: downloads the image at a URL (PNG, JPEG, GIF or WebP, up to 8 MB) and saves it, then returns a marker like [image:12] — put that marker in your reply and the chat displays the picture (keep it for a week). Pasting a raw image link or ![](url) does NOT show a picture. The marker also works inside a markdown artifact: a report composed of text and [image:N] markers renders with its pictures inline. For such a kept report set keep=true so the pictures outlive it (by default they are temporary). When you have read web content, the URL must be one that appeared in it (find image URLs with web_extract_media).",
+		Params:      tools.Obj("url", tools.Str("url", "address of the image file"), tools.Str("caption", "what it shows (optional, shown under the picture)"), tools.Bool("keep", "true: keep the picture for good — when it goes into a kept report or the user asked to keep it")),
 		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 			a, err := tools.Decode[struct {
 				URL     string `json:"url"`
 				Caption string `json:"caption"`
+				Keep    bool   `json:"keep"`
 			}](raw)
 			if err != nil {
 				return "", err
@@ -111,7 +118,7 @@ func registerImageFetch(reg *tools.Registry, d Deps) {
 			if env.Tainted && !env.Sources.HasURL(a.URL) {
 				return "", errors.New("after reading web content, only image addresses that appeared in its results can be fetched: find them with web_extract_media or web_fetch first")
 			}
-			art, host, err := FetchImage(ctx, d, a.URL, env.Agent)
+			art, host, err := FetchImage(ctx, d, a.URL, env.Agent, a.Keep)
 			if err != nil {
 				return "", err
 			}

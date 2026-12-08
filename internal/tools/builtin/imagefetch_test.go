@@ -95,3 +95,46 @@ func TestImageFetchSavesPicturesSafely(t *testing.T) {
 		t.Fatalf("private address: %v", err)
 	}
 }
+
+// keep=true buys a picture a permanent place: an image embedded in a kept markdown report must
+// outlive the report. Re-fetching a temporary picture with keep promotes it in place (the
+// sameArtifact dedupe) instead of leaving a second, expiring copy behind.
+func TestImageFetchKeepPromotesInPlace(t *testing.T) {
+	reg, deps, _, _ := setup(t)
+	ctx := context.Background()
+	_ = deps.Settings.Set(ctx, settings.KeyWeb, settings.Web{AllowPrivate: true})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/cat.png", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(pngBytes)
+	})
+	site := httptest.NewServer(mux)
+	defer site.Close()
+	tool, _ := reg.Get("image_fetch")
+	run := func(keep bool) int64 {
+		b, _ := json.Marshal(map[string]any{"url": site.URL + "/cat.png", "keep": keep})
+		out, err := tool.Run(ctx, &tools.Env{Agent: "t"}, b)
+		if err != nil {
+			t.Fatalf("fetch: %v", err)
+		}
+		m := regexp.MustCompile(`\[image:(\d+)\]`).FindStringSubmatch(out)
+		if m == nil {
+			t.Fatalf("no marker in %q", out)
+		}
+		id, _ := strconv.ParseInt(m[1], 10, 64)
+		return id
+	}
+	// the default stays a temporary hand-off...
+	id := run(false)
+	art, err := GetArtifact(ctx, deps.DB, id)
+	if err != nil || art.ExpiresAt == nil {
+		t.Fatalf("default fetch must expire: %+v err=%v", art, err)
+	}
+	// ...and keep on the same picture promotes it, no duplicate artifact
+	if id2 := run(true); id2 != id {
+		t.Fatalf("re-fetch with keep made artifact %d instead of promoting %d", id2, id)
+	}
+	if art, err = GetArtifact(ctx, deps.DB, id); err != nil || art.ExpiresAt != nil {
+		t.Fatalf("kept picture must not expire: %+v err=%v", art, err)
+	}
+}
