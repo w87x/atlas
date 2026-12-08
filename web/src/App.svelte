@@ -204,6 +204,7 @@
 
 {#if showOb}<Onboarding />{/if}
 <BriefingReader />
+<ArtifactViewer />
 <CommandPalette />
 <Shortcuts />
 <QuickChat />

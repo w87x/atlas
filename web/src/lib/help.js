@@ -6,7 +6,7 @@ export const PAGE_HELP = {
   memory: 'What Atlas knows about you and your projects. Facts are stored in banks; reflection, analysis and synthesis derive conclusions from them, each keeping its evidence.',
   tools: 'Every tool Atlas can call, built-in and from MCP servers. "Armed" tools run without asking; the rest need your confirmation.',
   autonomy: 'Things that happen without you asking: dreams, the briefings they produce, and an audit of it all.',
-  library: 'Files and artifacts Atlas produced or fetched, plus code workspaces. Keep what matters; unkept artifacts expire.',
+  library: 'Files and artifacts Atlas produced or fetched, plus code workspaces. Click a name to view it rendered — markdown, PDFs, pictures, audio; keep what matters, unkept artifacts expire. The ↗ next to a name opens the raw file.',
   usage: 'Tokens and model calls per model over time.',
   settings: 'Models, integrations, guardrails, memory pipeline, retention and notifications.',
 };

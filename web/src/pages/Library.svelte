@@ -1,5 +1,5 @@
 <script>
-  import { call, listen, toast, confirmBox, ago, until, stamp, fmtTokens } from '../lib/store.svelte.js';
+  import { S, call, listen, toast, confirmBox, ago, until, stamp, fmtTokens } from '../lib/store.svelte.js';
   import { artifactUrl } from '../lib/ws.js';
   import Panel from '../lib/ui/Panel.svelte';
   import Tabs from '../lib/ui/Tabs.svelte';
@@ -211,7 +211,7 @@
         <thead><tr><th style="width:26px"><input type="checkbox" aria-label="select all" checked={ashown.length > 0 && ashown.every((a) => asel[a.id])} onchange={(e) => selectAll(e.currentTarget.checked)} /></th><th>Name</th><th>Type</th><th>Size</th><th>By</th><th>Created</th><th style="width:96px"></th></tr></thead>
         <tbody>
           {#each ashown as a (a.id)}
-            <tr><td><input type="checkbox" aria-label="select {a.name}" checked={!!asel[a.id]} onchange={(e) => (asel[a.id] = e.currentTarget.checked)} /></td><td class="hi">{#if isImg(a)}<img class="th" src={artifactUrl(a.id)} alt="" loading="lazy" />{/if}<a href={artifactUrl(a.id)} target="_blank" rel="noopener noreferrer">{a.name}</a>{#if a.expires_at} <Badge tone="attn" title="a temporary hand-off: deleted {stamp(a.expires_at)} unless you keep it">temp · {until(a.expires_at)}</Badge>{/if}{#if a.tainted} <Badge tone="mute" title="written while untrusted content was in scope">untrusted</Badge>{/if} <span class="sm mute">#{a.id}</span></td><td class="mute">{a.mime}</td><td class="mute">{human(a.size)}</td><td class="dim">{a.created_by}</td><td class="mute sm">{stamp(a.created_at)}</td>
+            <tr><td><input type="checkbox" aria-label="select {a.name}" checked={!!asel[a.id]} onchange={(e) => (asel[a.id] = e.currentTarget.checked)} /></td><td class="hi">{#if isImg(a)}<button type="button" class="thbtn" title="view" onclick={() => (S.viewArtifact = a.id)}><img class="th" src={artifactUrl(a.id)} alt="" loading="lazy" /></button>{/if}<button type="button" class="lnk" title="view it rendered — markdown, PDF, media" onclick={() => (S.viewArtifact = a.id)}>{a.name}</button> <a class="rawsm" href={artifactUrl(a.id)} target="_blank" rel="noopener noreferrer" title="the raw file">↗</a>{#if a.expires_at} <Badge tone="attn" title="a temporary hand-off: deleted {stamp(a.expires_at)} unless you keep it">temp · {until(a.expires_at)}</Badge>{/if}{#if a.tainted} <Badge tone="mute" title="written while untrusted content was in scope">untrusted</Badge>{/if} <span class="sm mute">#{a.id}</span></td><td class="mute">{a.mime}</td><td class="mute">{human(a.size)}</td><td class="dim">{a.created_by}</td><td class="mute sm">{stamp(a.created_at)}</td>
               <td class="end">{#if a.expires_at}<Button size="sm" variant="ghost" title="keep it permanently" onclick={() => keepA(a)}>Keep</Button>{/if}<Button size="sm" variant="ghost" onclick={() => delA(a)}><Icon name="trash" size={11} /></Button></td></tr>
           {:else}<tr><td colspan="7"><Empty>{arts.length ? 'nothing matches this filter' : 'no artifacts yet — deliverables saved by Atlas appear here'}</Empty></td></tr>{/each}
         </tbody></table></div>
@@ -266,6 +266,11 @@
 <style>
   .patch { margin: 0; font-size: 12px; line-height: 1.45; overflow: auto; max-height: 62vh; white-space: pre; }
   .th { width: 28px; height: 28px; object-fit: cover; vertical-align: middle; margin-right: 6px; border: 1px solid var(--line-2); }
+  .thbtn { background: none; border: 0; padding: 0; cursor: zoom-in; vertical-align: middle; }
+  .lnk { background: none; border: 0; padding: 0; color: var(--fg-hi); font: inherit; cursor: pointer; text-align: left; }
+  .lnk:hover { color: var(--accent-hi); text-decoration: underline; }
+  .rawsm { color: var(--fg-dim); text-decoration: none; font-size: 11px; }
+  .rawsm:hover { color: var(--accent-hi); }
   .chk { margin-bottom: 8px; }
   .patch.small { max-height: 160px; margin-top: 4px; }
   .patch.wrap { white-space: pre-wrap; }

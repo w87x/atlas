@@ -19,6 +19,7 @@ export const S = $state({
   lastConn: null, // { addr, at } of the last remote device to connect — see StatusBar's hover tooltip
   status: null,
   page: lsGet('assistant.page', 'today'),
+  viewArtifact: null, // an artifact id while the full-screen viewer is open (see ArtifactViewer)
   memoryBank: 0, // set before go('memory') to open the Memory page on that bank
   navOpen: lsGet('assistant.navOpen', true),
   widgetOpen: lsGet('assistant.widgetOpen', true),

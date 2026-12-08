@@ -5,6 +5,7 @@
   import JsonTree from './JsonTree.svelte';
   import MediaKeep from './MediaKeep.svelte';
   import { artifactUrl } from '../ws.js';
+  import { S } from '../store.svelte.js';
   import { parseStructured } from './yaml.js';
 
   let { text = '' } = $props();
@@ -125,7 +126,7 @@
   }
 </script>
 
-{#snippet inl(v)}{#each inline(v) as tk}{#if tk.t === 'text'}{tk.v}{:else if tk.t === 'link'}<a href={tk.href} target="_blank" rel="noopener noreferrer">{tk.label}</a>{:else if tk.t === 'code'}<code>{tk.v}</code>{:else if tk.t === 'strong'}<strong>{tk.v}</strong>{:else if tk.t === 'del'}<del>{tk.v}</del>{:else if tk.t === 'media'}{#if tk.kind === 'file'}<a href={artifactUrl(tk.id)} download>Download file</a>{:else if tk.kind === 'audio'}<audio class="media" controls preload="none" src={artifactUrl(tk.id)}></audio>{:else}<a href={artifactUrl(tk.id)} target="_blank" rel="noopener noreferrer"><img class="media" src={artifactUrl(tk.id)} alt="generated" loading="lazy" /></a><MediaKeep id={tk.id} />{#if tk.kind === 'diagram'}<a href={artifactUrl(tk.id)} download>Download SVG</a>{/if}{/if}{:else}<em>{tk.v}</em>{/if}{/each}{/snippet}
+{#snippet inl(v)}{#each inline(v) as tk}{#if tk.t === 'text'}{tk.v}{:else if tk.t === 'link'}<a href={tk.href} target="_blank" rel="noopener noreferrer">{tk.label}</a>{:else if tk.t === 'code'}<code>{tk.v}</code>{:else if tk.t === 'strong'}<strong>{tk.v}</strong>{:else if tk.t === 'del'}<del>{tk.v}</del>{:else if tk.t === 'media'}{#if tk.kind === 'file'}<a href={artifactUrl(tk.id)} download>Download file</a>{:else if tk.kind === 'audio'}<audio class="media" controls preload="none" src={artifactUrl(tk.id)}></audio>{:else}<button type="button" class="medbtn" title="view it full-screen" onclick={() => (S.viewArtifact = tk.id)}><img class="media" src={artifactUrl(tk.id)} alt="generated" loading="lazy" /></button><MediaKeep id={tk.id} />{#if tk.kind === 'diagram'}<a href={artifactUrl(tk.id)} download>Download SVG</a>{/if}{/if}{:else}<em>{tk.v}</em>{/if}{/each}{/snippet}
 
 {#snippet lst(items)}
   {#if items.length}
@@ -160,6 +161,7 @@
 <style>
   audio.media { display: block; margin: 4px 0; height: 32px; max-width: 100%; width: 320px; }
   img.media { display: block; margin: 4px 0; max-width: min(100%, 420px); max-height: 320px; border: 1px solid var(--line-2); }
+  .medbtn { background: none; border: 0; padding: 0; cursor: zoom-in; display: block; }
   .rm { line-height: 1.6; overflow-wrap: anywhere; min-width: 0; }
   p { margin: 0 0 0.6em; } p:last-child { margin-bottom: 0; }
   .h { font-weight: 700; color: var(--fg-hi); margin: 1em 0 0.4em; line-height: 1.25; } .h:first-child { margin-top: 0; }
