@@ -510,7 +510,7 @@ export function until(ts) {
 }
 export const clock = (ts) => (ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
 // the icon of each kind of Today / side-rail item
-export const kindIcon = { chat_merge: 'chat', chat_split: 'chat', chat_archive: 'chat', chat_retitle: 'chat', partial: 'warn', failed: 'warn', promise: 'warn', waiting_input: 'warn', briefing: 'bell', proposal: 'edit', jobprop: 'edit', plugin: 'tools', task: 'check', ingest: 'doc' };
+export const kindIcon = { chat_merge: 'chat', chat_split: 'chat', chat_archive: 'chat', chat_retitle: 'chat', partial: 'warn', failed: 'warn', promise: 'warn', waiting_input: 'warn', briefing: 'bell', proposal: 'edit', jobprop: 'edit', plugin: 'tools', task: 'check', artifact: 'doc', ingest: 'doc' };
 export const stamp = (ts) => (ts ? new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
 
 /** Font Awesome glyph (a character of the "FA" font) for an agent; `robot` by default. */
@@ -540,6 +540,7 @@ export function lastLine(buf) {
 export function openRef(ref) {
   if (!ref) return;
   if (ref.startsWith('task:')) { S.selectedTask = Number(ref.slice(5)); go('tasks'); }
+  else if (ref.startsWith('artifact:')) S.viewArtifact = Number(ref.slice(9)); // the full-screen viewer overlays any page
   else if (ref.startsWith('briefing:')) {
     // tablets and phones read briefings full-screen; a desktop window keeps the Autonomy tab and its dialog
     if (typeof innerWidth === 'number' && innerWidth <= 1180) { S.reader.id = Number(ref.slice(9)); S.reader.open = true; }

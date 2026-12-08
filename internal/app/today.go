@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"atlas/internal/memory"
@@ -36,6 +37,9 @@ type TodayItem struct {
 	// agent started it), briefing.
 	Origin string `json:"origin,omitempty"`
 	Agent  string `json:"agent,omitempty"`
+	// Image: the item is a picture (a fetched image artifact) — the produced row shows its
+	// thumbnail instead of an icon, and clicking opens the viewer.
+	Image bool `json:"image,omitempty"`
 }
 
 type TodayWorking struct {
@@ -171,6 +175,21 @@ func (a *App) GetToday(ctx context.Context) Today {
 			}
 			t.Produced = append(t.Produced, TodayItem{Kind: "briefing", Title: b.Title, Sub: textutil.Cut(b.Body, 140), Ref: fmt.Sprintf("briefing:%d", b.ID), At: b.CreatedAt, Origin: "briefing", Agent: b.Agent})
 		}
+	}
+	// what Atlas made, in files: the last day of saved artifacts — a report, a fetched picture, a
+	// PDF — joins the produced list. Ref "artifact:<id>" opens the full-screen viewer, so the
+	// objects themselves are the interface; image items carry a thumbnail instead of an icon.
+	if rows, aerr := a.DB.Pool.Query(ctx, `SELECT id, name, mime, created_at FROM artifacts WHERE created_at > now() - interval '24 hours' ORDER BY created_at DESC LIMIT 8`); aerr == nil {
+		for rows.Next() {
+			var id int64
+			var name, mime string
+			var at time.Time
+			if err := rows.Scan(&id, &name, &mime, &at); err != nil {
+				continue
+			}
+			t.Produced = append(t.Produced, TodayItem{Kind: "artifact", Title: name, Sub: mime, Ref: fmt.Sprintf("artifact:%d", id), At: at, Origin: "auto", Image: strings.HasPrefix(mime, "image/")})
+		}
+		rows.Close()
 	}
 
 	if a.Memory != nil {

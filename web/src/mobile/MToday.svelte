@@ -1,6 +1,7 @@
 <script>
   // Phone layout of Today: one column of full-width cards, big tap targets, what needs you first.
   import { S, call, listen, ago, until, openRef, kindIcon } from '../lib/store.svelte.js';
+  import { artifactUrl } from '../lib/ws.js';
   import Icon from '../lib/ui/Icon.svelte';
   import Glyph from '../lib/ui/Glyph.svelte';
   import Button from '../lib/ui/Button.svelte';
@@ -84,7 +85,7 @@
         <h3>{g.label} <b>{g.items.length}</b></h3>
         {#each open[g.key] ? g.items : g.items.slice(0, SHOW) as it}
           <div class="it" role="button" tabindex="0" onclick={() => openRef(it.ref)} onkeydown={(e) => e.key === 'Enter' && openRef(it.ref)}>
-            <span class="ic"><Icon name={kindIcon[it.kind] || 'check'} size={16} /></span>
+            {#if it.image}<img class="ith" src={artifactUrl(Number(String(it.ref).slice(9)))} alt="" loading="lazy" />{:else}<span class="ic"><Icon name={kindIcon[it.kind] || 'check'} size={16} /></span>{/if}
             <div class="tx"><div class="t">{it.title}</div>{#if it.sub}<div class="s">{it.origin === 'request' ? '↳ ' : ''}{it.sub}</div>{/if}</div><span class="w">{ago(it.at)}</span>
           </div>
         {/each}
