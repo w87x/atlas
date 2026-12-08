@@ -228,7 +228,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 		},
 		&tools.Tool{
 			Name: "web_fetch", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true, BigResult: true,
-			Description: "Fetch a web page and return it as markdown (default), text, links, raw html, or a JSON DOM tree. Uses plain HTTP and escalates to a real browser / FlareSolverr for JS-heavy or protected pages (render=auto; render=browser forces the browser — Cloudflare-style challenges are solved for you, and the browser keeps its cookies, so a method that worked for a site keeps working). A site that still hard-blocks you (403 on every method) is a door to go around, not to pound: find an archived snapshot (web_archive_search or the archive options below), look for the site's RSS/JSON API surface, or try the same data at a friendlier source — and never retry a hard-blocked URL more than once. For research, record the page's link and fetch date when citing it. For historical pages set archive_source with archive_date or archive_timestamp. Common Crawl checks at most three indexes. Long pages are condensed to max_chars by a fast model (keeping the substance); condense=false, or offset paging, gives the raw cut. For structured data prefer web_extract_structured (free, exact) then web_extract; for images, video and stream URLs use web_extract_media.",
+			Description: "Fetch a web page and return it as markdown (default), text, links, raw html, or a JSON DOM tree. Uses plain HTTP and escalates to a real browser / FlareSolverr for JS-heavy or protected pages (render=auto; render=browser forces the browser — Cloudflare-style challenges are solved for you, and the browser keeps its cookies, so a method that worked for a site keeps working). A site that still hard-blocks you (403 on every method) is a door to go around, not to pound: find an archived snapshot (web_archive_search or the archive options below), look for the site's RSS/JSON API surface, or try the same data at a friendlier source — and never retry a hard-blocked URL more than once. PDFs are read too: their selectable text is extracted, so a bus timetable or a manual link works like any page (scanned-image PDFs are named as such). For research, record the page's link and fetch date when citing it. For historical pages set archive_source with archive_date or archive_timestamp. Common Crawl checks at most three indexes. Long pages are condensed to max_chars by a fast model (keeping the substance); condense=false, or offset paging, gives the raw cut. For structured data prefer web_extract_structured (free, exact) then web_extract; for images, video and stream URLs use web_extract_media.",
 			Params: tools.Obj("url",
 				tools.Str("url", "http(s) URL"),
 				tools.Enum("format", "output format", "markdown", "text", "links", "html", "dom"),
@@ -681,6 +681,19 @@ func renderStructured(st *Structured, capt *Capture, sections []string, budget i
 }
 
 func renderPage(p *Page, format string) (body, title string) {
+	// a PDF has no HTML to render: extract its text instead of handing the model
+	// raw binary (every format gets the text — html/dom/links make no sense for a
+	// PDF, and the extracted text is strictly more useful than the bytes)
+	if isPDF(p) {
+		txt, err := pdfText(p)
+		if err != nil {
+			return fmt.Sprintf("(a PDF was fetched but could not be read: %s)", err.Error()), ""
+		}
+		if txt == "" {
+			return "(the PDF was fetched but has no selectable text — it may be scanned images)", ""
+		}
+		return txt, ""
+	}
 	isHTML := strings.Contains(p.ContentType, "html") || strings.Contains(p.Body[:min(len(p.Body), 400)], "<html") || strings.Contains(p.Body[:min(len(p.Body), 400)], "<!DOCTYPE")
 	if !isHTML {
 		return p.Body, ""

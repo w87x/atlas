@@ -40,7 +40,19 @@ func (x *Extractor) extractPage(ctx context.Context, page *Page, instruction, sc
 	}
 	base, _ := url.Parse(page.FinalURL)
 	var src string
-	if strings.Contains(page.ContentType, "html") || strings.Contains(page.Body[:min(len(page.Body), 512)], "<") {
+	if isPDF(page) {
+		// a fetched PDF is extracted to text, so web_extract works on timetables
+		// and manuals instead of failing on binary bytes (a scanned PDF cannot
+		// be read this way — text extraction, not OCR)
+		txt, err := pdfText(page)
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(txt) == "" {
+			return nil, errors.New("the PDF has no selectable text to extract (it may be scanned images)")
+		}
+		src = txt
+	} else if strings.Contains(page.ContentType, "html") || strings.Contains(page.Body[:min(len(page.Body), 512)], "<") {
 		doc, err := Parse(page.Body)
 		if err != nil {
 			return nil, err

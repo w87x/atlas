@@ -31,7 +31,15 @@ func (c *crawlSource) Fetch(ctx context.Context, rawURL string) (*wexfetch.Resul
 	if err != nil {
 		return nil, err
 	}
-	return &wexfetch.Result{HTML: []byte(p.Body), FinalURL: p.FinalURL, Method: p.Via}, nil
+	// a PDF listing (timetables, price lists) is extracted to text before the
+	// walk: wextract would otherwise parse binary bytes and find nothing
+	body := p.Body
+	if isPDF(p) {
+		if txt, perr := pdfText(p); perr == nil {
+			body = txt
+		}
+	}
+	return &wexfetch.Result{HTML: []byte(body), FinalURL: p.FinalURL, Method: p.Via}, nil
 }
 
 func (c *crawlSource) HeadlessAvailable() bool { return c.browser.HeadlessAvailable() }

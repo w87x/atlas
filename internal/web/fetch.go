@@ -344,6 +344,12 @@ func (f *Fetcher) viaFlare(ctx context.Context, cfg settings.Web, target string)
 // decodeBody converts the body to UTF-8 using the declared charset (header, BOM or <meta>), so
 // windows-1251/koi8-r/shift-jis pages come out readable.
 func decodeBody(b []byte, ct string) string {
+	// a PDF must reach the extractor as its raw bytes: running binary through a
+	// charset decoder would replace its byte streams with U+FFFD and break
+	// pdfText even on servers that label a PDF with a charset by mistake
+	if strings.Contains(strings.ToLower(ct), "pdf") {
+		return string(b)
+	}
 	r, err := charset.NewReader(bytes.NewReader(b), ct)
 	if err != nil {
 		return string(b)
