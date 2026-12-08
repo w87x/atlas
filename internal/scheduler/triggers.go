@@ -157,7 +157,7 @@ func (s *Service) FireEvents(ctx context.Context, trackerName string, events []t
 	var crons []Cron
 	for rows.Next() {
 		var c Cron
-		if rows.Scan(&c.ID, &c.Name, &c.Agent, &c.Expr, &c.Prompt, &c.Enabled, &c.System, &c.LastRun, &c.NextRun, &c.FinishedAt, &c.FinishedNote, &c.Trigger) == nil {
+		if rows.Scan(&c.ID, &c.Name, &c.Agent, &c.Expr, &c.Prompt, &c.Enabled, &c.System, &c.LastRun, &c.NextRun, &c.FinishedAt, &c.FinishedNote, &c.Trigger, &c.Once) == nil {
 			crons = append(crons, c)
 		}
 	}

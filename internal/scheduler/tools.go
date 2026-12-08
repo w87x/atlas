@@ -18,22 +18,40 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 	reg.Register(
 		&tools.Tool{
 			Name: "cron_create", Category: "autonomy", Risk: tools.RiskWrite,
-			Description: "Before creating, look at cron_list: if a similar job exists, change it with cron_update (or fold the new item into it) instead of adding another. For a list of things to watch (prices, listings, releases) prefer ONE job over one job per item. Each firing starts a fresh session with the standing prompt. Cron syntax 'min hour day month weekday' (e.g. '0 8 * * 1-5'), or @daily, @hourly, '@every 2h'; times are in the user's timezone; expr is optional when trigger is set, and a job may carry both. For a time-only job omit trigger; a trigger must name an existing tracker. Prefer trigger to a schedule whenever what you wait for is a change a tracker already observes — a price crossing, an episode airing, a torrent appearing: the trigger {tracker, kinds, key, column, contains} wakes the job the moment a matching row event lands (added/changed/missing/back/removed/alert — the run opens with exactly what changed), so no polling has to guess at a cadence; a plain expression stays for time-shaped work ('every Monday noon'). Never promise the user to watch for a change without binding the promise to a mechanism — a trigger here, or a schedule you also set — and name to the user the mechanism that now watches.",
-			Params: tools.Obj("name,prompt", tools.Str("name", "short label"), tools.Str("expr", "cron expression (optional when trigger is set)"),
+			Description: "Before creating, look at cron_list: if a similar job exists, change it with cron_update (or fold the new item into it) instead of adding another. For a list of things to watch (prices, listings, releases) prefer ONE job over one job per item. Each firing starts a fresh session with the standing prompt. Cron syntax 'min hour day month weekday' (e.g. '0 8 * * 1-5'), or @daily, @hourly, '@every 2h'; times are in the user's timezone; expr is optional when trigger is set, and a job may carry both. at makes the job one-shot: it fires once at that time ('in 20m', '17:00', 'tomorrow 09:00', '2026-12-09 17:00') and then finishes itself — use it for every once-shaped ask (a reminder, a single check-back), never a recurring expression, which would re-fire daily or yearly until finished. For a time-only job omit trigger; a trigger must name an existing tracker. Prefer trigger to a schedule whenever what you wait for is a change a tracker already observes — a price crossing, an episode airing, a torrent appearing: the trigger {tracker, kinds, key, column, contains} wakes the job the moment a matching row event lands (added/changed/missing/back/removed/alert — the run opens with exactly what changed), so no polling has to guess at a cadence; a plain expression stays for time-shaped work ('every Monday noon'). Never promise the user to watch for a change without binding the promise to a mechanism — a trigger here, a schedule you also set — and name to the user the mechanism that now watches.",
+			Params: tools.Obj("name,prompt", tools.Str("name", "short label"), tools.Str("expr", "cron expression (optional when trigger or at is set)"), tools.Str("at", "one-shot: fire once at this time, then the job finishes itself — 'in 20m', '17:00' (today, or tomorrow if past), 'tomorrow 09:00' or '2026-12-09 17:00'; do not combine with expr or trigger"),
 				tools.Str("prompt", "self-contained standing request, including what to do and when the user wants a notification"),
 				triggerParam()),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				a, err := tools.Decode[struct {
-					Name, Expr, Prompt string
-					Trigger            *Trigger
+					Name, Expr, At, Prompt string
+					Trigger                *Trigger
 				}](raw)
 				if err != nil {
 					return "", err
 				}
+				at := strings.TrimSpace(a.At)
+				if at != "" && (strings.TrimSpace(a.Expr) != "" || a.Trigger != nil) {
+					return "", errors.New("at is one-shot on its own: do not combine it with expr or trigger (a recurring or event-driven job does not need at)")
+				}
+				var fireAt *time.Time
+				if at != "" {
+					t, perr := ParseAt(at, time.Now().In(s.loc(ctx)), s.loc(ctx))
+					if perr != nil {
+						return "", perr
+					}
+					if !t.After(time.Now()) {
+						return "", errors.New("the one-shot time is already in the past")
+					}
+					if t.After(time.Now().Add(365 * 24 * time.Hour)) {
+						return "", errors.New("a one-shot time over a year out is too far; create it closer to when it matters")
+					}
+					fireAt = &t
+				}
 				// Some models emit the optional object with empty defaults even for a
 				// time-only job. Ignore only a completely empty trigger on creation;
 				// a partial event rule must still fail rather than silently changing intent.
-				if strings.TrimSpace(a.Expr) != "" && emptyTrigger(a.Trigger) {
+				if strings.TrimSpace(a.Expr) != "" && at == "" && emptyTrigger(a.Trigger) {
 					a.Trigger = nil
 				}
 				if a.Expr != "" {
@@ -52,12 +70,15 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 						}
 					}
 				}
-				id, err := s.SaveCron(ctx, Cron{Name: a.Name, Expr: a.Expr, Prompt: a.Prompt, Enabled: true, Trigger: a.Trigger})
+				id, err := s.SaveCron(ctx, Cron{Name: a.Name, Expr: a.Expr, Prompt: a.Prompt, Enabled: true, Trigger: a.Trigger, Once: fireAt != nil, NextRun: fireAt})
 				if err != nil {
 					return "", err
 				}
 				var sb strings.Builder
 				fmt.Fprintf(&sb, "Cron #%d created", id)
+				if fireAt != nil {
+					fmt.Fprintf(&sb, "; fires once at %s, then finishes itself", fireAt.In(s.loc(ctx)).Format("Mon 2006-01-02 15:04 MST"))
+				}
 				if a.Expr != "" {
 					if sched, serr := cron.Parse(a.Expr); serr == nil {
 						fmt.Fprintf(&sb, "; next run %s", sched.Next(time.Now().In(s.loc(ctx))).Format("Mon 2006-01-02 15:04 MST"))
@@ -110,6 +131,13 @@ func RegisterTools(reg *tools.Registry, s *Service) {
 						state += " (built-in)"
 					}
 					when := c.Expr
+					if c.Once {
+						nx := "its time"
+						if c.NextRun != nil {
+							nx = c.NextRun.In(s.loc(ctx)).Format("2006-01-02 15:04 MST")
+						}
+						when = "once at " + nx
+					}
 					if c.Trigger != nil && when == "" {
 						when = "tracker events"
 					}

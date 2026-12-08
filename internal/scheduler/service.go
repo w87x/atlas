@@ -43,6 +43,9 @@ type Cron struct {
 	System  bool       `json:"system"`
 	LastRun *time.Time `json:"last_run,omitempty"`
 	NextRun *time.Time `json:"next_run,omitempty"`
+	// Once: the job fires a single time at NextRun and then finishes itself (see once.go) — the
+	// once-shaped half of scheduling, which a recurring expression cannot say honestly.
+	Once bool `json:"once,omitempty"`
 	// FinishedAt/FinishedNote: the job did what it was for (cron_finish); it is switched off but kept.
 	FinishedAt   *time.Time `json:"finished_at,omitempty"`
 	FinishedNote string     `json:"finished_note,omitempty"`
@@ -145,7 +148,7 @@ func (s *Service) tick(ctx context.Context) {
 
 // ── crons ───────────────────────────────────────────────────────────────────
 
-const cronCols = `id,name,agent,expr,prompt,enabled,system,last_run,next_run,finished_at,finished_note,trigger`
+const cronCols = `id,name,agent,expr,prompt,enabled,system,last_run,next_run,finished_at,finished_note,trigger,once`
 
 func (s *Service) Crons(ctx context.Context) ([]Cron, error) {
 	rows, err := s.DB.Query(ctx, `SELECT `+cronCols+` FROM crons ORDER BY system DESC, name`)
@@ -156,7 +159,7 @@ func (s *Service) Crons(ctx context.Context) ([]Cron, error) {
 	var out []Cron
 	for rows.Next() {
 		var c Cron
-		if err := rows.Scan(&c.ID, &c.Name, &c.Agent, &c.Expr, &c.Prompt, &c.Enabled, &c.System, &c.LastRun, &c.NextRun, &c.FinishedAt, &c.FinishedNote, &c.Trigger); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Agent, &c.Expr, &c.Prompt, &c.Enabled, &c.System, &c.LastRun, &c.NextRun, &c.FinishedAt, &c.FinishedNote, &c.Trigger, &c.Once); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -221,6 +224,9 @@ func (s *Service) UpdateCron(ctx context.Context, id int64, p CronPatch) (Cron, 
 	if c.System {
 		return *c, errors.New("built-in schedules are changed from Autonomy, not by agents")
 	}
+	if c.Once && (p.Expr != nil || p.Trigger != nil || p.ClearTrigger) {
+		return *c, errors.New("a one-shot job fires once at its time; finish it with cron_finish and create the recurring or event-driven job you meant instead")
+	}
 	if p.Name != nil {
 		c.Name = strings.TrimSpace(*p.Name)
 	}
@@ -270,8 +276,11 @@ func (s *Service) SaveCronWhy(ctx context.Context, c Cron, why string) (int64, e
 	if err := normalizeTrigger(c.Trigger); err != nil {
 		return 0, err
 	}
-	if strings.TrimSpace(c.Expr) == "" && c.Trigger == nil {
-		return 0, errors.New("a job needs a cron expression, a tracker trigger, or both")
+	if strings.TrimSpace(c.Expr) == "" && c.Trigger == nil && !c.Once {
+		return 0, errors.New("a job needs a cron expression, a tracker trigger, or an at time")
+	}
+	if c.Once && c.Trigger != nil {
+		return 0, errors.New("a one-shot job fires at its time; a tracker trigger is a different mechanism (pick one)")
 	}
 	if strings.TrimSpace(c.Prompt) == "" || strings.TrimSpace(c.Agent) == "" || strings.TrimSpace(c.Name) == "" {
 		return 0, errors.New("name and prompt are required")
@@ -284,6 +293,15 @@ func (s *Service) SaveCronWhy(ctx context.Context, c Cron, why string) (int64, e
 		}
 		next = sched.Next(time.Now().In(s.loc(ctx)))
 	}
+	if c.Once {
+		if c.NextRun == nil {
+			return 0, errors.New("a one-shot job needs its firing time")
+		}
+		if !c.NextRun.After(time.Now().In(s.loc(ctx))) {
+			return 0, errors.New("the one-shot time is already in the past")
+		}
+		next = c.NextRun
+	}
 	var trig any
 	if c.Trigger != nil {
 		trig = c.Trigger
@@ -291,16 +309,16 @@ func (s *Service) SaveCronWhy(ctx context.Context, c Cron, why string) (int64, e
 	var id int64
 	var err error
 	if c.ID == 0 {
-		err = s.DB.QueryRow(ctx, `INSERT INTO crons(name,agent,expr,prompt,enabled,system,next_run,trigger) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-			c.Name, c.Agent, c.Expr, c.Prompt, c.Enabled, c.System, next, trig).Scan(&id)
+		err = s.DB.QueryRow(ctx, `INSERT INTO crons(name,agent,expr,prompt,enabled,system,next_run,trigger,once) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+			c.Name, c.Agent, c.Expr, c.Prompt, c.Enabled, c.System, next, trig, c.Once).Scan(&id)
 	} else {
 		id = c.ID
 		if _, herr := s.recordHistory(ctx, c.ID, why); herr != nil && !strings.Contains(herr.Error(), "no rows") {
 			s.logf("warn", "cron history: %v", herr)
 		}
 		var tag pgconn.CommandTag
-		tag, err = s.DB.Exec(ctx, `UPDATE crons SET name=$2,agent=$3,expr=$4,prompt=$5,enabled=$6,next_run=$7, finished_at=CASE WHEN $6 THEN NULL ELSE finished_at END, trigger=$8 WHERE id=$1`,
-			c.ID, c.Name, c.Agent, c.Expr, c.Prompt, c.Enabled, next, trig)
+		tag, err = s.DB.Exec(ctx, `UPDATE crons SET name=$2,agent=$3,expr=$4,prompt=$5,enabled=$6,next_run=$7, finished_at=CASE WHEN $6 THEN NULL ELSE finished_at END, trigger=$8, once=$9 WHERE id=$1`,
+			c.ID, c.Name, c.Agent, c.Expr, c.Prompt, c.Enabled, next, trig, c.Once)
 		if err == nil && tag.RowsAffected() == 0 {
 			return 0, fmt.Errorf("cron #%d does not exist", c.ID)
 		}
@@ -371,6 +389,10 @@ func (s *Service) tickCrons(ctx context.Context) {
 	loc := s.loc(ctx)
 	for _, c := range cs {
 		if !c.Enabled {
+			continue
+		}
+		if c.Once {
+			s.fireOnce(ctx, c, now)
 			continue
 		}
 		if c.Expr == "" {

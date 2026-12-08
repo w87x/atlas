@@ -138,7 +138,9 @@ type jobRow struct {
 }
 
 func (s *Service) activeJobs(ctx context.Context) []jobRow {
-	rows, err := s.DB.Query(ctx, `SELECT id, name, agent, expr, prompt, enabled, trigger FROM crons WHERE NOT system AND enabled AND finished_at IS NULL ORDER BY id`)
+	// one-shot jobs are left alone: a reminder that fires once must not be merged
+	// into a recurring job (or rewritten) by the review pass — it dies on its own
+	rows, err := s.DB.Query(ctx, `SELECT id, name, agent, expr, prompt, enabled, trigger FROM crons WHERE NOT system AND enabled AND finished_at IS NULL AND NOT once ORDER BY id`)
 	if err != nil {
 		return nil
 	}
@@ -488,7 +490,7 @@ func (s *Service) sweepCronBriefings(ctx context.Context) {
 	}
 	for rows.Next() {
 		var c Cron
-		if rows.Scan(&c.ID, &c.Name, &c.Agent, &c.Expr, &c.Prompt, &c.Enabled, &c.System, &c.LastRun, &c.NextRun, &c.FinishedAt, &c.FinishedNote, &c.Trigger) == nil {
+		if rows.Scan(&c.ID, &c.Name, &c.Agent, &c.Expr, &c.Prompt, &c.Enabled, &c.System, &c.LastRun, &c.NextRun, &c.FinishedAt, &c.FinishedNote, &c.Trigger, &c.Once) == nil {
 			runners[c.Name] = c
 		}
 	}

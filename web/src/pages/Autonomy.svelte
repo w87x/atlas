@@ -261,6 +261,7 @@
                 <td class="mute nowrap">
                   {#if c.trigger?.tracker}
                     <span class="sm dim trig" title="fires on tracker events instead of a clock — made and managed through chat">fires on: {triggerLine(c.trigger)}</span>
+                  {:else if c.once}<span class="sm dim trig" title="fires once, then finishes itself — made through chat">{c.finished_at ? 'once (fired)' : 'once, in ' + until(c.next_run)}</span>
                   {:else}{c.expr}{/if}
                 </td>
                 <td class="dim sm"><Tip text={c.prompt} max={280} /></td>
