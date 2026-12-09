@@ -29,6 +29,7 @@
   import Library from './pages/Library.svelte';
   import StatusSheet from './lib/StatusSheet.svelte';
   import BriefingReader from './lib/BriefingReader.svelte';
+  import ArtifactViewer from './lib/ArtifactViewer.svelte';
   import MToday from './mobile/MToday.svelte';
   import MMemory from './mobile/MMemory.svelte';
   import Hint from './lib/ui/Hint.svelte';

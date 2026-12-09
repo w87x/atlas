@@ -12,6 +12,7 @@
   import JsonTree from './rich/JsonTree.svelte';
   import { parseStructured } from './rich/yaml.js';
   import Badge from './ui/Badge.svelte';
+  import Button from './ui/Button.svelte';
   import FullscreenToggle from './FullscreenToggle.svelte';
 
   let rootEl = $state();
