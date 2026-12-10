@@ -502,6 +502,11 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 		var loads atomic.Int64
 		env.LoadAssignedTool = func(name string) error {
 			t, ok := e.Tools.Get(name)
+			// A disabled tool named exactly is not a wrong name: say what actually happened,
+			// or the model concludes the tool is a hallucination and hunts for another.
+			if ok && !e.Tools.State(name).Enabled {
+				return fmt.Errorf("%q exists but is disabled; tell the user plainly (Settings → Tools) instead of looking for another way", name)
+			}
 			if !deferred[name] || !ok || !e.Tools.State(name).Enabled || !t.AllowedFor(p.Name) {
 				return fmt.Errorf("%q is not an available deferred tool; find exact tool names with tool_search", name)
 			}

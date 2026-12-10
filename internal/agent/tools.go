@@ -344,6 +344,16 @@ func (e *Engine) toolToolSearch() *tools.Tool {
 				}
 			}
 			if len(found) == 0 {
+				// "No matching tools" is two very different facts: nothing does this, or something
+				// does and is switched off. The model cannot tell them apart, so it rephrases the
+				// search — the exact loop this report exists to end. Name the disabled tool instead.
+				var off []string
+				for _, t := range e.Tools.SearchDisabled(a.Query, 3) {
+					off = append(off, t.Name)
+				}
+				if len(off) > 0 {
+					return "No matching tools. But these exist and are DISABLED: " + strings.Join(off, ", ") + ". Do not keep searching: tell the user plainly that " + off[0] + " is switched off (they can enable it in Settings → Tools) and what you could not do without it.", nil
+				}
 				return "No matching tools.", nil
 			}
 			var sb strings.Builder

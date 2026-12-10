@@ -142,3 +142,22 @@ func TestSearchEmbedsCardsOncePerRegistryContent(t *testing.T) {
 		t.Fatalf("a registry change must rebuild the card index, got %d card embed calls", calls)
 	}
 }
+
+// A disabled tool must be findable AS disabled: tool_search needs to say "it is switched off",
+// not "it does not exist" — the difference ends a rephrase loop at the first query.
+func TestSearchDisabledNamesSwitchedOffTools(t *testing.T) {
+	r := NewRegistry(nil)
+	r.Register(&Tool{Name: "torrent_search", Category: "jackett", Description: "Search torrent trackers through the local Jackett instance and return the healthiest torrents."})
+	r.Register(&Tool{Name: "web_search", Category: "web", Description: "Search the web for pages about a query."})
+	r.state["torrent_search"] = stateRow{enabled: false}
+	if got := searchNames(r, context.Background(), "torrent", 5); len(got) != 0 {
+		t.Fatalf("Search must hide the disabled tool: %v", got)
+	}
+	var names []string
+	for _, tl := range r.SearchDisabled("torrent", 5) {
+		names = append(names, tl.Name)
+	}
+	if len(names) != 1 || names[0] != "torrent_search" {
+		t.Fatalf("SearchDisabled = %v, want [torrent_search]", names)
+	}
+}

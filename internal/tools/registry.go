@@ -166,6 +166,24 @@ func (r *Registry) State(name string) State {
 	return s
 }
 
+// SearchDisabled ranks DISABLED tools against a query, for honest discovery: a disabled tool
+// must be distinguishable from one that does not exist. Without this a model hunting for a
+// capability it cannot see gets "No matching tools" — true, and useless — and rephrases the
+// search forever instead of reporting that the tool is switched off. Lexical ranking only:
+// the embed cache covers the enabled catalog, and the disabled report is a rare fallback path.
+func (r *Registry) SearchDisabled(query string, limit int) []*Tool {
+	var cand []*Tool
+	var docs []string
+	for _, t := range r.All() {
+		if r.State(t.Name).Enabled {
+			continue
+		}
+		cand = append(cand, t)
+		docs = append(docs, strings.ReplaceAll(t.Name, "_", " ")+" "+t.Category+" "+t.Description)
+	}
+	return pickHits(cand, textmatch.Rank(query, docs, limit))
+}
+
 // SetState persists on/off and safe/armed for a tool (nil leaves a field unchanged).
 func (r *Registry) SetState(ctx context.Context, name string, enabled, armed *bool) error {
 	cur := r.State(name)
