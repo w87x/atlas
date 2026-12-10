@@ -199,7 +199,10 @@ func (g *loopGuard) note(name, sig string, read bool) (warn string) {
 			streakAt = 4
 		}
 		if same >= streakAt {
-			streak = fmt.Sprintf("[loop-guard] you have called %s %d times in this run. A read tool returns what it has — rephrasing rarely changes that. Work with the results you already have, or say plainly what could not be found.", name, same)
+			// The script hint is the escape hatch for the loop this rule exists to catch: rephrasing a read
+			// over and over is the signature of mechanical work being unrolled by hand — one core_script
+			// call does the same work with a hard budget instead of burning a model turn per attempt.
+			streak = fmt.Sprintf("[loop-guard] you have called %s %d times in this run. A read tool returns what it has — rephrasing rarely changes that. Work with the results you already have, or say plainly what could not be found. If the remaining work is the same operation on varying inputs, compose it as one core_script call and run that instead of more searches.", name, same)
 		}
 	}
 	switch {
