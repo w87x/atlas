@@ -313,7 +313,7 @@ func (e *Engine) toolToolSearch() *tools.Tool {
 	serial := false
 	return &tools.Tool{
 		Name: "tool_search", Category: "agents", Base: true, Risk: tools.RiskRead, Concurrent: &serial,
-		Description: "Look up which tool does something (e.g. 'download file', 'obsidian note', 'telegram'): its name, what it does and its parameters. When a result is marked deferred, its schema is not sent to you until you mount it: call tool_search again with load set to its exact name.",
+		Description: "Look up which tool does something (e.g. 'download file', 'obsidian note', 'telegram'): its name, what it does and its parameters. Calling a listed tool by its exact name mounts it on the spot. A result marked not-mounted can be mounted with load: pass load with the exact name and the tool is mounted for this run — loading something already mounted is a confirmation, never an error.",
 		Params:      tools.Obj("query", tools.Str("query", "capability keywords"), tools.Int("limit", "max tools to show (default 5)"), tools.Str("load", "optional exact name of a deferred tool to mount for this run")),
 		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 			a, err := tools.Decode[struct {
@@ -360,7 +360,7 @@ func (e *Engine) toolToolSearch() *tools.Tool {
 			for _, t := range found {
 				sb.WriteString(tools.Describe(t))
 				if env.ToolIsDeferred != nil && env.ToolIsDeferred(t.Name) {
-					sb.WriteString("\n  deferred: not mounted yet — call tool_search again with load:" + t.Name)
+					sb.WriteString("\n  not mounted yet: call it directly by this name (it mounts on the spot), or call tool_search with load:" + t.Name)
 				}
 				sb.WriteString("\n")
 			}
@@ -370,13 +370,13 @@ func (e *Engine) toolToolSearch() *tools.Tool {
 }
 
 // mountDeferredTool is the one shared path behind tool_search's `load`: it
-// reveals an already-authorized deferred tool for this run. One loader, one verdict — unknown
-// names and non-deferred tools are refused by LoadAssignedTool with a message that names the
-// problem. It returns the registry entry when there is one, so the caller can render the schema;
+// mounts an already-authorized tool for this run. One loader, one verdict — unknown,
+// disabled and reserved names are refused by LoadAssignedTool with a message that names
+// the problem. It returns the registry entry when there is one, so the caller can render the schema;
 // a nil tool means the mount itself succeeded (callers say so plainly instead of failing).
 func (e *Engine) mountDeferredTool(env *tools.Env, name string) (*tools.Tool, error) {
-	if env.LoadAssignedTool == nil || env.ToolIsDeferred == nil {
-		return nil, errors.New("deferred tool loading is not enabled for this run")
+	if env.LoadAssignedTool == nil {
+		return nil, errors.New("tool loading is not available in this run")
 	}
 	if err := env.LoadAssignedTool(name); err != nil {
 		return nil, err

@@ -83,6 +83,29 @@ func TestToolSearchNamesDisabledMatches(t *testing.T) {
 	}
 }
 
+// Loading a tool that is already mounted is a confirmation, never a failure. The taught flow
+// ("search, then load") must not break when the model loads a Base tool that every run starts
+// with — that refusal is what the model relays to the user as "the tool was not mounted".
+func TestDeferredLoadOfAMountedToolIsIdempotent(t *testing.T) {
+	h := dbHarness(t)
+	h.fake.Handler = func(_ map[string]any, call int) testutil.Reply {
+		if call == 0 {
+			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c0", Name: "tool_search", Arguments: `{"load":"scratchpad_read"}`}}}
+		}
+		return testutil.Reply{Content: "done"}
+	}
+	if _, err := h.runChat(t, "mount the scratchpad tool"); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	for _, req := range h.fake.Recorded() {
+		got += toolTexts(req) + "\n"
+	}
+	if strings.Contains(got, "not an available") || !strings.Contains(got, "Mounted for this run") {
+		t.Fatalf("loading an already-mounted tool must confirm it, got tool replies: %s", got)
+	}
+}
+
 func TestDeferredLoadOfDisabledToolSaysSo(t *testing.T) {
 	h := dbHarness(t)
 	addTorrentTool(t, h)

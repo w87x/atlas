@@ -498,8 +498,13 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 		}
 		return e.ask(ctx, ar.Info, q)
 	}
-	if len(deferred) > 0 {
+	if len(deferred) > 0 || active["tool_search"] {
 		var loads atomic.Int64
+		// Loading is one verb with one rule: name an enabled tool and it is mounted. It must never
+		// fail because the tool was already mounted (the taught two-step collapses to a one-step
+		// that the run rejects — the model then reports the tool as not mounted to the user),
+		// and it must work in every run mode, deferred or not. Only unknown, disabled and reserved
+		// names are refusals, each with its own honest message.
 		env.LoadAssignedTool = func(name string) error {
 			t, ok := e.Tools.Get(name)
 			// A disabled tool named exactly is not a wrong name: say what actually happened,
@@ -507,18 +512,27 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 			if ok && !e.Tools.State(name).Enabled {
 				return fmt.Errorf("%q exists but is disabled; tell the user plainly (Settings → Tools) instead of looking for another way", name)
 			}
-			if !deferred[name] || !ok || !e.Tools.State(name).Enabled || !t.AllowedFor(p.Name) {
-				return fmt.Errorf("%q is not an available deferred tool; find exact tool names with tool_search", name)
+			if !ok {
+				return fmt.Errorf("%q is not a known tool; find exact tool names with tool_search", name)
 			}
-			if !active[name] {
-				if loads.Add(1) > maxDeferredLoads {
-					return fmt.Errorf("deferred tool load limit reached for this run (max %d); the tools already mounted stay available", maxDeferredLoads)
-				}
-				active[name] = true
+			if !t.AllowedFor(p.Name) {
+				return fmt.Errorf("%q is reserved and not available in this run", name)
 			}
+			if active[name] {
+				return nil // already mounted: a load is a confirmation, not a failure
+			}
+			if loads.Add(1) > maxDeferredLoads {
+				return fmt.Errorf("deferred tool load limit reached for this run (max %d); the tools already mounted stay available", maxDeferredLoads)
+			}
+			active[name] = true
 			return nil
 		}
-		env.ToolIsDeferred = func(name string) bool { return deferred[name] }
+		// The deferred VIEW is only installed when something is actually deferred: the catalog
+		// paragraph in the system prompt and the not-mounted hints key off it, and a run where
+		// everything is mounted must not be told about hidden tools.
+		if len(deferred) > 0 {
+			env.ToolIsDeferred = func(name string) bool { return deferred[name] }
+		}
 	}
 
 	// Automatic bounded recall: a small, budgeted pack of the most relevant durable facts for this turn's

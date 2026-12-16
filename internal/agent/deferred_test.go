@@ -142,14 +142,15 @@ func TestDeferredMCPHidesSchemaUntilLoaded(t *testing.T) {
 	}
 }
 
-func TestDeferredMCPOffMountsEverything(t *testing.T) {
+func TestDeferredLoadWorksWithDeferredModeOff(t *testing.T) {
 	d := newDeferredHarness(t, false)
 	d.addTool(t, "mcp__t__get", tools.RiskRead)
 	d.run(t, func(call int) testutil.Reply {
 		switch call {
 		case 0:
 			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c0", Name: "mcp__t__get", Arguments: `{"k":"a"}`}}}
-		case 1: // load must be refused: deferred mode is off
+		case 1: // load with deferred mode off must still succeed: the tool is enabled, so
+			// refusing the load taught the model a two-step and then failed it at the second step
 			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c1", Name: "tool_search", Arguments: `{"load":"mcp__t__get"}`}}}
 		}
 		return testutil.Reply{Content: "done"}
@@ -167,8 +168,8 @@ func TestDeferredMCPOffMountsEverything(t *testing.T) {
 	if n := d.execs(); n != 1 {
 		t.Fatalf("the call must run exactly once in default mode, executed %d", n)
 	}
-	if txt := toolTexts(rec[2]); !strings.Contains(txt, "deferred tool loading is not enabled") {
-		t.Fatalf("load must be a clean error when deferred mode is off; got:\n%s", txt)
+	if txt := toolTexts(rec[2]); !strings.Contains(txt, "Mounted for this run") {
+		t.Fatalf("loading an already-mounted tool must confirm it, not fail; got:\n%s", txt)
 	}
 }
 
@@ -213,28 +214,34 @@ func TestDeferredMCPLoadsAreCapped(t *testing.T) {
 	}
 }
 
-// TestDeferredMCPLoadRejectsUnknownTools keeps the loader from becoming a side door: only
-// deferred MCP tools already visible to this run can be mounted, and names must match exactly.
-func TestDeferredMCPLoadRejectsUnknownTools(t *testing.T) {
+// Loading is not a side door: every tool it can mount was already callable directly (SAFE-mode
+// confirmation still gates each call), so the only true refusals are names this run cannot use.
+func TestDeferredLoadRejectsOnlyUnusableNames(t *testing.T) {
 	d := newDeferredHarness(t, true)
 	d.addTool(t, "mcp__t__get", tools.RiskRead)
 	d.run(t, func(call int) testutil.Reply {
 		switch call {
 		case 0:
 			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c0", Name: "tool_search", Arguments: `{"load":"no_such_tool"}`}}}
-		case 1: // a built-in is no deferred MCP tool either
+		case 1: // a built-in is enabled and allowed: loading it confirms, it does not refuse
 			return testutil.Reply{Tools: []llm.ToolCall{{ID: "c1", Name: "tool_search", Arguments: `{"load":"scratchpad_read"}`}}}
 		}
 		return testutil.Reply{Content: "done"}
 	})
-	var rejected int
+	var rejected, confirmed int
 	rec := d.h.fake.Recorded()
 	for _, m := range rec[len(rec)-1].Messages {
-		if m.Role == "tool" && strings.Contains(m.Content, "not an available deferred tool") {
+		if m.Role != "tool" {
+			continue
+		}
+		if strings.Contains(m.Content, "not a known tool") {
 			rejected++
 		}
+		if strings.Contains(m.Content, "Mounted for this run") {
+			confirmed++
+		}
 	}
-	if rejected != 2 {
-		t.Fatalf("both unknown and non-deferred loads must be refused, got %d rejections", rejected)
+	if rejected != 1 || confirmed != 1 {
+		t.Fatalf("want 1 rejection (unknown name) and 1 confirmation (built-in), got %d and %d", rejected, confirmed)
 	}
 }

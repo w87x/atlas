@@ -32,8 +32,8 @@ func (e *Engine) buildSystem(ctx context.Context, spec RunSpec, env *tools.Env, 
 	sb.WriteString(strings.TrimSpace(p.Soul))
 	sb.WriteString("\n\n")
 	fmt.Fprintf(&sb, commonRules, p.Name)
-	if env != nil && env.LoadAssignedTool != nil {
-		sb.WriteString("\n## Tool catalog\nThis chat begins with a compact base toolset. Other enabled tools stay unmounted — their parameter schemas hidden — until needed, so each model call stays focused. Find a capability with tool_search (it shows parameters), then call tool_search again with load set to its exact name. The tool is mounted for this run and works normally afterwards.\n")
+	if env != nil && env.ToolIsDeferred != nil {
+		sb.WriteString("\n## Tool catalog\nThis chat begins with a compact base toolset. Other enabled tools stay unmounted — their parameter schemas hidden — until needed, so each model call stays focused. Find a capability with tool_search (it shows parameters). Calling a listed tool by its exact name mounts it on the spot; tool_search with load mounts it and shows its parameters. Loading a tool that is already mounted is a confirmation, never an error. Mounted tools work normally for the rest of this run.\n")
 	}
 	if spec.Preamble != "" {
 		sb.WriteString("\n" + strings.TrimSpace(spec.Preamble) + "\n")
