@@ -14,10 +14,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/dop251/goja/ast"
 	"github.com/dop251/goja/parser"
 
 	"atlas/internal/tools"
@@ -97,7 +99,115 @@ func (e *Engine) validateToolchain(ch Toolchain) error {
 	if _, err := parser.ParseFile(nil, "toolchain.js", "(function(){\n"+ch.Code+"\n})()", 0); err != nil {
 		return fmt.Errorf("the code does not parse as JavaScript: %w", err)
 	}
+	// every tool the code names literally must exist. A typo in a chain should fail here, at
+	// authoring time, not three weeks later the first time the chain runs in an unattended job.
+	if unknown := e.unknownChainToolNames(ch.Code); len(unknown) > 0 {
+		return fmt.Errorf("the code calls tools that do not exist: %s — find exact names with tool_search", strings.Join(unknown, ", "))
+	}
 	return nil
+}
+
+// unknownChainToolNames statically extracts the tool names a chain names literally — the first
+// argument of tools.call and the name: fields of a tools.calls array — and reports the ones that
+// are not in the registry. A reflection walk finds the call sites wherever they sit (nested
+// functions, conditionals, callbacks) without hand-writing a visitor for every goja AST node;
+// names built at runtime (a variable, a template literal) stay invisible to it, but the sandbox
+// still rejects those at run time — this is an early, honest failure for the common case, not
+// the only gate.
+func (e *Engine) unknownChainToolNames(code string) []string {
+	prog, err := parser.ParseFile(nil, "toolchain.js", "(function(){\n"+code+"\n})()", 0)
+	if err != nil {
+		return nil // the parse itself is reported by validateToolchain; here there is no tree to check
+	}
+	var unknown []string
+	seen := map[string]bool{}
+	var walk func(reflect.Value)
+	walk = func(v reflect.Value) {
+		switch v.Kind() {
+		case reflect.Pointer, reflect.Interface:
+			if v.IsNil() {
+				return
+			}
+			if call, ok := v.Interface().(*ast.CallExpression); ok {
+				for _, n := range chainCallNames(call) {
+					if t, known := e.Tools.Get(n); known && t != nil {
+						continue
+					}
+					if !seen[n] {
+						seen[n] = true
+						unknown = append(unknown, n)
+					}
+				}
+			}
+			walk(v.Elem())
+		case reflect.Struct:
+			for i := 0; i < v.NumField(); i++ {
+				if v.Type().Field(i).IsExported() {
+					walk(v.Field(i))
+				}
+			}
+		case reflect.Slice:
+			for i := 0; i < v.Len(); i++ {
+				walk(v.Index(i))
+			}
+		}
+	}
+	walk(reflect.ValueOf(prog))
+	return unknown
+}
+
+// chainCallNames lists the literal tool names one call site addresses: tools.call("name", …)
+// or tools.calls([{name: "name"}, …]). Any other shape — a variable, a template, someFn.call(…)
+// on another object — yields nothing; only the sandbox API counts, and only what is certain.
+func chainCallNames(call *ast.CallExpression) []string {
+	dot, ok := call.Callee.(*ast.DotExpression)
+	if !ok || (dot.Identifier.Name != "call" && dot.Identifier.Name != "calls") {
+		return nil
+	}
+	if id, ok := dot.Left.(*ast.Identifier); !ok || id.Name != "tools" {
+		return nil
+	}
+	var out []string
+	if len(call.ArgumentList) == 0 {
+		return out
+	}
+	if dot.Identifier.Name == "call" {
+		if s, ok := call.ArgumentList[0].(*ast.StringLiteral); ok {
+			out = append(out, string(s.Value))
+		}
+		return out
+	}
+	// tools.calls: an array of {name, args} object literals
+	arr, ok := call.ArgumentList[0].(*ast.ArrayLiteral)
+	if !ok {
+		return out
+	}
+	for _, el := range arr.Value {
+		obj, ok := el.(*ast.ObjectLiteral)
+		if !ok {
+			continue
+		}
+		for _, p := range obj.Value {
+			pk, ok := p.(*ast.PropertyKeyed)
+			if !ok || pk.Kind != ast.PropertyKindValue {
+				continue
+			}
+			var key string
+			switch k := pk.Key.(type) {
+			case *ast.Identifier:
+				key = string(k.Name)
+			case *ast.StringLiteral:
+				key = string(k.Value)
+			}
+			if key != "name" {
+				continue
+			}
+			if s, ok := pk.Value.(*ast.StringLiteral); ok {
+				out = append(out, string(s.Value))
+			}
+		}
+	}
+	return out
 }
 
 // chainSchema builds the tool's parameter schema from the declared params.
@@ -259,8 +369,10 @@ func (e *Engine) toolchainCreate() *tools.Tool {
 			"under its own name for this and every future run. Use it when the same chain of calls keeps being unrolled by hand. " +
 			"The code is the same JavaScript the core_script tool runs — tools.call(name, args), tools.calls([{name, args}, …]) for read-only parallel, " +
 			"try/catch, and a return value as the result — plus `input`, the object of the declared parameters the caller passed. " +
-			"Every inner call keeps its normal rules; confirmations still ask. Give it a snake_case name, a one-line description " +
-			"of when to use it, and the parameters it takes (name, type, description, required). Saving over an existing name revises it.",
+			"Every inner call keeps its normal rules; confirmations still ask. " +
+			"Give it a snake_case name, a one-line description " +
+			"of when to use it, and the parameters it takes (name, type, description, required). Saving over an existing name revises it — " +
+			"read the current version with toolchain_get first instead of guessing.",
 		Params: tools.Obj("name,description,code",
 			tools.Str("name", "snake_case tool name it will be callable as (2-40 chars)"),
 			tools.Str("description", "one line: what it does and when to reach for it"),
@@ -300,6 +412,99 @@ func (e *Engine) toolchainCreate() *tools.Tool {
 				return fmt.Sprintf("toolchain %s installed and live in this run — call it as %s({%s})", ch.Name, ch.Name, strings.Join(sig, ", ")), nil
 			}
 			return fmt.Sprintf("toolchain %s installed and live in this run — call it as %s()", ch.Name, ch.Name), nil
+		},
+	}
+}
+
+// toolchainGet shows a saved chain whole: description, parameters, code, timeout. The same job
+// tool_search does for every other tool, but with the source — a chain is code the model itself
+// wrote, and revising one blind (a save over the same name replaces it) is how working
+// procedures get quietly lost. Read-risk: it only reports engine-owned state.
+func (e *Engine) toolchainGet() *tools.Tool {
+	return &tools.Tool{
+		Name: "toolchain_get", Category: "core", Base: true, Risk: tools.RiskRead,
+		Description: "Show a saved toolchain exactly as saved: its description, parameters, code and timeout. Read it before revising one (toolchain_create over the same name) or when the user asks what a chain does.",
+		Params:      tools.Obj("name", tools.Str("name", "the exact toolchain name")),
+		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
+			a, err := tools.Decode[struct {
+				Name string `json:"name"`
+			}](raw)
+			if err != nil {
+				return "", err
+			}
+			chains, err := e.Toolchains(ctx)
+			if err != nil {
+				return "", err
+			}
+			for _, ch := range chains {
+				if ch.Name != a.Name {
+					continue
+				}
+				var sb strings.Builder
+				sb.WriteString(ch.Description + "\n")
+				if len(ch.Params) > 0 {
+					for _, p := range ch.Params {
+						req := ""
+						if p.Required {
+							req = ", required"
+						}
+						sb.WriteString(fmt.Sprintf("param %s (%s%s): %s\n", p.Name, p.Type, req, p.Description))
+					}
+				} else {
+					sb.WriteString("params: none\n")
+				}
+				timeout := ch.TimeoutS
+				if timeout == 0 {
+					timeout = 120
+				}
+				sb.WriteString(fmt.Sprintf("timeout_s: %d\ncreated_by: %s\ncode:\n%s", timeout, ch.CreatedBy, ch.Code))
+				return sb.String(), nil
+			}
+			// a miss is not a mystery: name what is actually saved
+			names := make([]string, 0, len(chains))
+			for _, ch := range chains {
+				names = append(names, ch.Name)
+			}
+			if len(names) == 0 {
+				return "", fmt.Errorf("there is no toolchain named %s; none are saved yet", a.Name)
+			}
+			return "", fmt.Errorf("there is no toolchain named %s; the saved ones are: %s", a.Name, strings.Join(names, ", "))
+		},
+	}
+}
+
+// toolchainDelete removes a saved chain for good — DB, registry, live runs. Write-risk but not
+// Auto, the opposite of toolchain_create on purpose: authoring only adds a tool whose inner calls
+// keep their own confirmations, while deletion takes standing capability away from every future
+// run — that deserves the SAFE-mode ask, and an unattended job that cannot answer it fails
+// honestly instead of silently removing something the user relies on.
+func (e *Engine) toolchainDelete() *tools.Tool {
+	return &tools.Tool{
+		Name: "toolchain_delete", Category: "core", Base: true, Risk: tools.RiskWrite,
+		Description: "Remove a saved toolchain for good: it disappears from this and every future run. Use it when the user asks to remove one, or a chain proves wrong; to change what a chain does, revise it instead with toolchain_create over the same name.",
+		Params:      tools.Obj("name", tools.Str("name", "the exact toolchain name")),
+		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
+			a, err := tools.Decode[struct {
+				Name string `json:"name"`
+			}](raw)
+			if err != nil {
+				return "", err
+			}
+			if err := e.DeleteToolchain(ctx, a.Name); err != nil {
+				// a miss should not send the model hunting: say what is actually saved
+				if chains, lerr := e.Toolchains(ctx); lerr == nil {
+					names := make([]string, 0, len(chains))
+					for _, ch := range chains {
+						names = append(names, ch.Name)
+					}
+					if len(names) == 0 {
+						return "", fmt.Errorf("%s (no toolchains are saved)", err.Error())
+					}
+					return "", fmt.Errorf("%s (the saved ones are: %s)", err.Error(), strings.Join(names, ", "))
+				}
+				return "", err
+			}
+			return fmt.Sprintf("toolchain %s removed: it is gone from this run and will not be loaded again", a.Name), nil
 		},
 	}
 }

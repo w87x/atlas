@@ -135,6 +135,8 @@ func TestToolchainCreateValidates(t *testing.T) {
 		{"empty description", Toolchain{Name: "no_desc", Description: " ", Code: "return 1;"}, "description"},
 		{"bad param type", Toolchain{Name: "badty", Description: "d", Params: []ChainParam{{Name: "x", Type: "object", Description: "x"}}, Code: "return 1;"}, "type"},
 		{"unparseable code", Toolchain{Name: "broken", Description: "d", Code: "return (;"}, "parse"},
+		{"unknown tool in tools.call", Toolchain{Name: "typo_call", Description: "d", Code: "return tools.call('script_ecoh', {k: 'x'}).echo;"}, "tools that do not exist"},
+		{"unknown tool in tools.calls", Toolchain{Name: "typo_batch", Description: "d", Code: "return tools.calls([{name: 'no_such_thing', args: {}}]);"}, "tools that do not exist"},
 	}
 	for _, c := range cases {
 		err := h.e.SaveToolchain(ctx, c.ch)
@@ -201,5 +203,91 @@ func TestToolchainReviseReplaces(t *testing.T) {
 	tl, _ := h.e.Tools.Get("revise_me")
 	if tl.Description != "second" {
 		t.Fatalf("the registry must hold the revised chain, got %q", tl.Description)
+	}
+}
+
+// names the checker cannot see (built at runtime from a variable) must not fail the save: the
+// checker is an early failure for literal typos, not the only gate — the sandbox still rejects
+// unknown names at run time.
+func TestToolchainNonLiteralNamesSave(t *testing.T) {
+	h := chainHarness(t)
+	err := h.e.SaveToolchain(context.Background(), Toolchain{
+		Name: "by_name", Description: "calls a tool named at runtime",
+		Code: "const t = input.wanted; return tools.call(t, {});",
+	})
+	if err != nil {
+		t.Fatalf("a runtime-built name must not be flagged: %v", err)
+	}
+	// someFn.call on another object is Function.prototype.call, never a tool name
+	err = h.e.SaveToolchain(context.Background(), Toolchain{
+		Name: "not_a_tool_call", Description: "uses plain JS call",
+		Code: "const f = function() { return 1; }; return f.call(null, 'core_script');",
+	})
+	if err != nil {
+		t.Fatalf("Function.prototype.call must not be read as a tool name: %v", err)
+	}
+}
+
+// toolchain_get returns the saved chain whole; a miss names what is actually saved.
+func TestToolchainGet(t *testing.T) {
+	h := chainHarness(t)
+	h.e.RegisterTools(h.e.Tools)
+	ctx := context.Background()
+	if err := h.e.SaveToolchain(ctx, Toolchain{
+		Name: "show_me", Description: "shows itself",
+		Params:    []ChainParam{{Name: "q", Type: "string", Description: "the query", Required: true}},
+		Code:      "return tools.call('script_echo', {k: input.q}).echo;",
+		CreatedBy: AtlasName,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tl, ok := h.e.Tools.Get("toolchain_get")
+	if !ok {
+		t.Fatal("toolchain_get must be registered")
+	}
+	out, err := tl.Run(ctx, &tools.Env{Agent: AtlasName}, []byte(`{"name":"show_me"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"shows itself", "param q (string, required): the query", "script_echo", "created_by: Atlas"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("toolchain_get must show the saved chain whole (want %q), got:\n%s", want, out)
+		}
+	}
+	_, err = tl.Run(ctx, &tools.Env{Agent: AtlasName}, []byte(`{"name":"no_such_chain"}`))
+	if err == nil || !strings.Contains(err.Error(), "the saved ones are: show_me") {
+		t.Fatalf("a miss must name the saved chains, got %v", err)
+	}
+}
+
+// the delete tool is write-risk and not auto: removing standing capability deserves the ask.
+func TestToolchainDeleteTool(t *testing.T) {
+	h := chainHarness(t)
+	h.e.RegisterTools(h.e.Tools)
+	ctx := context.Background()
+	if err := h.e.SaveToolchain(ctx, Toolchain{Name: "remove_me", Description: "d", Code: "return 1;"}); err != nil {
+		t.Fatal(err)
+	}
+	tl, ok := h.e.Tools.Get("toolchain_delete")
+	if !ok {
+		t.Fatal("toolchain_delete must be registered")
+	}
+	if tl.Risk != tools.RiskWrite || tl.Auto {
+		t.Fatalf("delete must be write-risk and not auto, got risk=%v auto=%v", tl.Risk, tl.Auto)
+	}
+	out, err := tl.Run(ctx, &tools.Env{Agent: AtlasName}, []byte(`{"name":"remove_me"}`))
+	if err != nil || !strings.Contains(out, "removed") {
+		t.Fatalf("the delete tool must remove the chain, got %q (%v)", out, err)
+	}
+	if _, ok := h.e.Tools.Get("remove_me"); ok {
+		t.Fatal("the chain must leave the registry")
+	}
+	if _, err := h.e.Toolchains(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// a miss should not send the model hunting
+	_, err = tl.Run(ctx, &tools.Env{Agent: AtlasName}, []byte(`{"name":"remove_me"}`))
+	if err == nil || !strings.Contains(err.Error(), "no toolchain named remove_me") {
+		t.Fatalf("deleting a chain that is not there must fail naming it, got %v", err)
 	}
 }

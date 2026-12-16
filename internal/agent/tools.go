@@ -30,6 +30,8 @@ func (e *Engine) RegisterTools(reg *tools.Registry) {
 		e.toolScratchWrite(),
 		e.toolScript(),
 		e.toolchainCreate(),
+		e.toolchainGet(),
+		e.toolchainDelete(),
 	)
 	e.registerToolchains() // saved toolchains become real tools (see toolchain.go)
 }
