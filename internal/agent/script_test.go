@@ -58,28 +58,14 @@ func newScriptHarness(t *testing.T) *scriptHarness {
 func (s *scriptHarness) callScript(t *testing.T, code string) string {
 	t.Helper()
 	ctx := context.Background()
-	env := &tools.Env{Agent: AtlasName, Script: nil}
+	// Taint: the real path always runs a script on a tenv copy of the env (execOne sets Taint on
+	// every one it hands a tool); this hand-built env needs the field too or the untrusted latch
+	// in runScript would call a nil function.
+	env := &tools.Env{Agent: AtlasName, Script: nil, Taint: func() {}}
 	// a minimal run: the bridge is what matters, so install one against a live activeRun
 	spec := RunSpec{Profile: s.e.profile(ctx), Session: s.mustSession(t), Input: "script", Interactive: true}
 	ar := s.e.register(spec)
-	bridge := &tools.ScriptBridge{
-		Call: func(ctx context.Context, name string, args json.RawMessage) (string, error) {
-			res := s.e.execOne(ctx, ar, env, llm.ToolCall{Name: name, Arguments: string(args)}, env.Tainted, &loopGuard{})
-			if strings.HasPrefix(res.text, "Error: ") {
-				return "", fmt.Errorf("%s", strings.TrimPrefix(res.text, "Error: "))
-			}
-			return res.text, nil
-		},
-		List: func() []tools.ToolBrief {
-			var out []tools.ToolBrief
-			for _, t := range s.e.Tools.All() {
-				if s.e.Tools.State(t.Name).Enabled {
-					out = append(out, tools.ToolBrief{Name: t.Name, Description: t.Description, Parallel: t.ConcurrentSafe()})
-				}
-			}
-			return out
-		},
-	}
+	bridge := s.e.scriptBridge(ar, env, &loopGuard{})
 	env.Script = bridge
 	env.Agent = AtlasName
 	out, err := s.e.runScript(ctx, env, code, nil, 0)
@@ -300,5 +286,65 @@ func TestScriptAskBudget(t *testing.T) {
 		}
 	`); !strings.Contains(out, "budget hit, tool calls fine: 5") {
 		t.Fatalf("the ask budget must be separate from the call budget; got %q", out)
+	}
+}
+
+// A script call must NOT meet the model-context cap: its result lands in the VM, never in the
+// context, so a script can hold data far bigger than one model turn could afford and return only
+// its distillate. (Before the fix, toolResultCap cut this payload to 6000 runes on a fresh
+// window — a big file was unprocessable without burning the call budget on paging.)
+func TestScriptHoldsBigResults(t *testing.T) {
+	s := newScriptHarness(t)
+	payload := strings.Repeat("data ", 90000) + "END" // 450003 runes: far past any context cap
+	s.e.Tools.Register(&tools.Tool{
+		Name: "script_big", Description: "returns one big payload", Category: "test",
+		Params: tools.Obj(""), Risk: tools.RiskRead, Auto: true,
+		Run: func(_ context.Context, _ *tools.Env, _ json.RawMessage) (string, error) {
+			return payload, nil
+		},
+	})
+	out := s.callScript(t, `
+		const r = tools.call('script_big', {});
+		return 'len ' + r.length + ' tail ' + r.slice(-3);
+	`)
+	if !strings.Contains(out, "len 450003") || !strings.Contains(out, "tail END") {
+		t.Fatalf("the whole payload must reach the script untouched, got %q", out)
+	}
+}
+
+// Past the per-call lane a result is trimmed with a note instead of failing: the script can page
+// through the rest, the same paging style file_read already teaches.
+func TestScriptPerCallLaneTruncates(t *testing.T) {
+	s := newScriptHarness(t)
+	huge := strings.Repeat("x", scriptResultCap+1000)
+	s.e.Tools.Register(&tools.Tool{
+		Name: "script_huge", Description: "returns more than the lane allows", Category: "test",
+		Params: tools.Obj(""), Risk: tools.RiskRead, Auto: true,
+		Run: func(_ context.Context, _ *tools.Env, _ json.RawMessage) (string, error) {
+			return huge, nil
+		},
+	})
+	out := s.callScript(t, `
+		const r = tools.call('script_huge', {});
+		return 'len ' + r.length;
+	`)
+	marker := fmt.Sprintf("\n…[truncated %d chars — the script per-call lane; page through the rest]", 1000)
+	want := fmt.Sprintf("len %d", scriptResultCap+len([]rune(marker)))
+	if out != want {
+		t.Fatalf("the lane must trim to the cap plus its note, want %q, got %q", want, out)
+	}
+}
+
+// The cumulative ceiling: past it the call fails the same way the call budget does, instead of
+// letting a script accumulate results without bound. (Checked at the meter directly: the whole
+// ceiling is 32MB, far more than a test wants to drag through the VM.)
+func TestScriptDataBudget(t *testing.T) {
+	var spent atomic.Int64
+	if txt, err := meterScriptResult("small", &spent); err != nil || txt != "small" {
+		t.Fatalf("a small result must pass untouched, got %q err %v", txt, err)
+	}
+	spent.Store(scriptDataBudget - 10)
+	if _, err := meterScriptResult("01234567890", &spent); err == nil {
+		t.Fatal("past the ceiling the call must fail, not deliver")
 	}
 }

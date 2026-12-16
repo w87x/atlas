@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -589,42 +588,12 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 		}
 	}
 	guard := &loopGuard{toolWarnAt: grCfg.ToolRepeatWarn, toolAbortAt: grCfg.ToolRepeatAbort, textAbortAt: grCfg.TextRepeatAbort, failWarnAt: grCfg.ToolFailWarn, failBlockAt: grCfg.ToolFailBlock, toolStreakWarn: grCfg.ToolStreakWarn}
-	// the script runtime's bridge: a tool call made from inside a script runs through execOne like
-	// the model's own — mounting, confirmation, taint, loop guard and the tool timeline all apply.
-	// execTools passes tools.Env by copy per call; the pointer field keeps every copy on this bridge.
-	var bridge *tools.ScriptBridge
-	bridge = &tools.ScriptBridge{
-		Call: func(ctx context.Context, name string, args json.RawMessage) (string, error) {
-			if len(args) == 0 || string(args) == "null" {
-				args = []byte("{}")
-			}
-			res := e.execOne(ctx, ar, env, llm.ToolCall{Name: name, Arguments: string(args)}, env.Tainted, guard)
-			if res.untrusted != "" {
-				bridge.SawUntrusted.Store(true)
-				env.Tainted = true
-			}
-			if res.sleep != nil {
-				return "", res.sleep
-			}
-			if res.needsInput != "" {
-				return "", &tools.NeedsInput{Question: res.needsInput}
-			}
-			if strings.HasPrefix(res.text, "Error: ") {
-				return "", errors.New(strings.TrimPrefix(res.text, "Error: "))
-			}
-			return res.text, nil
-		},
-		List: func() []tools.ToolBrief {
-			var out []tools.ToolBrief
-			for _, t := range e.Tools.All() {
-				if e.Tools.State(t.Name).Enabled && t.AllowedFor(p.Name) {
-					out = append(out, tools.ToolBrief{Name: t.Name, Description: textutil.Brief(t.Description, 140), Parallel: t.ConcurrentSafe()})
-				}
-			}
-			return out
-		},
-	}
-	env.Script = bridge
+	// the bridge of the script runtime (script.go): a tool call made from inside a script runs through
+	// execOne exactly like a call of the model itself — mounting, confirmation, taint, loop guard
+	// and the tool timeline all apply — except the model-context result cap, which a script result
+	// never meets; the bridge charges the script data budget instead. execTools passes tools.Env by
+	// copy per call; the pointer field keeps every copy on this bridge.
+	env.Script = e.scriptBridge(ar, env, guard)
 	baseIter, extensions := maxIter, 0
 	tokenWarned := false
 	pseudoNudges := 0 // times the model was sent back for writing a tool call as text instead of making it

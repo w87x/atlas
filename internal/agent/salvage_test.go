@@ -60,7 +60,7 @@ func execSalvage(t *testing.T, s *salvageTool, args string) (res toolResult, eve
 			evs = append(evs, data.(map[string]any))
 		}
 	}})
-	res = e.execOne(context.Background(), &activeRun{}, &tools.Env{Agent: AtlasName}, llm.ToolCall{Name: s.name, Arguments: args}, false, &loopGuard{})
+	res = e.execOne(context.Background(), &activeRun{}, &tools.Env{Agent: AtlasName}, llm.ToolCall{Name: s.name, Arguments: args}, false, &loopGuard{}, false)
 	return res, evs
 }
 

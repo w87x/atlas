@@ -82,13 +82,13 @@ func (e *Engine) execTools(ctx context.Context, ar *activeRun, env *tools.Env, c
 				wg.Add(1)
 				go func(k int) {
 					defer wg.Done()
-					results[k] = e.execOne(ctx, ar, env, calls[k], *tainted, guard)
+					results[k] = e.execOne(ctx, ar, env, calls[k], *tainted, guard, false)
 				}(k)
 			}
 			wg.Wait()
 			i = j
 		} else {
-			results[i] = e.execOne(ctx, ar, env, calls[i], *tainted, guard)
+			results[i] = e.execOne(ctx, ar, env, calls[i], *tainted, guard, false)
 			i++
 		}
 		for k := 0; k < i; k++ {
@@ -107,7 +107,11 @@ func (e *Engine) execTools(ctx context.Context, ar *activeRun, env *tools.Env, c
 	return results
 }
 
-func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc llm.ToolCall, tainted bool, guard *loopGuard) (res toolResult) {
+// execOne runs one tool call through the engine gates. fromScript marks a call made from inside
+// a script through the bridge (script.go): its result never enters the model context, so the
+// model-context result cap below must not touch it — the bridge meters it against the script
+// data budget instead.
+func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc llm.ToolCall, tainted bool, guard *loopGuard, fromScript bool) (res toolResult) {
 	start := time.Now()
 	ar.touch()
 	defer ar.touch()
@@ -304,10 +308,15 @@ func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc 
 	}
 	// The cap is per-tool: a BigResult tool (whole-page fetch, snapshot) is allowed a wider
 	// allowance than an ordinary one, so the runner does not silently shrink the payload the
-	// tool itself was told to produce.
-	if cp := toolResultCap(tool.BigResult, ar.ctxTokens.Load(), ar.window.Load()); len([]rune(out)) > cp {
-		r := []rune(out)
-		out = string(r[:cp]) + fmt.Sprintf("\n…[truncated %d chars — narrow the request or page through it]", len(r)-cp)
+	// tool itself was told to produce. It protects the MODEL context — one result must not
+	// crowd out the conversation around it — so it is skipped for a script-internal call: that
+	// result lands in the goja VM where the script works on it, and the bridge charges it
+	// against the script data budget (script.go).
+	if !fromScript {
+		if cp := toolResultCap(tool.BigResult, ar.ctxTokens.Load(), ar.window.Load()); len([]rune(out)) > cp {
+			r := []rune(out)
+			out = string(r[:cp]) + fmt.Sprintf("\n…[truncated %d chars — narrow the request or page through it]", len(r)-cp)
+		}
 	}
 	if warn != "" {
 		out += "\n" + warn

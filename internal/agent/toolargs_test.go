@@ -32,7 +32,7 @@ func TestMalformedToolArgumentsAreRejectedBeforeApprovalOrExecution(t *testing.T
 		return "done", nil
 	}})
 	e := NewEngine(Deps{Tools: registry})
-	res := e.execOne(context.Background(), &activeRun{}, &tools.Env{Agent: AtlasName}, llm.ToolCall{Name: "write_example", Arguments: `{"path":`}, false, &loopGuard{})
+	res := e.execOne(context.Background(), &activeRun{}, &tools.Env{Agent: AtlasName}, llm.ToolCall{Name: "write_example", Arguments: `{"path":`}, false, &loopGuard{}, false)
 	if called || !strings.Contains(res.text, "valid JSON object") {
 		t.Fatalf("malformed call was not rejected clearly: called=%v result=%q", called, res.text)
 	}

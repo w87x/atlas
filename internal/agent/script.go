@@ -21,6 +21,8 @@ import (
 
 	"github.com/dop251/goja"
 
+	"atlas/internal/llm"
+	"atlas/internal/textutil"
 	"atlas/internal/tools"
 )
 
@@ -30,6 +32,17 @@ const (
 	scriptMaxLLM     = 24        // model asks one script may make: its own budget, separate from tool calls
 	scriptLLMTextCap = 24000     // runes of material one ask may carry: bigger belongs in chunks, not one prompt
 	scriptMaxOutput  = 64 * 1024 // the result handed back to the model
+	// Inner tool calls made from a script never enter the model context — their results land in
+	// this VM, and only what the script finally RETURNS is capped by scriptMaxOutput above. So
+	// the model-context cap (toolResultCap in fold.go) must not apply to them: applied, it made a
+	// big file unprocessable, because a script had to window file_read across hundreds of calls
+	// just to see one log, burning the whole call budget on reads. Instead a script gets its own
+	// data budget: one wide lane per call (a result may carry up to scriptResultCap runes into
+	// the VM — read a whole file, aggregate it, return one line), and one cumulative ceiling per
+	// run across every inner call (a script that pulls and pulls cannot grow the VM without
+	// bound, the same way the 128-call budget bounds its loop).
+	scriptResultCap  = 2 * 1024 * 1024  // runes one inner call may hand the script
+	scriptDataBudget = 32 * 1024 * 1024 // runes all inner calls of one run may pull into its scripts
 	scriptDefaultRun = 120 * time.Second
 	scriptMaxRun     = 10 * time.Minute
 	scriptLogLines   = 200
@@ -248,6 +261,64 @@ func (e *Engine) runScript(ctx context.Context, env *tools.Env, code string, inp
 		env.Taint()
 	}
 	return out, nil
+}
+
+// scriptBridge builds the gated bridge a run installs as env.Script: every tool call a script
+// makes goes through execOne like a call of the model itself — mounting, SAFE-mode confirmation,
+// taint, the loop guard and the tool timeline all apply — with one deliberate difference: the
+// model-context result cap does NOT apply (the result never enters that context; it lands in the
+// goja VM), and the script data budget does. The budget is per run, shared by every script the
+// run executes (a toolchain called by a model turn, another called from the first): spent counts
+// what every inner call delivered.
+func (e *Engine) scriptBridge(ar *activeRun, env *tools.Env, guard *loopGuard) *tools.ScriptBridge {
+	var spent atomic.Int64
+	var bridge *tools.ScriptBridge
+	bridge = &tools.ScriptBridge{
+		Call: func(ctx context.Context, name string, args json.RawMessage) (string, error) {
+			if len(args) == 0 || string(args) == "null" {
+				args = []byte("{}")
+			}
+			res := e.execOne(ctx, ar, env, llm.ToolCall{Name: name, Arguments: string(args)}, env.Tainted, guard, true)
+			if res.untrusted != "" {
+				bridge.SawUntrusted.Store(true)
+				env.Tainted = true
+			}
+			if res.sleep != nil {
+				return "", res.sleep
+			}
+			if res.needsInput != "" {
+				return "", &tools.NeedsInput{Question: res.needsInput}
+			}
+			if strings.HasPrefix(res.text, "Error: ") {
+				return "", errors.New(strings.TrimPrefix(res.text, "Error: "))
+			}
+			return meterScriptResult(res.text, &spent)
+		},
+		List: func() []tools.ToolBrief {
+			var out []tools.ToolBrief
+			for _, t := range e.Tools.All() {
+				if e.Tools.State(t.Name).Enabled && t.AllowedFor(env.Agent) {
+					out = append(out, tools.ToolBrief{Name: t.Name, Description: textutil.Brief(t.Description, 140), Parallel: t.ConcurrentSafe()})
+				}
+			}
+			return out
+		},
+	}
+	return bridge
+}
+
+// meterScriptResult applies the script data budget to one inner-call result: anything past the
+// per-call lane is trimmed with a note (the script can page through the rest), and the delivered
+// runes are charged against the run-wide ceiling — past it the call fails, the same way the call
+// budget does, instead of letting a script accumulate without bound.
+func meterScriptResult(text string, spent *atomic.Int64) (string, error) {
+	if r := []rune(text); len(r) > scriptResultCap {
+		text = string(r[:scriptResultCap]) + fmt.Sprintf("\n…[truncated %d chars — the script per-call lane; page through the rest]", len(r)-scriptResultCap)
+	}
+	if spent.Add(int64(len([]rune(text)))) > scriptDataBudget {
+		return "", fmt.Errorf("the script data budget is exhausted (%d chars pulled into scripts this run)", scriptDataBudget)
+	}
+	return text, nil
 }
 
 // jsString reads one optional string argument of a script builtin.
