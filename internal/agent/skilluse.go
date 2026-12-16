@@ -39,6 +39,11 @@ func (e *Engine) skillNote(ctx context.Context, input string, taskID int64) (str
 	sb.WriteString("\n\n[Saved skill] A procedure that worked before fits this task. Follow it unless it clearly does not apply, and say so in your answer if it did not work.\n")
 	best := ms[0]
 	fmt.Fprintf(&sb, "# Skill: %s — %s\n%s\n", best.Name, textutil.Brief(best.Description, 160), textutil.Cut(best.Body, skillBodyMax))
+	if len([]rune(best.Body)) > skillBodyMax {
+		// a cut body used to end in a bare ellipsis: the model followed a procedure that stopped
+		// mid-step and never learned the rest existed. Name the cut, and name the way out.
+		fmt.Fprintf(&sb, "(This skill was shortened to fit the prompt. Call skill_load with name %q to read the whole procedure before relying on its later steps.)\n", best.Name)
+	}
 	e.Skills.NoteUse(ctx, best.Name, AtlasName, taskID, "injected")
 	if len(ms) > 1 {
 		sb.WriteString("Others that may help (skill_load to read): ")
