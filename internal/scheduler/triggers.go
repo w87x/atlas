@@ -157,9 +157,13 @@ func (s *Service) FireEvents(ctx context.Context, trackerName string, events []t
 	var crons []Cron
 	for rows.Next() {
 		var c Cron
-		if rows.Scan(&c.ID, &c.Name, &c.Agent, &c.Expr, &c.Prompt, &c.Enabled, &c.System, &c.LastRun, &c.NextRun, &c.FinishedAt, &c.FinishedNote, &c.Trigger, &c.Once) == nil {
-			crons = append(crons, c)
+		if err := scanCron(rows, &c); err != nil {
+			// a schema mismatch here used to drop the row without a word; a trigger that silently
+			// never fires is the worst failure mode this service has, so the error goes up, not out
+			rows.Close()
+			return 0, err
 		}
+		crons = append(crons, c)
 	}
 	rows.Close()
 	fired := 0

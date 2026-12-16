@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -150,6 +151,16 @@ func (s *Service) tick(ctx context.Context) {
 
 const cronCols = `id,name,agent,expr,prompt,enabled,system,last_run,next_run,finished_at,finished_note,trigger,once`
 
+// scanCron is the one place a cron row is decoded. The Scan order must match cronCols exactly, and
+// every caller goes through here so a column added to one can never drift from the other. The Scan
+// lists used to be inline at three call sites, two of which ignored the error — a drifted column
+// would have silently dropped every row and the briefings sweep and trigger firing would just
+// quietly do nothing. Now the callers must face the error.
+func scanCron(rows pgx.Rows, c *Cron) error {
+	return rows.Scan(&c.ID, &c.Name, &c.Agent, &c.Expr, &c.Prompt, &c.Enabled, &c.System, &c.LastRun, &c.NextRun,
+		&c.FinishedAt, &c.FinishedNote, &c.Trigger, &c.Once)
+}
+
 func (s *Service) Crons(ctx context.Context) ([]Cron, error) {
 	rows, err := s.DB.Query(ctx, `SELECT `+cronCols+` FROM crons ORDER BY system DESC, name`)
 	if err != nil {
@@ -159,7 +170,7 @@ func (s *Service) Crons(ctx context.Context) ([]Cron, error) {
 	var out []Cron
 	for rows.Next() {
 		var c Cron
-		if err := rows.Scan(&c.ID, &c.Name, &c.Agent, &c.Expr, &c.Prompt, &c.Enabled, &c.System, &c.LastRun, &c.NextRun, &c.FinishedAt, &c.FinishedNote, &c.Trigger, &c.Once); err != nil {
+		if err := scanCron(rows, &c); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

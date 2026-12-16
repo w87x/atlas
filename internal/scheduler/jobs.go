@@ -490,9 +490,13 @@ func (s *Service) sweepCronBriefings(ctx context.Context) {
 	}
 	for rows.Next() {
 		var c Cron
-		if rows.Scan(&c.ID, &c.Name, &c.Agent, &c.Expr, &c.Prompt, &c.Enabled, &c.System, &c.LastRun, &c.NextRun, &c.FinishedAt, &c.FinishedNote, &c.Trigger, &c.Once) == nil {
-			runners[c.Name] = c
+		if err := scanCron(rows, &c); err != nil {
+			// a schema mismatch here used to drop the row without a word; refuse to sweep blind
+			s.logf("warn", "briefings sweep: unreadable cron row: %v", err)
+			rows.Close()
+			return
 		}
+		runners[c.Name] = c
 	}
 	rows.Close()
 	tr, err := s.DB.Query(ctx, `SELECT id, from_name, result FROM tasks WHERE from_kind='cron' AND status='done' AND id > $1 ORDER BY id LIMIT 20`, swept)

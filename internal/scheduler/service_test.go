@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"atlas/internal/settings"
 	"atlas/internal/tasks"
 	"atlas/internal/testutil"
@@ -432,5 +434,36 @@ func TestSeedDefaults(t *testing.T) {
 	}
 	if cs, _ = s.Crons(ctx); len(cs) != 2 {
 		t.Fatalf("SeedDefaults must not add rows to a non-empty table, got %d", len(cs))
+	}
+}
+
+// fakeScanRows records what scanCron asks a row for, without a database: only Scan matters here.
+type fakeScanRows struct {
+	pgx.Rows
+	dests []any
+}
+
+func (f *fakeScanRows) Scan(dest ...any) error {
+	f.dests = dest
+	return nil
+}
+
+// cronCols and the Scan list must stay in lockstep. A column added to one and not the other used to
+// be a silent row drop at two of the three call sites (the briefings sweep and trigger firing would
+// just quietly do nothing), so the parity is pinned here: whichever side drifts, this fails first.
+func TestCronColsMatchScan(t *testing.T) {
+	rows := &fakeScanRows{}
+	var c Cron
+	if err := scanCron(rows, &c); err != nil {
+		t.Fatal(err)
+	}
+	cols := strings.Split(cronCols, ",")
+	if len(rows.dests) != len(cols) {
+		t.Fatalf("cronCols has %d columns but scanCron takes %d arguments", len(cols), len(rows.dests))
+	}
+	for i, d := range rows.dests {
+		if d == nil {
+			t.Fatalf("scanCron argument %d (column %s) is nil", i, cols[i])
+		}
 	}
 }
