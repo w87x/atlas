@@ -4,6 +4,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 
@@ -32,6 +33,8 @@ type loopGuard struct {
 	// accepting what it returned (default 4). Writes are exempt: producing state is progress by definition.
 	toolStreakWarn int
 	fails          map[string]int
+	failReasons    map[string]string // the last error each failing tool gave; cleared with the streak
+	honestyNoted   bool              // the unanswered-failure pass fired this run (at most once per run)
 }
 
 // progressing reports whether the run looks productive right now: it has made several calls, every one of the
@@ -129,13 +132,20 @@ func (g *loopGuard) blocked(tool string) string {
 }
 
 // failed notes one failed call of a tool and returns a warning once it keeps failing.
-func (g *loopGuard) failed(tool string) string {
+func (g *loopGuard) failed(tool, why string) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.fails == nil {
 		g.fails = map[string]int{}
 	}
+	if g.failReasons == nil {
+		g.failReasons = map[string]string{}
+	}
 	g.fails[tool]++
+	if r := []rune(why); len(r) > 200 { // the note below names the error, not the whole log
+		why = string(r[:200]) + "…"
+	}
+	g.failReasons[tool] = why
 	warn, block := g.failWarnAt, g.failBlockAt
 	if warn <= 0 {
 		warn = 3
@@ -156,7 +166,42 @@ func (g *loopGuard) failed(tool string) string {
 func (g *loopGuard) succeeded(tool string) {
 	g.mu.Lock()
 	delete(g.fails, tool)
+	delete(g.failReasons, tool)
 	g.mu.Unlock()
+}
+
+// unresolved lists the tools that failed at least once in this run and were never succeeded
+// afterwards, with how often and the last error each gave. A final answer written while this is
+// non-empty presents failed work as done — the unanswered-failure pass (runner.go) makes the
+// model correct it once.
+func (g *loopGuard) unresolved() []toolFail {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := make([]toolFail, 0, len(g.fails))
+	for t, n := range g.fails {
+		out = append(out, toolFail{name: t, n: n, why: g.failReasons[t]})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name }) // deterministic note text
+	return out
+}
+
+// toolFail is one tool on the unresolved-failure list.
+type toolFail struct {
+	name string
+	n    int
+	why  string
+}
+
+// takeHonesty reports whether the unanswered-failure pass is still owed, and claims it for this
+// run in one step: it fires at most once per run, whatever the model does with the note.
+func (g *loopGuard) takeHonesty() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.honestyNoted {
+		return false
+	}
+	g.honestyNoted = true
+	return true
 }
 
 func (g *loopGuard) note(name, sig string, read bool) (warn string) {
@@ -285,4 +330,30 @@ func detectRepeat(s string) (pattern string, count int) {
 		}
 	}
 	return "", 0
+}
+
+// namesAFailedTool reports whether the final answer already acknowledges one of the unresolved
+// failures: either it names the tool, or it quotes the error the tool gave. Either way the user learns
+// the work did not happen, so the unanswered-failure pass stays quiet — the model did this correction
+// by itself. Substring is the whole test: tool names are distinctive tokens (core_research, memory_find),
+// and an echoed error is matched whitespace-collapsed and case-insensitive because it rode through the
+// tool result on its way into prose. A paraphrase misses — that is fine: the pass then asks for one
+// explicit accounting, once, and lets whatever comes back stand.
+func namesAFailedTool(answer string, bad []toolFail) bool {
+	norm := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+	a := norm(answer)
+	for _, f := range bad {
+		if strings.Contains(a, strings.ToLower(f.name)) || (f.why != "" && strings.Contains(a, norm(f.why))) {
+			return true
+		}
+	}
+	return false
+}
+
+// pluralS is the "s" in "1 time"/"2 times".
+func pluralS(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
 }

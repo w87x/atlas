@@ -105,3 +105,61 @@ func TestIdenticalResultsEscalateWhenRepeated(t *testing.T) {
 		t.Fatalf("missing escalation: %s", got)
 	}
 }
+
+// Unresolved failures: a tool that failed and was never succeeded afterwards stays on the list with
+// its count and last error; a success wipes it; the list is sorted so the honesty note is deterministic.
+func TestUnresolvedListsUnrecoveredFailures(t *testing.T) {
+	g := &loopGuard{}
+	g.failed("web_fetch", "connection reset by peer")
+	g.failed("web_fetch", "TLS handshake timeout")
+	g.failed("memory_find", "bank missing")
+	if bad := g.unresolved(); len(bad) != 2 {
+		t.Fatalf("two tools failed and neither recovered: got %d", len(bad))
+	} else {
+		if bad[0].name != "memory_find" || bad[1].name != "web_fetch" {
+			t.Fatalf("unresolved must be sorted by name for a deterministic note: %+v", bad)
+		}
+		if bad[1].n != 2 || bad[1].why != "TLS handshake timeout" {
+			t.Fatalf("count and last error must survive: %+v", bad[1])
+		}
+	}
+	g.succeeded("web_fetch")
+	if bad := g.unresolved(); len(bad) != 1 || bad[0].name != "memory_find" {
+		t.Fatalf("a success must wipe that tool from the list: %+v", bad)
+	}
+}
+
+// The unanswered-failure pass is owed exactly once per run, whatever the model does with the note.
+func TestTakeHonestyFiresOnce(t *testing.T) {
+	g := &loopGuard{}
+	if !g.takeHonesty() {
+		t.Fatal("the first ask must claim the pass")
+	}
+	for i := 0; i < 3; i++ {
+		if g.takeHonesty() {
+			t.Fatal("the pass must never fire twice in one run")
+		}
+	}
+}
+
+// A final answer that names a failed tool — or quotes the error it gave — has done its own
+// accounting; one that stays quiet gets the pass. Case-insensitive and whitespace-collapsed, because
+// the echo rides through the tool result into prose (this is exactly how subtask refusals surface).
+func TestNamesAFailedTool(t *testing.T) {
+	bad := []toolFail{{name: "web_fetch", n: 2, why: "connection reset by peer"}}
+	if !namesAFailedTool("The web_fetch call kept timing out, so the price is unverified.", bad) {
+		t.Fatal("an answer naming the tool must count as named")
+	}
+	if !namesAFailedTool("WEB_FETCH failed twice; everything else is done.", bad) {
+		t.Fatal("matching must ignore case")
+	}
+	if !namesAFailedTool("Error: connection  reset\nby   PEER — do this part yourself", bad) {
+		t.Fatal("an answer echoing the error text must count as named, whatever its whitespace")
+	}
+	if namesAFailedTool("Everything is done and verified.", bad) {
+		t.Fatal("a confident silent answer must not count as named")
+	}
+	if pluralS(1) != "" || pluralS(2) != "s" {
+		t.Fatal("pluralS: 1 time, 2 times")
+	}
+}

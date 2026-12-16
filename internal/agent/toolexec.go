@@ -288,7 +288,7 @@ func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc 
 	case err != nil:
 		out = "Error: " + err.Error()
 		emit("end", false, err.Error())
-		if w := guard.failed(tc.Name); w != "" {
+		if w := guard.failed(tc.Name, err.Error()); w != "" {
 			warn = strings.TrimSpace(warn + "\n" + w)
 		}
 	default:

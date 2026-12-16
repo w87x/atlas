@@ -803,6 +803,28 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 				}
 				continue // give it one more turn to recover before giving up on it
 			}
+			// ── unanswered-failure pass (borrowed from OpenClaw) ──
+			// A tool that failed and was never recovered must not be buried under a confident
+			// final answer: the user would never learn the work did not happen. When the model is
+			// about to finish with unresolved failures on the books, send it back once — the
+			// corrected answer must say what failed, or say the result is unverified. A model that
+			// already names the failing tool in its answer has done this by itself.
+			if bad := guard.unresolved(); len(bad) > 0 && guard.takeHonesty() && !namesAFailedTool(resp.Content, bad) {
+				var sb strings.Builder
+				for _, f := range bad {
+					fmt.Fprintf(&sb, "\n- %s (failed %d time%s", f.name, f.n, pluralS(f.n))
+					if f.why != "" {
+						fmt.Fprintf(&sb, "; last error: %s", f.why)
+					}
+					sb.WriteString(")")
+				}
+				maxIter += 2 // the correction is owed its turn even at the edge of the budget
+				_ = add(Msg{Message: llm.Message{Role: "user",
+					Content: "[system] Before you finish: these tool calls failed and were never retried successfully:" + sb.String() +
+						"\nYour final answer must say plainly what could not be done and the error it gave, or state clearly that the result is unverified because of it. Do not present the work as complete. If the error looks transient you may try that step once more first."},
+					Provenance: "system"})
+				continue
+			}
 			res.Text = strings.TrimSpace(resp.Content)
 			if res.Text == "" && strings.TrimSpace(resp.Reasoning) != "" {
 				res.Text = strings.TrimSpace(resp.Reasoning)
