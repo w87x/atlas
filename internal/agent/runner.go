@@ -279,6 +279,10 @@ type RunSpec struct {
 	Run *activeRun
 	// Kind tags what kind of run this is for the UI (e.g. "quick" for QuickAsk).
 	Kind string
+	// Plan is the front-door classification of this turn (see plan.go): for a task with several
+	// steps it seeds the step ledger onto the session scratchpad (ledger.go) — the numbered
+	// outline the model folds results into as it works. Advisory, like the planner itself.
+	Plan Plan
 	// NoRecall skips the automatic memory-recall pack for this turn (see (*Engine).recall) — for a small,
 	// self-contained request that doesn't need the user's history pulled in. Used by QuickAsk.
 	NoRecall bool
@@ -450,6 +454,10 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 		res.NeedsInput = needs.Question
 		return res, nil
 	}
+	// ── the step ledger (see ledger.go): the plan of THIS turn goes onto the scratchpad, where
+	// each step folds to one line of result as it completes. The gated path seeded the approved
+	// steps inside gatePlan; this covers the interactive turn and its spec.Plan ──
+	e.seedLedger(ctx, spec.Session, spec.Plan.Title, spec.Plan.Steps)
 
 	// Interactive chats begin with their base tools only. Other enabled tools are
 	// discoverable through tool_search and their schemas are mounted only when the

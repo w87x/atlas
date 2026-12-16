@@ -92,6 +92,9 @@ func (e *Engine) gatePlan(ctx context.Context, spec RunSpec, ar *activeRun, add 
 	if verdict == gateApprovedAlways {
 		e.settlePlan(t.ID) // a recovery rerun of this task must not ask again
 	}
+	// the approved outline also seeds the step ledger (ledger.go): the user-endorsed steps are
+	// the ones whose results deserve to outlive compaction
+	e.seedLedger(ctx, spec.Session, plan.Title, steps)
 	note := "[system] The user approved this plan before you started — work through these numbered steps:\n" + numberedSteps(steps)
 	if guidance != "" {
 		note += "\nThe user added: " + guidance
