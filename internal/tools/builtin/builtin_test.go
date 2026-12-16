@@ -203,3 +203,69 @@ func TestTaintedReadOutsideDataDirAsks(t *testing.T) {
 		t.Fatalf("clean turns must not ask: asked=%d err=%v", asked, err)
 	}
 }
+
+// file_grep: the one-call way to find something in a big file — streams, so a hit past every
+// window and cap still comes back in one call; a match list stays a list (limits, output cap).
+func TestFileGrep(t *testing.T) {
+	reg, deps, _, _ := setup(t)
+	var sb strings.Builder
+	for i := 1; i <= 5000; i++ {
+		fmt.Fprintf(&sb, "line %06d filler text\n", i)
+	}
+	sb.WriteString("line 005001 the NEEDLE sits here\n")
+	big := filepath.Join(deps.DataDir, "work", "big.log")
+	if err := os.MkdirAll(filepath.Dir(big), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(big, []byte(sb.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// one call finds the needle at the very end, with its line number
+	out, err := run(t, reg, "file_grep", map[string]any{"path": "big.log", "pattern": "NEEDLE"})
+	if err != nil || !strings.Contains(out, "5001\tline 005001 the NEEDLE sits here") {
+		t.Fatalf("grep must find the needle at the end, got %q err %v", out, err)
+	}
+
+	// case-insensitive comes from the regex itself
+	if out, err := run(t, reg, "file_grep", map[string]any{"path": "big.log", "pattern": "(?i)needle"}); err != nil || !strings.Contains(out, "5001\t") {
+		t.Fatalf("(?i) must match, got %q err %v", out, err)
+	}
+
+	// the match limit stops the report and says so
+	out, _ = run(t, reg, "file_grep", map[string]any{"path": "big.log", "pattern": "line 0000", "limit": 3})
+	if !strings.Contains(out, "3\tline 000003") || !strings.Contains(out, "stopped at 3 matches") {
+		t.Fatalf("the limit must cap and note, got:\n%s", out)
+	}
+
+	// no matches, bad pattern, empty pattern
+	if out, err := run(t, reg, "file_grep", map[string]any{"path": "big.log", "pattern": "nothing-matches-this"}); err != nil || out != "(no matches)" {
+		t.Fatalf("no matches must say so, got %q err %v", out, err)
+	}
+	if _, err := run(t, reg, "file_grep", map[string]any{"path": "big.log", "pattern": "(unclosed"}); err == nil {
+		t.Fatal("a bad pattern must fail, not silently match")
+	}
+	if _, err := run(t, reg, "file_grep", map[string]any{"path": "big.log", "pattern": "  "}); err == nil {
+		t.Fatal("an empty pattern must fail: it would dump the whole file through the back door")
+	}
+
+	// the same read policy as file_read: protected paths stay refused
+	home, _ := os.UserHomeDir()
+	if _, err := run(t, reg, "file_grep", map[string]any{"path": filepath.Join(home, ".ssh", "id_rsa"), "pattern": "ANY"}); err == nil {
+		t.Fatal("grep must respect the read policy, not become a side door")
+	}
+
+	// the output cap keeps a match list a list, not a dump
+	fat := filepath.Join(deps.DataDir, "work", "fat.log")
+	var sbf strings.Builder
+	for i := 1; i <= 10; i++ {
+		sbf.WriteString(strings.Repeat("x", 20*1024) + "\n")
+	}
+	if err := os.WriteFile(fat, []byte(sbf.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = run(t, reg, "file_grep", map[string]any{"path": "fat.log", "pattern": "x{10}", "limit": 100})
+	if !strings.Contains(out, "output capped") {
+		t.Fatalf("huge match text must hit the output cap, got %d chars", len(out))
+	}
+}

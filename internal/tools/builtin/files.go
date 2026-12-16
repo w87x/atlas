@@ -1,6 +1,7 @@
 package builtin
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -34,6 +36,14 @@ func (d Deps) fsConfig(ctx context.Context) FSConfig {
 
 // foldCase is true on filesystems that are case-insensitive by default (macOS, Windows): ~/.SSH is ~/.ssh there.
 var foldCase = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+
+// The grep lane: a match list must stay a list, not a dump of the file through the back door.
+const (
+	grepDefaultLimit = 200         // matched lines reported when the caller gives none
+	grepMaxLimit     = 2000        // hard ceiling on reported matches, however the caller asks
+	grepMaxLine      = 1024 * 1024 // one line may be at most 1MB before the scan gives up
+	grepOutCap       = 64 * 1024   // bytes of match text before the report is cut
+)
 
 // canonical resolves symlinks in the longest existing prefix of p, so a link cannot smuggle a protected
 // or out-of-bounds location past the prefix checks.
@@ -213,6 +223,85 @@ func registerFiles(reg *tools.Registry, d Deps) {
 					fmt.Fprintf(&sb, "…[%d more lines; continue with offset=%d]\n", len(lines)-end, end+1)
 				}
 				return sb.String(), nil
+			},
+		},
+		&tools.Tool{
+			Name: "file_grep", Category: "files", Risk: tools.RiskRead,
+			Description: "Search a text file for lines matching a regex (Go syntax; prefix (?i) for case-insensitive) and get line-number matches in one call — the way to find something in a big file instead of paging file_read windows. Streams, so file size does not matter; grep for a marker first, then file_read a small window around the hit.",
+			Params: tools.Obj("path", tools.Str("path", "file path"),
+				tools.Str("pattern", "regular expression (Go syntax), e.g. error|warn|(?i)needle"),
+				tools.Int("limit", "max matched lines to report (default 200)")),
+			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
+				a, err := tools.Decode[struct {
+					Path    string `json:"path"`
+					Pattern string `json:"pattern"`
+					Limit   int    `json:"limit"`
+				}](raw)
+				if err != nil {
+					return "", err
+				}
+				if strings.TrimSpace(a.Pattern) == "" {
+					return "", errors.New("file_grep needs a pattern (an empty one would match every line)")
+				}
+				p, err := d.resolve(ctx, a.Path)
+				if err != nil {
+					return "", err
+				}
+				if err := d.canReadTurn(ctx, env, "file_grep", p); err != nil {
+					return "", err
+				}
+				re, err := regexp.Compile(a.Pattern)
+				if err != nil {
+					return "", fmt.Errorf("bad pattern: %w", err)
+				}
+				if a.Limit <= 0 {
+					a.Limit = grepDefaultLimit
+				}
+				a.Limit = min(a.Limit, grepMaxLimit)
+				f, err := os.Open(p)
+				if err != nil {
+					return "", err
+				}
+				defer f.Close()
+				var sb strings.Builder
+				found, line, capped := 0, 0, false
+				sc := bufio.NewScanner(f)
+				sc.Buffer(make([]byte, 64*1024), grepMaxLine)
+				for sc.Scan() {
+					line++
+					t := sc.Text()
+					if !utf8.ValidString(t) {
+						return "", fmt.Errorf("%s is not a UTF-8 text file (line %d)", p, line)
+					}
+					if !re.MatchString(t) {
+						continue
+					}
+					found++
+					fmt.Fprintf(&sb, "%d\t%s\n", line, t)
+					if sb.Len() >= grepOutCap { // the report must stay a list, not a dump
+						capped = true
+						break
+					}
+					if found >= a.Limit {
+						break
+					}
+				}
+				if err := sc.Err(); err != nil {
+					if errors.Is(err, bufio.ErrTooLong) {
+						return "", fmt.Errorf("%s has a line longer than %d bytes (line %d); code_shell can handle it", p, grepMaxLine, line+1)
+					}
+					return "", err
+				}
+				if found == 0 {
+					return "(no matches)", nil
+				}
+				out := strings.TrimRight(sb.String(), "\n")
+				if capped {
+					out += fmt.Sprintf("\n…[output capped at %d chars after %d matches — narrow the pattern or lower the limit]", grepOutCap, found)
+				} else if found >= a.Limit {
+					out += fmt.Sprintf("\n(stopped at %d matches, the limit — narrow the pattern or raise it for more)", found)
+				}
+				return out, nil
 			},
 		},
 		&tools.Tool{
