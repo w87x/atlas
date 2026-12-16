@@ -269,3 +269,107 @@ func TestFileGrep(t *testing.T) {
 		t.Fatalf("huge match text must hit the output cap, got %d chars", len(out))
 	}
 }
+
+// file_transform: the declared sed/awk lane — keep, drop, sub, fields, streaming, in order.
+func TestFileTransform(t *testing.T) {
+	reg, deps, _, _ := setup(t)
+	wr := func(rel, content string) {
+		p := filepath.Join(deps.DataDir, "work", rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// keep + sub + fields: the pipeline reads like one awk line
+	wr("app.log", "2026-01-01 ERROR disk full\n2026-01-01 INFO ok\n2026-01-02 ERROR io timeout\n")
+	out, err := run(t, reg, "file_transform", map[string]any{
+		"path": "app.log", "to": "errors.txt",
+		"ops": []map[string]any{
+			{"keep": "ERROR"},
+			{"pattern": "^[0-9-]+ ", "replace": ""},
+			{"fields": "2-3"},
+		},
+	})
+	if err != nil || !strings.Contains(out, "Wrote 2 of 3 lines") || !strings.Contains(out, "First: disk full") {
+		t.Fatalf("the pipeline must summarize honestly, got %q err %v", out, err)
+	}
+	if out, err := run(t, reg, "file_read", map[string]any{"path": "errors.txt"}); err != nil ||
+		!strings.Contains(out, "1\tdisk full") || !strings.Contains(out, "2\tio timeout") {
+		t.Fatalf("the output file must hold exactly the transformed lines, got:\n%s", out)
+	}
+
+	// drop + fields with an explicit separator: CSV columns, header removed
+	wr("people.csv", "name,age,city\nAnn,34,Berlin\nBob,29,Rome\n")
+	if _, err := run(t, reg, "file_transform", map[string]any{
+		"path": "people.csv", "to": "names.csv",
+		"ops": []map[string]any{
+			{"drop": "^name,"},
+			{"fields": "1,3", "sep": ","},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(deps.DataDir, "work", "names.csv")); string(b) != "Ann,Berlin\nBob,Rome\n" {
+		t.Fatalf("CSV extraction must be exact, got %q", string(b))
+	}
+
+	// a missing field is empty, awk-style
+	if _, err := run(t, reg, "file_transform", map[string]any{
+		"path": "people.csv", "to": "col.csv",
+		"ops": []map[string]any{{"fields": "5", "sep": ","}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(deps.DataDir, "work", "col.csv")); string(b) != "\n\n\n" {
+		t.Fatalf("a missing field must be an empty line, got %q", string(b))
+	}
+
+	// streaming: a file far past any window or budget transforms in one call
+	var sb strings.Builder
+	for i := 1; i <= 5000; i++ {
+		fmt.Fprintf(&sb, "row %06d %s\n", i, "KEY")
+	}
+	wr("big.log", sb.String())
+	out, err = run(t, reg, "file_transform", map[string]any{
+		"path": "big.log", "to": "kept.log",
+		"ops": []map[string]any{
+			{"keep": "KEY"},
+			{"pattern": "KEY", "replace": "kept"},
+		},
+	})
+	if err != nil || !strings.Contains(out, "Wrote 5000 of 5000 lines") || !strings.Contains(out, "First: row 000001 kept") {
+		t.Fatalf("the big file must stream in one call, got %q err %v", out, err)
+	}
+
+	// the input is untouched by all of the above
+	if out, _ := run(t, reg, "file_grep", map[string]any{"path": "app.log", "pattern": "INFO"}); !strings.Contains(out, "2\t") {
+		t.Fatalf("the input file must be untouched, got %q", out)
+	}
+
+	// every way a declared pipeline can be wrong fails on its own text, before a line is touched
+	bad := []map[string]any{
+		{"path": "app.log", "to": "x.txt"}, // no ops
+		{"path": "app.log", "to": "x.txt", "ops": []map[string]any{{"keep": "a", "drop": "b"}}}, // two actions
+		{"path": "app.log", "to": "x.txt", "ops": []map[string]any{{"pattern": "a"}}},           // sub without replace
+		{"path": "app.log", "to": "x.txt", "ops": []map[string]any{{"keep": "(unclosed"}}},      // bad regex
+		{"path": "app.log", "to": "x.txt", "ops": []map[string]any{{"fields": "0-2"}}},          // bad field spec
+		{"path": "app.log", "to": "app.log", "ops": []map[string]any{{"keep": "a"}}},            // in place
+		{"path": "app.log", "to": "/etc/nope.txt", "ops": []map[string]any{{"keep": "a"}}},      // outside write roots
+	}
+	for i, args := range bad {
+		if _, err := run(t, reg, "file_transform", args); err == nil {
+			t.Fatalf("case %d must fail: %+v", i, args)
+		}
+	}
+
+	// nothing survived: the summary says so instead of pretending an empty file is fine
+	wr("empty-in.log", "a\nb\n")
+	if out, err := run(t, reg, "file_transform", map[string]any{
+		"path": "empty-in.log", "to": "empty-out.txt", "ops": []map[string]any{{"keep": "zzz"}},
+	}); err != nil || !strings.Contains(out, "Nothing survived") {
+		t.Fatalf("a zero-line result must say so, got %q err %v", out, err)
+	}
+}

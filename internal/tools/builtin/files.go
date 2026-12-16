@@ -12,10 +12,12 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"atlas/internal/settings"
+	"atlas/internal/textutil"
 	"atlas/internal/tools"
 )
 
@@ -44,6 +46,144 @@ const (
 	grepMaxLine      = 1024 * 1024 // one line may be at most 1MB before the scan gives up
 	grepOutCap       = 64 * 1024   // bytes of match text before the report is cut
 )
+
+// The transform lane: a pipeline is declared, not programmed — a small model cannot get it
+// wrong the way it gets JavaScript wrong, and every step is per-line, so the whole file streams.
+const (
+	transformMaxOps   = 32   // steps one pipeline may chain
+	transformFieldMax = 1000 // highest field index a spec may name
+)
+
+// transformOp is one declared step of a file_transform pipeline. Exactly one action per entry
+// (compileTransform enforces it): keep, drop, sub (pattern+replace) or fields (+sep).
+type transformOp struct {
+	Keep    string  `json:"keep"`
+	Drop    string  `json:"drop"`
+	Pattern string  `json:"pattern"`
+	Replace *string `json:"replace"` // pointer: an explicit "" deletes matches, a missing one is an error
+	Fields  string  `json:"fields"`
+	Sep     string  `json:"sep"`
+}
+
+// transformStep is a compiled op: the regex pre-compiled, the field ranges pre-parsed.
+type transformStep struct {
+	kind  string // keep | drop | sub | fields
+	re    *regexp.Regexp
+	repl  string
+	picks [][2]int // field ranges, 1-based inclusive
+	sep   string
+}
+
+// apply runs one step over one line: the new line, and whether it survives.
+func (s transformStep) apply(line string) (string, bool) {
+	switch s.kind {
+	case "keep":
+		return line, s.re.MatchString(line)
+	case "drop":
+		return line, !s.re.MatchString(line)
+	case "sub":
+		return s.re.ReplaceAllString(line, s.repl), true
+	default: // fields
+		var parts []string
+		if s.sep == "" {
+			parts = strings.Fields(line) // awk-style: whitespace runs
+		} else {
+			parts = strings.Split(line, s.sep)
+		}
+		join := s.sep
+		if join == "" {
+			join = " "
+		}
+		var out []string
+		for _, r := range s.picks {
+			for i := r[0]; i <= r[1]; i++ {
+				if i <= len(parts) {
+					out = append(out, parts[i-1])
+				} else {
+					out = append(out, "") // a missing field is empty, awk-style
+				}
+			}
+		}
+		return strings.Join(out, join), true
+	}
+}
+
+// parseFieldSpec reads "2,4-6" into inclusive 1-based ranges.
+func parseFieldSpec(spec string) ([][2]int, error) {
+	var picks [][2]int
+	for _, part := range strings.Split(spec, ",") {
+		part = strings.TrimSpace(part)
+		lo, hi := part, part
+		if i := strings.Index(part, "-"); i >= 0 {
+			lo, hi = part[:i], part[i+1:]
+		}
+		n, err := strconv.Atoi(lo)
+		if err != nil || n < 1 {
+			return nil, fmt.Errorf("bad field %q: fields are 1-based numbers or ranges like 2-6", part)
+		}
+		end := n
+		if hi != lo {
+			if end, err = strconv.Atoi(hi); err != nil || end < n {
+				return nil, fmt.Errorf("bad field %q: the range end must be a number at least the start", part)
+			}
+		}
+		if end > transformFieldMax {
+			return nil, fmt.Errorf("bad field %q: at most %d", part, transformFieldMax)
+		}
+		picks = append(picks, [2]int{n, end})
+	}
+	return picks, nil
+}
+
+// compileTransform validates the declared pipeline once, before a single line is read: errors
+// name the op so a bad call fails on its own text instead of half-transforming a file.
+func compileTransform(ops []transformOp) ([]transformStep, error) {
+	if len(ops) == 0 {
+		return nil, errors.New("file_transform needs at least one op: keep, drop, sub or fields")
+	}
+	if len(ops) > transformMaxOps {
+		return nil, fmt.Errorf("a transform takes at most %d ops", transformMaxOps)
+	}
+	out := make([]transformStep, 0, len(ops))
+	for i, op := range ops {
+		actions := 0
+		for _, set := range []string{op.Keep, op.Drop, op.Fields} {
+			if set != "" {
+				actions++
+			}
+		}
+		if op.Pattern != "" || op.Replace != nil {
+			actions++
+		}
+		if actions != 1 {
+			return nil, fmt.Errorf("op %d must carry exactly one action (keep, drop, sub or fields)", i+1)
+		}
+		var step transformStep
+		var err error
+		switch {
+		case op.Keep != "":
+			step = transformStep{kind: "keep"}
+			step.re, err = regexp.Compile(op.Keep)
+		case op.Drop != "":
+			step = transformStep{kind: "drop"}
+			step.re, err = regexp.Compile(op.Drop)
+		case op.Fields != "":
+			step = transformStep{kind: "fields", sep: op.Sep}
+			step.picks, err = parseFieldSpec(op.Fields)
+		default: // sub
+			if op.Replace == nil {
+				return nil, fmt.Errorf("op %d is a substitution without replace (use \"\" to delete matches)", i+1)
+			}
+			step = transformStep{kind: "sub", repl: *op.Replace}
+			step.re, err = regexp.Compile(op.Pattern)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("op %d: %w", i+1, err)
+		}
+		out = append(out, step)
+	}
+	return out, nil
+}
 
 // canonical resolves symlinks in the longest existing prefix of p, so a link cannot smuggle a protected
 // or out-of-bounds location past the prefix checks.
@@ -302,6 +442,112 @@ func registerFiles(reg *tools.Registry, d Deps) {
 					out += fmt.Sprintf("\n(stopped at %d matches, the limit — narrow the pattern or raise it for more)", found)
 				}
 				return out, nil
+			},
+		},
+		&tools.Tool{
+			Name: "file_transform", Category: "files", Risk: tools.RiskWrite,
+			Description: "Rewrite a text file line by line, streaming — the declarative sed/awk lane: keep only lines matching a regex, drop lines, substitute a regex inside each line ($1 for a group), or extract fields (awk $N, ranges like 2,4-6). Ops run in order, one action per entry, and file size does not matter: nothing big enters any context, the result is one summary line. Writes a NEW file (to); the input is untouched, and in-place is refused. code_shell stays for everything a pipeline cannot say.",
+			Params: tools.Obj("path,to,ops",
+				tools.Str("path", "input file"),
+				tools.Str("to", "output file (new content; the input is not changed)"),
+				tools.ObjList("ops", "ordered pipeline, one action per entry: {keep: regex} | {drop: regex} | {pattern, replace} | {fields: \"2,4-6\", sep: \"\\t\"}", "",
+					tools.Str("keep", "only lines matching this regex survive"),
+					tools.Str("drop", "lines matching this regex are removed"),
+					tools.Str("pattern", "substitution: regex applied inside each line"),
+					tools.Str("replace", "what to write for a match ($1 for a group; \"\" deletes it)"),
+					tools.Str("fields", "extract these fields: 1-based, comma list, ranges like 2-6"),
+					tools.Str("sep", "field separator (default: whitespace runs)"))),
+			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
+				a, err := tools.Decode[struct {
+					Path string        `json:"path"`
+					To   string        `json:"to"`
+					Ops  []transformOp `json:"ops"`
+				}](raw)
+				if err != nil {
+					return "", err
+				}
+				if strings.TrimSpace(a.To) == "" {
+					return "", errors.New("file_transform needs the output path (to)")
+				}
+				p, err := d.resolve(ctx, a.Path)
+				if err != nil {
+					return "", err
+				}
+				if err := d.canReadTurn(ctx, env, "file_transform", p); err != nil {
+					return "", err
+				}
+				to, err := d.resolve(ctx, a.To)
+				if err != nil {
+					return "", err
+				}
+				if err := d.canWrite(ctx, to); err != nil {
+					return "", err
+				}
+				if to == p {
+					return "", errors.New("file_transform writes a new file; give to a path other than the input (rewrite in place is refused)")
+				}
+				steps, err := compileTransform(a.Ops)
+				if err != nil {
+					return "", err
+				}
+				in, err := os.Open(p)
+				if err != nil {
+					return "", err
+				}
+				defer in.Close()
+				if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+					return "", err
+				}
+				out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+				if err != nil {
+					return "", err
+				}
+				w := bufio.NewWriter(out)
+				total, written := 0, 0
+				first := ""
+				sc := bufio.NewScanner(in)
+				sc.Buffer(make([]byte, 64*1024), grepMaxLine)
+				for sc.Scan() {
+					total++
+					line := sc.Text()
+					if !utf8.ValidString(line) {
+						out.Close()
+						return "", fmt.Errorf("%s is not a UTF-8 text file (line %d)", p, total)
+					}
+					keep := true
+					for _, s := range steps {
+						if line, keep = s.apply(line); !keep {
+							break
+						}
+					}
+					if !keep {
+						continue
+					}
+					if written == 0 {
+						first = line
+					}
+					written++
+					fmt.Fprintln(w, line)
+				}
+				if err := sc.Err(); err != nil {
+					out.Close()
+					if errors.Is(err, bufio.ErrTooLong) {
+						return "", fmt.Errorf("%s has a line longer than %d bytes (line %d); code_shell can handle it", p, grepMaxLine, total+1)
+					}
+					return "", err
+				}
+				if err := w.Flush(); err != nil {
+					out.Close()
+					return "", err
+				}
+				if err := out.Close(); err != nil {
+					return "", err
+				}
+				sum := fmt.Sprintf("Wrote %d of %d lines to %s.", written, total, to)
+				if written == 0 {
+					return sum + " Nothing survived the pipeline — check the ops before trusting the empty file.", nil
+				}
+				return sum + " First: " + textutil.Brief(first, 160), nil
 			},
 		},
 		&tools.Tool{
