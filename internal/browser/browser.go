@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -48,6 +49,17 @@ type Manager struct {
 	// CanRead gates the local file path browser_upload may read (wired to the same policy file_read etc.
 	// use). Nil: uploads are refused (no policy to check against).
 	CanRead func(ctx context.Context, path string) error
+	// ResolveSecret hands back the value of a secret card, for browser_type text of the form
+	// secret:<name>. Set by the app wiring; nil: the syntax is refused (no vault configured).
+	ResolveSecret func(ctx context.Context, name string) (string, error)
+
+	// secretsSeen holds every card value typed this process, so scrub() can wipe it from every
+	// page view the model gets afterwards: a typed password lives on in the DOM (input .value
+	// returns the real text, however the page renders it) and would ride back in the next
+	// snapshot. Process lifetime is the honest bound — a tab restored after a restart is the
+	// one window left open, noted here rather than papered over.
+	secretMu    sync.Mutex
+	secretsSeen []string
 
 	mu      sync.Mutex
 	alloc   context.CancelFunc
@@ -612,7 +624,46 @@ func (m *Manager) snapshot(tab context.Context, textLimit int) (string, error) {
 		}
 		sb.WriteByte('\n')
 	}
-	return sb.String(), nil
+	return m.scrub(sb.String()), nil
+}
+
+// scrub wipes every secret value typed this process out of a page view before it reaches the model.
+// A one-rune secret would shred ordinary text, so only real values (2+ runes) are replaced.
+func (m *Manager) scrub(s string) string {
+	m.secretMu.Lock()
+	seen := slices.Clone(m.secretsSeen)
+	m.secretMu.Unlock()
+	for _, v := range seen {
+		if len([]rune(v)) < 2 {
+			continue
+		}
+		s = strings.ReplaceAll(s, v, "[secret]")
+	}
+	return s
+}
+
+// resolveSecret substitutes a secret:<name> reference, or returns the text unchanged when it is
+// plain text. The resolved value is remembered so scrub() can keep it out of every later view.
+func (m *Manager) resolveSecret(ctx context.Context, text string) (string, error) {
+	name, ok := strings.CutPrefix(text, "secret:")
+	if !ok {
+		return text, nil
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", errors.New("secret: needs a card name — use secret:<name> with a name from secret_list")
+	}
+	if m.ResolveSecret == nil {
+		return "", errors.New("no secret vault is configured on this install")
+	}
+	v, err := m.ResolveSecret(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	m.secretMu.Lock()
+	m.secretsSeen = append(m.secretsSeen, v)
+	m.secretMu.Unlock()
+	return v, nil
 }
 
 func sel(ref int, selector string) (string, error) {
@@ -760,9 +811,10 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 		// model can look at but not type into cannot traverse anything with a form in the way.
 		&tools.Tool{
 			Name: "browser_type", Category: "browser", Base: true, Risk: tools.RiskExec, Untrusted: true,
-			Description: "Type text into an input by ref or selector (replacing its content); optionally press Enter. Returns a fresh snapshot.",
+			Description: "Type text into an input by ref or selector (replacing its content); optionally press Enter. Returns a fresh snapshot. " +
+				"For a credential, type secret:<name> (a card from secret_list) instead of the value: the real value is put in at execution time, never shown to you or echoed in snapshots.",
 			Params: tools.Obj("text", append([]tools.Prop{tools.Int("ref", "element number from the snapshot"), tools.Str("selector", "CSS selector (alternative)"),
-				tools.Str("text", "text to type"), tools.Bool("submit", "press Enter afterwards"), tabParam()}, waitParams()...)...),
+				tools.Str("text", "text to type, or secret:<name> for the value of a secret card"), tools.Bool("submit", "press Enter afterwards"), tabParam()}, waitParams()...)...),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				a, err := tools.Decode[struct {
 					Ref          int
@@ -773,6 +825,10 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 					WaitSelector string `json:"wait_selector"`
 					WaitMS       int    `json:"wait_ms"`
 				}](raw)
+				if err != nil {
+					return "", err
+				}
+				typed, err := m.resolveSecret(ctx, a.Text) // a card reference becomes the real value here, at the edge
 				if err != nil {
 					return "", err
 				}
@@ -800,7 +856,7 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 				}
 				acts := []chromedp.Action[chromedp.Void]{
 					chromedp.Func(func(c context.Context, t *chromedp.Target) error {
-						_, err := cdp.Call(c, t, input.InsertText, input.InsertTextParams{Text: a.Text})
+						_, err := cdp.Call(c, t, input.InsertText, input.InsertTextParams{Text: typed})
 						return err
 					}),
 				}
@@ -987,7 +1043,7 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 					return "", err
 				}
 				b, _ := json.Marshal(res)
-				return string(b), nil
+				return m.scrub(string(b)), nil
 			},
 		},
 		&tools.Tool{
@@ -1003,7 +1059,7 @@ func (m *Manager) RegisterTools(reg *tools.Registry) {
 				for _, t := range tabs {
 					fmt.Fprintf(&sb, "%s — %s (%s)\n", t.ID, t.Title, t.URL)
 				}
-				return sb.String(), nil
+				return m.scrub(sb.String()), nil
 			},
 		},
 		&tools.Tool{

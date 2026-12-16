@@ -106,6 +106,10 @@ func (a *App) buildExtensions(ctx context.Context) error {
 	fsDeps := builtin.Deps{DB: a.DB.Pool, Settings: a.Settings, DataDir: a.Cfg.DataDir}
 	x.CanRead = fsDeps.CanReadPath
 	x.Browser = &browser.Manager{Settings: a.Settings, DataDir: a.Cfg.DataDir, CanRead: fsDeps.CanReadPath}
+	// browser_type text of the form secret:<name> resolves against the vault here, at the edge:
+	// the model sends the reference, the tool types the value, and the scrub keeps it out of
+	// every snapshot that follows
+	x.Browser.ResolveSecret = a.Secrets.Resolve
 	x.Browser.Save = func(ctx context.Context, name, mime string, data []byte, by string) (int64, string, error) {
 		var o builtin.ArtifactOpts
 		if name == "screenshot.png" { // a look at a page is for the moment; a downloaded file is not

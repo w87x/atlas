@@ -24,6 +24,7 @@ import (
 	"atlas/internal/metrics"
 	"atlas/internal/notify"
 	"atlas/internal/search"
+	"atlas/internal/secrets"
 	"atlas/internal/settings"
 	"atlas/internal/tasks"
 	"atlas/internal/tasksum"
@@ -59,6 +60,7 @@ type App struct {
 	Sessions  *agent.SessionStore
 	Tasks     *tasks.Store
 	TaskSum   *tasksum.Store
+	Secrets   *secrets.Store
 	Engine    *agent.Engine
 	Downloads *builtin.Downloader
 	Processes *builtin.ProcessManager
@@ -161,6 +163,9 @@ func (a *App) build(ctx context.Context) error {
 	}
 	a.Memory = memory.New(a.DB.Pool, a.LLM, a.Settings)
 	a.Memory.VectorOn = a.DB.VectorOn
+	// the secret vault is wired before the tools: secret_list registers with the registry and the
+	// browser resolves card references against it (app/ext.go)
+	a.Secrets = secrets.New(a.DB.Pool)
 	a.Memory.OnChange = func() { a.Emit("memory.update", nil) }
 	a.Memory.OnNew = func() {
 		select {
@@ -192,6 +197,7 @@ func (a *App) build(ctx context.Context) error {
 	a.startupStage("Registering tools", "")
 	memory.RegisterTools(a.Tools, a.Memory, a.defaultBanks)
 	tasksum.RegisterTools(a.Tools, a.TaskSum)
+	secrets.RegisterTools(a.Tools, a.Secrets)
 	a.Downloads, a.Processes = builtin.Register(a.Tools, builtin.Deps{DB: a.DB.Pool, Settings: a.Settings, LLM: a.LLM, DataDir: a.Cfg.DataDir, Emit: a.Emit,
 		Notify: func(ctx context.Context, ag, text string) { a.Engine.Notify(ctx, agent.Notice{Agent: ag, Text: text}) }})
 	a.Engine.SaveImage = func(ctx context.Context, name, mime string, data []byte) (int64, error) {

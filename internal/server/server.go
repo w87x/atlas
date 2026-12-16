@@ -29,6 +29,7 @@ func New(a *app.App, h *hub.Hub, ui fs.FS) *Server {
 	s := &Server{App: a, Hub: h, UI: ui}
 	s.registerCore()
 	s.registerMemory()
+	s.registerSecrets()
 	s.registerLLM()
 	s.registerTools()
 	s.registerMisc()

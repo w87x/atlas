@@ -58,6 +58,25 @@
   let syn = $state({ url: '', account: '', password: '', volume: 'volume1', webdav_url: '', insecure_tls: true, allow_private: true, timeout_seconds: 30 });
   let jac = $state({ url: '', api_key: '', timeout_seconds: 0, indexer_timeout_seconds: 0, allow_private: true });
   let opds = $state({ url: '', username: '', password: '', insecure_tls: false, allow_private: true, timeout_seconds: 20 });
+  // secret cards: named credentials the agent references (secret:<name>) but never sees. The list
+  // RPC is masked by construction — a Card carries no value — so the UI cannot show one either;
+  // editing a card means replacing its value, never reading it back.
+  let cards = $state([]);
+  let cardForm = $state({ name: '', description: '', secret: '', edit: false });
+  async function loadCards() { cards = (await call('secret.list', {}, { quiet: true })) || []; }
+  async function saveCard() {
+    await call('secret.save', { name: cardForm.name, description: cardForm.description, secret: cardForm.secret }, { throw: true });
+    toast(cardForm.edit ? 'Card updated' : 'Card saved');
+    cardForm = { name: '', description: '', secret: '', edit: false };
+    await loadCards();
+  }
+  function editCard(c) { cardForm = { name: c.name, description: c.description, secret: '', edit: true }; }
+  async function delCard(c) {
+    if (!(await confirmBox({ title: 'Delete card', text: `Delete “${c.name}”? The agent will no longer be able to use it.`, ok: 'Delete' }))) return;
+    await call('secret.delete', { name: c.name }, { throw: true });
+    toast('Card deleted');
+    await loadCards();
+  }
   let lfm = $state({ api_key: '' });
   let dw = $state({ enabled: false, interval_seconds: 300, moves_enabled: false, rules: [] });
   let els = $state(null); // plan and credits
@@ -246,6 +265,7 @@
     fs = await loadSetting('fs', fs);
   }
   $effect(() => { if (tab === 'integrations') untrack(() => { loadInt(); loadEl(); }); });
+  $effect(() => { if (tab === 'secrets') untrack(loadCards); });
   $effect(() => listen('status', () => { if (tab === 'integrations') { call('telegram.status', {}, { quiet: true }).then((r) => r && (tgs = r)); call('discord.status', {}, { quiet: true }).then((r) => r && (dcs = r)); } }));
   // topics the bot made in the group: delete one, or clear the ones nothing posts to any more
   const reloadTg = async () => { tgs = (await call('telegram.status', {}, { quiet: true })) || tgs; };
@@ -334,7 +354,7 @@
 </script>
 
 <div class="pg">
-  <Tabs tabs={[{ id: 'general', label: 'General' }, { id: 'models', label: 'Models' }, { id: 'web', label: 'Web' }, { id: 'integrations', label: 'Integrations' }, { id: 'context', label: 'Advanced' }, { id: 'notify', label: 'Notifications' }, { id: 'logs', label: 'Logs' }]} bind:active={tab} />
+  <Tabs tabs={[{ id: 'general', label: 'General' }, { id: 'models', label: 'Models' }, { id: 'web', label: 'Web' }, { id: 'integrations', label: 'Integrations' }, { id: 'secrets', label: 'Secrets' }, { id: 'context', label: 'Advanced' }, { id: 'notify', label: 'Notifications' }, { id: 'logs', label: 'Logs' }]} bind:active={tab} />
   <div class="body scroll">
     {#if tab === 'general'}
       <div class="masonry" use:masonry style="--mw:380px">
@@ -661,6 +681,38 @@
             <Field label="Extra denied folders" hint="~/.ssh, ~/.aws, keychains… are always denied"><Tags bind:value={fs.read_deny} /></Field>
             <div class="row"><Button variant="primary" onclick={() => saveSetting('fs', fs, 'Saved')}>Save</Button></div>
           </Panel>
+      </div>
+    {:else if tab === 'secrets'}
+      <div class="masonry" use:masonry style="--mw:560px">
+        <Panel title="Secret cards">
+          <div class="sm mute">Named credentials the agent can use without ever seeing the value. It references a card by name — typing fields in the browser accept <code>secret:&lt;name&gt;</code> — and the value is put in at execution time, never shown in chat, tool previews or memory. Only you can create or change cards, and a saved value is never shown again here.</div>
+          <Field label="Name" hint="how the agent asks for it, e.g. avito-login"><Input bind:value={cardForm.name} mono placeholder="avito-login" /></Field>
+          <Field label="What it is" hint="shown to the agent next to the name"><Input bind:value={cardForm.description} placeholder="Avito account password" /></Field>
+          <Field label="Value" hint={cardForm.edit ? 'type a new value to replace the saved one' : 'the secret itself; kept on this machine'}>
+            <Input type="password" bind:value={cardForm.secret} placeholder={cardForm.edit ? '(unchanged)' : ''} />
+          </Field>
+          <div class="row">
+            <Button variant="primary" onclick={saveCard} disabled={!cardForm.name || !cardForm.secret}>{cardForm.edit ? 'Update card' : 'Add card'}</Button>
+            {#if cardForm.edit}<Button onclick={() => (cardForm = { name: '', description: '', secret: '', edit: false })}>Cancel</Button>{/if}
+          </div>
+          <hr />
+          {#if cards.length}
+            <table class="t"><tbody>
+              {#each cards as c (c.name)}
+                <tr>
+                  <td><b>{c.name}</b>{#if c.description}<div class="sm mute">{c.description}</div>{/if}</td>
+                  <td class="sm mute">{ago(c.updated_at)}</td>
+                  <td class="row end">
+                    <Button size="sm" onclick={() => editCard(c)}>Edit</Button>
+                    <Button size="sm" variant="danger" onclick={() => delCard(c)}>Delete</Button>
+                  </td>
+                </tr>
+              {/each}
+            </tbody></table>
+          {:else}
+            <Empty title="No cards yet" text="Add a credential above and the agent can use it by name instead of asking you to paste it into the chat." />
+          {/if}
+        </Panel>
       </div>
     {:else if tab === 'context'}
       <div class="masonry" use:masonry style="--mw:380px">
