@@ -266,6 +266,14 @@ func (m *Manager) guardLocation(ctx context.Context) error {
 	return nil
 }
 
+// The challenge lane: a robot-check shell (Cloudflare, DataDome, PerimeterX and friends) usually
+// clears ITSELF in a real browser — the shell runs its own JS, decides this tab is a person, and
+// lands on the real page. That takes seconds, not the one beat the old fixed sleep allowed.
+const (
+	renderChallengeWait = 12 * time.Second // total patience for a shell to clear itself
+	renderChallengePoll = 1 * time.Second  // between looks
+)
+
 // Render loads a URL in a throw-away tab and returns the rendered DOM. Unlike the named interactive tabs
 // below, this one is never registered in m.tabs — each web_fetch(render=browser) call gets its own,
 // discarded when it returns.
@@ -291,24 +299,44 @@ func (m *Manager) Render(ctx context.Context, rawURL, waitSelector string, wait 
 		case <-tctx.Done():
 		}
 	}()
-	if waitSelector == "" {
-		waitSelector = "body"
-	}
 	if wait <= 0 {
 		wait = 900 * time.Millisecond
 	}
-	err := chromedp.Do(tctx,
-		chromedp.Navigate(rawURL),
-		chromedp.WaitReady(waitSelector),
-		chromedp.Sleep(wait),
-	)
-	if err == nil {
-		err = m.guardLocation(tctx)
+	if err := chromedp.Do(tctx, chromedp.Navigate(rawURL), chromedp.WaitReady("body")); err != nil {
+		return "", fmt.Errorf("render %s: %w", rawURL, err)
 	}
-	var out string
-	if err == nil {
-		out, err = chromedp.Run(tctx, chromedp.OuterHTML("html"))
+	// Poll until the DOM stops looking like an anti-bot shell, bounded: a shell that clears
+	// itself gets the seconds it needs, a real wall still answers with what it showed instead of
+	// hanging a fetch on it.
+	deadline := time.Now().Add(renderChallengeWait)
+	for {
+		probe, err := chromedp.Run(tctx, chromedp.OuterHTML("html"))
+		if err != nil {
+			return "", fmt.Errorf("render %s: %w", rawURL, err)
+		}
+		if !web.LooksLikeChallenge(probe) || !time.Now().Before(deadline) {
+			break
+		}
+		if err := chromedp.Do(tctx, chromedp.Sleep(renderChallengePoll)); err != nil {
+			return "", fmt.Errorf("render %s: %w", rawURL, err)
+		}
 	}
+	// the shell redirect may have moved the tab: guard the FINAL location, not the first one
+	if err := m.guardLocation(tctx); err != nil {
+		return "", fmt.Errorf("render %s: %w", rawURL, err)
+	}
+	if waitSelector != "" && waitSelector != "body" {
+		// the caller named the thing they came for: wait for it after any shell has cleared,
+		// then give its scripts a beat to fill it
+		if err := chromedp.Do(tctx, chromedp.WaitReady(waitSelector), chromedp.Sleep(wait)); err != nil {
+			return "", fmt.Errorf("render %s: %w", rawURL, err)
+		}
+	} else if wait > 0 {
+		if err := chromedp.Do(tctx, chromedp.Sleep(wait)); err != nil {
+			return "", fmt.Errorf("render %s: %w", rawURL, err)
+		}
+	}
+	out, err := chromedp.Run(tctx, chromedp.OuterHTML("html"))
 	if err != nil {
 		return "", fmt.Errorf("render %s: %w", rawURL, err)
 	}

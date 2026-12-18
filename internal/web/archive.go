@@ -375,7 +375,7 @@ func (f *Fetcher) FetchArchiveCollection(ctx context.Context, raw, source, date,
 	if err != nil || !sameAuthority(final, au) {
 		return nil, errors.New("archive redirected outside its host")
 	}
-	if p.Status/100 != 2 || p.Body == "" || looksLikeChallenge(p.Body) {
+	if p.Status/100 != 2 || p.Body == "" || LooksLikeChallenge(p.Body) {
 		return nil, fmt.Errorf("archive snapshot unavailable (HTTP %d)", p.Status)
 	}
 	if actual := archiveTimestamp(p.FinalURL); actual != "" && actual != capture.Timestamp {

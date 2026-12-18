@@ -153,7 +153,7 @@ func (f *Fetcher) Fetch(ctx context.Context, raw, mode, waitSel string, wait tim
 			// Old archive preferences must not hide a recovered live site.
 			f.learn(ctx, u.Hostname(), "")
 		}
-		if p != nil && err == nil && p.Status/100 == 2 && !looksLikeChallenge(p.Body) {
+		if p != nil && err == nil && p.Status/100 == 2 && !LooksLikeChallenge(p.Body) {
 			p.Learned = true
 			return p, nil
 		}
@@ -170,25 +170,30 @@ func (f *Fetcher) Fetch(ctx context.Context, raw, mode, waitSel string, wait tim
 // or needs JavaScript.
 func (f *Fetcher) fetchAuto(ctx context.Context, u *url.URL, cfg settings.Web, waitSel string, wait time.Duration) (*Page, error) {
 	page, herr := f.viaHTTP(ctx, u, cfg)
-	blocked := herr == nil && (page.Status == 403 || page.Status == 503 || page.Status == 429) && looksLikeChallenge(page.Body)
-	if blocked && cfg.FlareSolverrURL != "" {
+	// A wall is a wall however it answers. DataDome, Akamai, PerimeterX and friends often refuse
+	// with a bare 403/429/503 and no challenge text at all — the status alone is the signal, and
+	// the browser (the one client that looks like a person) deserves its chance before anything
+	// else. A robot-check shell may also answer 200: a 2xx HTML body shaped like a challenge is a
+	// block, not a page.
+	blocked := herr == nil && (page.Status == 403 || page.Status == 429 || page.Status == 503)
+	challenge := herr == nil && page.Status/100 == 2 && strings.Contains(page.ContentType, "html") && LooksLikeChallenge(page.Body)
+	needsJS := herr == nil && page.Status/100 == 2 && strings.Contains(page.ContentType, "html") && clientRendered(page.Body)
+	if (blocked || challenge) && cfg.FlareSolverrURL != "" {
 		if p, err := f.viaFlare(ctx, cfg, u.String()); err == nil {
 			return p, nil
 		}
 	}
-	needsJS := herr == nil && page.Status/100 == 2 && strings.Contains(page.ContentType, "html") && clientRendered(page.Body)
-	if (herr != nil || blocked || needsJS) && f.Browser != nil && f.Browser.Available() {
-		if p, err := f.viaBrowser(ctx, u.String(), waitSel, wait); err == nil && p != nil && !looksLikeChallenge(p.Body) {
+	if (herr != nil || blocked || challenge || needsJS) && f.Browser != nil && f.Browser.Available() {
+		if p, err := f.viaBrowser(ctx, u.String(), waitSel, wait); err == nil && p != nil && !LooksLikeChallenge(p.Body) {
 			return p, nil
-		} else if herr == nil && !blocked && !needsJS {
+		} else if herr == nil && !blocked && !challenge && !needsJS {
 			return page, nil
 		}
 	}
 	// a page that still looks hard-blocked after flare/browser: read its latest wayback snapshot
 	// instead — anti-bot walls deny the live site to us, not the memory of it. A bare 403/429/503
-	// counts here too: Akamai and friends often refuse with no challenge text at all (looksLikeChallenge
-	// misses those, and they are exactly the walls the flare/browser routes also die on).
-	stillBlocked := herr != nil || (page != nil && (blocked || page.Status == 403 || page.Status == 404 || page.Status == 410 || page.Status == 429 || page.Status >= 500))
+	// counts here too: it was tried through the browser above, not skipped.
+	stillBlocked := herr != nil || (page != nil && (blocked || challenge || page.Status == 403 || page.Status == 404 || page.Status == 410 || page.Status == 429 || page.Status >= 500))
 	if stillBlocked && ctx.Err() == nil {
 		if p, err := f.autoArchive(ctx, cfg, u); err == nil && p != nil {
 			return p, nil
@@ -197,9 +202,27 @@ func (f *Fetcher) fetchAuto(ctx context.Context, u *url.URL, cfg settings.Web, w
 	return page, herr
 }
 
-func looksLikeChallenge(body string) bool {
+// LooksLikeChallenge reports whether a page body is an anti-bot shell rather than content —
+// the markers of the interstitials vendors serve, not the word of the vendor: half the web runs
+// behind Cloudflare and says so in its markup, and a contact form with a captcha is a real page,
+// so loose words like those must not judge a fetched page (they did: a browser render of a
+// perfectly good page was thrown away as "still blocked"). Every string below belongs to a
+// robot-check shell across vendors (Cloudflare, DataDome, PerimeterX and friends) and to
+// nothing a person would call the content they asked for.
+func LooksLikeChallenge(body string) bool {
 	l := strings.ToLower(body)
-	return strings.Contains(l, "cloudflare") || strings.Contains(l, "just a moment") || strings.Contains(l, "captcha") || strings.Contains(l, "cf-chl")
+	return strings.Contains(l, "just a moment") || // Cloudflare interstitial
+		strings.Contains(l, "cf-chl") || // Cloudflare challenge parameter
+		strings.Contains(l, "challenge-platform") || // Cloudflare bundle path
+		strings.Contains(l, "checking your browser") || // Cloudflare, older
+		strings.Contains(l, "attention required") || // Cloudflare hard block
+		strings.Contains(l, "verify you are human") || // DataDome and friends
+		strings.Contains(l, "human verification") ||
+		strings.Contains(l, "bot verification") ||
+		strings.Contains(l, "press & hold") || // PerimeterX press-and-hold
+		strings.Contains(l, "px-captcha") || // PerimeterX
+		strings.Contains(l, "datadome") ||
+		strings.Contains(l, "challenge-form") // DuckDuckGo anomaly shell
 }
 
 // clientRendered guesses that the visible text is tiny compared to the markup (SPA shell).
@@ -274,7 +297,7 @@ func (f *Fetcher) viaArchive(ctx context.Context, cfg settings.Web, u *url.URL) 
 	if parseErr != nil || !sameAuthority(final, au) {
 		return nil, errors.New("archive redirected outside its host")
 	}
-	if p.Status/100 != 2 || p.Body == "" || looksLikeChallenge(p.Body) {
+	if p.Status/100 != 2 || p.Body == "" || LooksLikeChallenge(p.Body) {
 		return nil, fmt.Errorf("no usable snapshot: archive returned HTTP %d", p.Status)
 	}
 	stamp := archiveTimestamp(p.FinalURL)
