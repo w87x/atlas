@@ -376,8 +376,13 @@ func jsBatch(vm *goja.Runtime, v goja.Value) ([]map[string]any, error) {
 // beyond the tools it calls, and each of those keeps its own class — a RiskWrite called from a
 // script still asks for confirmation.
 func (e *Engine) toolScript() *tools.Tool {
+	// Concurrent=false: a script can do anything a model turn can — mount tools, write files — so
+	// it must never run inside tools.calls, the fan-out reserved for read-only tools. A batch of
+	// scripts would also recurse: every nested script gets its own fresh call budget, so a
+	// 16-wide tree of scripts spends budgets exponentially while sharing only the data budget.
+	serial := false
 	return &tools.Tool{
-		Name: "core_script", Category: "core", Base: true, Risk: tools.RiskRead,
+		Name: "core_script", Category: "core", Base: true, Risk: tools.RiskRead, Concurrent: &serial,
 		Description: "Chain the other tools into one JavaScript program instead of many turns: loops, conditionals, data flow between calls. " +
 			"tools.call(name, args) runs one tool and returns its parsed result (a loop over URLs, a filter, a join — all plain JS); " +
 			"tools.calls([{name, args}, …]) runs read-only tools in parallel and answers in order; tools.list() names every callable tool. " +

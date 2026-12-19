@@ -131,6 +131,17 @@ func TestScriptParallelBatch(t *testing.T) {
 	if out != "2,4,x" {
 		t.Fatalf("parallel batch must answer in order: %q", out)
 	}
+	// the fan-out is for read-only tools only, and core_script is the sharpest case: a script can
+	// do anything a turn can and every nested script gets its own fresh call budget, so batching
+	// scripts would recurse. It must be refused up front, with a message that teaches the serial
+	// lane instead of leaving the model to guess.
+	caught := s.callScript(t, `
+		try { tools.calls([{name: 'core_script', args: {code: 'return 1'}}]); return 'ran anyway'; }
+		catch (e) { return 'refused: ' + (e + '').slice(0, 80); }
+	`)
+	if !strings.Contains(caught, "cannot run in a parallel batch") {
+		t.Fatalf("a script must be refused in the batch, got %q", caught)
+	}
 }
 
 // tools.list names the callable tools with one line each.
@@ -194,6 +205,9 @@ func TestScriptToolRegistered(t *testing.T) {
 	}
 	if !tl.Base || tl.Risk != tools.RiskRead {
 		t.Fatalf("the script tool is base and read-risk (its inner calls keep their own): %+v", tl)
+	}
+	if tl.ConcurrentSafe() {
+		t.Fatal("core_script must not be concurrent-safe: a batch of scripts recurses, each level with its own fresh call budget")
 	}
 }
 
