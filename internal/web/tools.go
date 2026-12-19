@@ -228,11 +228,11 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 		},
 		&tools.Tool{
 			Name: "web_fetch", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true, BigResult: true,
-			Description: "Fetch a web page and return it as markdown (default), text, links, raw html, or a JSON DOM tree. Uses plain HTTP and escalates to a real browser / FlareSolverr whenever the site answers like a wall: a 403/429/503 (with or without challenge text — DataDome, Akamai and friends often refuse bare), a robot-check shell answering 200, or a page that needs JavaScript (render=auto). render=browser forces the browser outright — it waits out robot-check shells until they clear, and keeps its cookies, so a method that worked for a site keeps working. A site that still hard-blocks you (403 on every method) is a door to go around, not to pound: find an archived snapshot (web_archive_search or the archive options below), look for the site's RSS/JSON API surface, or try the same data at a friendlier source — and never retry a hard-blocked URL more than once. PDFs are read too: their selectable text is extracted, so a bus timetable or a manual link works like any page (scanned-image PDFs are named as such). For research, record the page's link and fetch date when citing it. For historical pages set archive_source with archive_date or archive_timestamp. Common Crawl checks at most three indexes. Long pages are condensed to max_chars by a fast model (keeping the substance); condense=false, or offset paging, gives the raw cut. For structured data prefer web_extract_structured (free, exact) then web_extract; for images, video and stream URLs use web_extract_media.",
+			Description: "Fetch a web page and return it as markdown (default), text, links, raw html, or a JSON DOM tree. Uses plain HTTP and escalates to a real browser / FlareSolverr whenever the site answers like a wall: a 403/429/503 (with or without challenge text — DataDome, Akamai and friends often refuse bare), a robot-check shell answering 200, or a page that needs JavaScript (render=auto). render=browser forces the browser outright — it waits out robot-check shells until they clear, and keeps its cookies, so a method that worked for a site keeps working. render=flare forces FlareSolverr (its container is found automatically at the default http://127.0.0.1:8191, or set its URL in Settings → Web). When a page comes back with a note that it answered like a wall, everything was tried — do not retry the URL: go around it (web_archive_search, the site RSS/JSON surface, or another source). PDFs are read too: their selectable text is extracted, so a bus timetable or a manual link works like any page (scanned-image PDFs are named as such). For research, record the page link and fetch date when citing it. For historical pages set archive_source with archive_date or archive_timestamp. Common Crawl checks at most three indexes. Long pages are condensed to max_chars by a fast model (keeping the substance); condense=false, or offset paging, gives the raw cut. For structured data prefer web_extract_structured (free, exact) then web_extract; for images, video and stream URLs use web_extract_media.",
 			Params: tools.Obj("url",
 				tools.Str("url", "http(s) URL"),
 				tools.Enum("format", "output format", "markdown", "text", "links", "html", "dom"),
-				tools.Enum("render", "auto (default) | http | browser", "auto", "http", "browser"),
+				tools.Enum("render", "auto (default) | http | browser | flare", "auto", "http", "browser", "flare"),
 				tools.Enum("archive_source", "explicitly fetch an archived snapshot", "wayback", "arquivo", "commoncrawl"),
 				tools.Str("archive_date", "nearest capture to YYYY, YYYY-MM-DD or YYYYMMDDhhmmss"),
 				tools.Str("archive_timestamp", "specific 14-digit capture timestamp"),
@@ -336,7 +336,14 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 						more = fmt.Sprintf("\n…[%d more chars; continue with offset=%d]", total-a.Offset-a.MaxChars, a.Offset+a.MaxChars)
 					}
 				}
-				head := fmt.Sprintf("URL: %s\nFetched at: %s\nStatus: %d%s\n", page.FinalURL, time.Now().UTC().Format(time.RFC3339), page.Status, map[bool]string{true: " (browser-rendered)", false: ""}[page.Rendered])
+				rendered := ""
+				if page.Rendered {
+					rendered = " (browser-rendered)"
+					if page.Via == "flare" {
+						rendered = " (rendered by FlareSolverr)"
+					}
+				}
+				head := fmt.Sprintf("URL: %s\nFetched at: %s\nStatus: %d%s\n", page.FinalURL, time.Now().UTC().Format(time.RFC3339), page.Status, rendered)
 				if page.Via == "archive" {
 					head += archiveProvenance(page)
 				}
@@ -348,6 +355,9 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 				}
 				if page.Status/100 != 2 {
 					head += "Note: non-2xx status; content may be an error page.\n"
+				}
+				if page.WallNote != "" {
+					head += "Note: " + page.WallNote + "\n"
 				}
 				if guardNote != "" {
 					head += "Note: " + guardNote + "\n"
@@ -422,7 +432,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 				tools.Enum("source", "auto (default): structured data first, then the page text | structured | page", "auto", "structured", "page"),
 				tools.StrList("include", "extra material for the model: images, tables"),
 				tools.Int("max_pages", "follow 'next page' links up to this many pages (default 1, max 5)"),
-				tools.Enum("render", "auto (default) | http | browser", "auto", "http", "browser"),
+				tools.Enum("render", "auto (default) | http | browser | flare", "auto", "http", "browser", "flare"),
 				tools.Str("wait_selector", "CSS selector to wait for (browser rendering)"),
 				tools.Int("max_items", "cap the number of items")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -481,7 +491,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 			Params: tools.Obj("url",
 				tools.Str("url", "http(s) URL"),
 				tools.StrList("sections", "any of: meta, json_ld, microdata, embedded, tables, feeds, article (default: all)"),
-				tools.Enum("render", "auto (default) | http | browser", "auto", "http", "browser"),
+				tools.Enum("render", "auto (default) | http | browser | flare", "auto", "http", "browser", "flare"),
 				tools.Bool("capture", "also record the JSON API responses the page loads itself (needs the browser; finds data that is not in the HTML)"),
 				tools.Int("max_chars", "output budget (default 16000)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
@@ -528,7 +538,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 				tools.Str("url", "http(s) URL"),
 				tools.StrList("kinds", "images, video, audio, streams, embeds, files (default: all)"),
 				tools.Int("min_width", "skip images known to be narrower than this (icons, thumbnails)"),
-				tools.Enum("render", "auto (default) | http | browser", "auto", "http", "browser"),
+				tools.Enum("render", "auto (default) | http | browser | flare", "auto", "http", "browser", "flare"),
 				tools.Bool("capture", "record the page's network traffic in the browser to find stream / video URLs"),
 				tools.Int("limit", "max items (default 80)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {

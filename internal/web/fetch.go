@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,7 @@ type Page struct {
 	Rendered          bool   // came from the browser
 	Via               string // http | flare | browser | archive: how it was fetched
 	Learned           bool   // the method was chosen because it worked for this site before
+	WallNote          string // a blocked page: what was tried and what the wall looked like
 	ArchiveSource     string
 	ArchiveTimestamp  string
 	ArchiveCollection string
@@ -49,12 +51,17 @@ type Fetcher struct {
 	ArquivoBase          string // Arquivo.pt base (tests override)
 	CommonCrawlIndexBase string // test overrides
 	CommonCrawlDataBase  string
+	FlareProbeURL        string // tests override; the default is the FlareSolverr bind (see resolveFlare)
 
 	prefMu sync.Mutex
 	prefs  map[string]hostPref // host -> the fetch method that worked (see learn)
 
 	downMu sync.Mutex
 	down   map[string]time.Time // hostname -> when its DNS lookup last failed outright
+
+	flareMu      sync.Mutex
+	flareURL     string    // the auto-detected FlareSolverr base URL ("" while none was found)
+	flareProbeAt time.Time // when the default port was last probed
 }
 
 // hostDownCooldown: once a host's DNS lookup fails outright ("no such host"), skip it for this long instead
@@ -132,6 +139,16 @@ func (f *Fetcher) Fetch(ctx context.Context, raw, mode, waitSel string, wait tim
 	if mode == "browser" {
 		return f.viaBrowser(ctx, u.String(), waitSel, wait)
 	}
+	if mode == "flare" {
+		// render=flare is the explicit lane: the caller names the solver, and a solver that is
+		// neither configured nor running is a straight honest error — not a silent fallthrough
+		// that would hide the wiring problem behind the plain page it was meant to beat.
+		if fu := f.resolveFlare(ctx, cfg); fu != "" {
+			cfg.FlareSolverrURL = fu
+			return f.viaFlare(ctx, cfg, u.String())
+		}
+		return nil, errors.New("FlareSolverr is not reachable: set its URL in Settings → Web (the default bind is http://127.0.0.1:8191) — or start its container, and Atlas will find it there automatically")
+	}
 	if mode == "http" {
 		return f.viaHTTP(ctx, u, cfg)
 	}
@@ -142,7 +159,8 @@ func (f *Fetcher) Fetch(ctx context.Context, raw, mode, waitSel string, wait tim
 		var err error
 		switch via {
 		case "flare":
-			if cfg.FlareSolverrURL != "" {
+			if fu := f.resolveFlare(ctx, cfg); fu != "" { // the setting, or the default bind a container owns
+				cfg.FlareSolverrURL = fu
 				p, err = f.viaFlare(ctx, cfg, u.String())
 			}
 		case "browser":
@@ -178,9 +196,24 @@ func (f *Fetcher) fetchAuto(ctx context.Context, u *url.URL, cfg settings.Web, w
 	blocked := herr == nil && (page.Status == 403 || page.Status == 429 || page.Status == 503)
 	challenge := herr == nil && page.Status/100 == 2 && strings.Contains(page.ContentType, "html") && LooksLikeChallenge(page.Body)
 	needsJS := herr == nil && page.Status/100 == 2 && strings.Contains(page.ContentType, "html") && clientRendered(page.Body)
-	if (blocked || challenge) && cfg.FlareSolverrURL != "" {
-		if p, err := f.viaFlare(ctx, cfg, u.String()); err == nil {
-			return p, nil
+	// tried records what the wall was answered with, so the page can name its own dead end when
+	// nothing worked — a model that reads "FlareSolverr not configured" goes around the wall
+	// instead of grinding six scripts against it.
+	var tried []string
+	if blocked || challenge {
+		if fu := f.resolveFlare(ctx, cfg); fu != "" {
+			cfg.FlareSolverrURL = fu
+			p, err := f.viaFlare(ctx, cfg, u.String())
+			switch {
+			case err != nil:
+				tried = append(tried, "FlareSolverr failed: "+briefErr(err))
+			case LooksLikeChallenge(p.Body): // the solver answered with another shell: it did not pass
+				tried = append(tried, "FlareSolverr came back with another challenge shell")
+			default:
+				return p, nil
+			}
+		} else {
+			tried = append(tried, "FlareSolverr not configured (Settings → Web — or just start its container: the default bind http://127.0.0.1:8191 is found automatically)")
 		}
 	}
 	if (herr != nil || blocked || challenge || needsJS) && f.Browser != nil && f.Browser.Available() {
@@ -189,6 +222,11 @@ func (f *Fetcher) fetchAuto(ctx context.Context, u *url.URL, cfg settings.Web, w
 		} else if herr == nil && !blocked && !challenge && !needsJS {
 			return page, nil
 		}
+		if blocked || challenge {
+			tried = append(tried, "the browser could not pass the wall either")
+		}
+	} else if blocked || challenge {
+		tried = append(tried, "no browser on this machine")
 	}
 	// a page that still looks hard-blocked after flare/browser: read its latest wayback snapshot
 	// instead — anti-bot walls deny the live site to us, not the memory of it. A bare 403/429/503
@@ -198,6 +236,15 @@ func (f *Fetcher) fetchAuto(ctx context.Context, u *url.URL, cfg settings.Web, w
 		if p, err := f.autoArchive(ctx, cfg, u); err == nil && p != nil {
 			return p, nil
 		}
+		if blocked || challenge {
+			tried = append(tried, "no archived snapshot found")
+		}
+	}
+	// The wall stands: hand the page back with its dead end named — the status alone reads as bad
+	// luck and invites retry grinding; the note tells the model this is a wall and which doors it
+	// already knocked on.
+	if (blocked || challenge) && page != nil && len(tried) > 0 {
+		page.WallNote = "this page answered like an anti-bot wall (HTTP " + strconv.Itoa(page.Status) + "); tried: " + strings.Join(tried, "; ") + ". Do not retry this URL — go around it (web_archive_search, the site RSS/JSON surface, or another source)."
 	}
 	return page, herr
 }
@@ -223,6 +270,16 @@ func LooksLikeChallenge(body string) bool {
 		strings.Contains(l, "px-captcha") || // PerimeterX
 		strings.Contains(l, "datadome") ||
 		strings.Contains(l, "challenge-form") // DuckDuckGo anomaly shell
+}
+
+// briefErr keeps one line of an error for the wall note: the caller needs the reason, not the
+// whole stack of a dead container.
+func briefErr(err error) string {
+	s := err.Error()
+	if r := []rune(s); len(r) > 120 {
+		return string(r[:120]) + "…"
+	}
+	return s
 }
 
 // clientRendered guesses that the visible text is tiny compared to the markup (SPA shell).
@@ -337,6 +394,42 @@ func archiveTimestamp(raw string) string {
 // netguard's (proxy-aware): a remote FlareSolverr behind an environment proxy stays reachable,
 // while a local one (127.0.0.1) is never sent through a proxy — Go's ProxyFromEnvironment keeps
 // loopback direct. Private addresses stay allowed: FlareSolverr usually runs on this host.
+// flareProbeTTL: how long one probe of the default FlareSolverr port is trusted, found or not. A
+// user who starts the container later gets picked up within this window; a refused dial is
+// practically free, but a hung port should not be re-dialled on every fetch either.
+const flareProbeTTL = 10 * time.Minute
+
+// resolveFlare returns the FlareSolverr base URL to use: the setting wins; empty means try the
+// well-known default bind (http://127.0.0.1:8191 — what every FlareSolverr container listens on)
+// with one cheap /health probe. This is what makes the connection first-class: a user who just
+// runs the container gets a working solver without ever learning that settings exist.
+func (f *Fetcher) resolveFlare(ctx context.Context, cfg settings.Web) string {
+	if cfg.FlareSolverrURL != "" {
+		return strings.TrimRight(cfg.FlareSolverrURL, "/")
+	}
+	f.flareMu.Lock()
+	defer f.flareMu.Unlock()
+	if f.flareURL != "" || time.Since(f.flareProbeAt) < flareProbeTTL {
+		return f.flareURL // a hit, or a fresh negative: trust it for the TTL
+	}
+	base := f.FlareProbeURL
+	if base == "" {
+		base = "http://127.0.0.1:8191"
+	}
+	c, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	f.flareProbeAt = time.Now()
+	req, _ := http.NewRequestWithContext(c, http.MethodGet, strings.TrimRight(base, "/")+"/health", nil)
+	resp, err := netguard.Client(true, 3*time.Second).Do(req)
+	if err == nil {
+		defer resp.Body.Close()
+		if resp.StatusCode/100 == 2 {
+			f.flareURL = strings.TrimRight(base, "/")
+		}
+	}
+	return f.flareURL
+}
+
 func (f *Fetcher) viaFlare(ctx context.Context, cfg settings.Web, target string) (*Page, error) {
 	body, _ := json.Marshal(map[string]any{"cmd": "request.get", "url": target, "maxTimeout": 60000})
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(cfg.FlareSolverrURL, "/")+"/v1", bytes.NewReader(body))

@@ -512,7 +512,7 @@
           <Field label="API key"><Input type="password" bind:value={web.tavily_key} /></Field>
         </Panel>
         <Panel title="Fetching & extraction">
-          <Field label="FlareSolverr URL" hint="solves Cloudflare challenges for web_fetch (optional)"><Input bind:value={web.flaresolverr_url} placeholder="http://localhost:8191" /></Field>
+          <Field label="FlareSolverr URL" hint="solves anti-bot walls for web_fetch (optional; empty = use the default http://127.0.0.1:8191 automatically when its container is running)"><Input bind:value={web.flaresolverr_url} placeholder="http://127.0.0.1:8191" /></Field>
           <Field label="User agent" hint="empty = a current Safari UA"><Input bind:value={web.user_agent} /></Field>
           <Switch bind:checked={web.allow_private} label="allow fetching localhost / LAN addresses" tone="attn" />
           <Switch checked={!web.guard_off} onchange={(v) => (web.guard_off = !v)} label="guard web searches: cut private details (addresses, emails, keys) out of a query, refuse repeats and runaway search runs" />

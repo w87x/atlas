@@ -384,6 +384,7 @@ func (e *Engine) toolScript() *tools.Tool {
 			"llm.ask(prompt, text?) asks the fast model one small question mid-program — extract from every page a loop fetches, judge which results to keep (own budget of " + "24 asks). " +
 			"A failed call throws (try/catch works). Example: const r = tools.call('web_search', {query: q}); " +
 			"const pages = tools.calls(r.results.map(x => ({name: 'web_fetch', args: {url: x.url}}))); return pages.map(p => p.title). " +
+			"There is no fetch, XMLHttpRequest, DOM or window in the VM — every network read is tools.call('web_fetch', {url: …}) and every judgment is llm.ask; a script is plain data plumbing around tool results. " +
 			"Every inner call obeys the normal rules — confirmations still ask. Return the value you want as the result.",
 		Params: tools.Obj("",
 			tools.Str("code", "JavaScript source; call tools and return the result"),
