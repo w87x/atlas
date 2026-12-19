@@ -26,6 +26,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"atlas/internal/textutil"
@@ -121,10 +122,11 @@ func (e *Engine) toolResearch() *tools.Tool {
 	}
 }
 
-// runResearch is the whole browse → extract → synthesise loop. Serial by design: pages are read
-// in a fixed candidate order so the same inputs always produce the same report, and a polite
-// crawl (one page at a time) is cheaper to reason about than a fan-out that finishes in a
-// different order on every run.
+// runResearch is the whole browse → extract → synthesise loop. The subqueries fan out in parallel
+// (independent reads, each through the same guard), but pages are read serially in a fixed
+// candidate order so the same inputs always produce the same report — a polite crawl (one page
+// at a time) is cheaper to reason about than a fan-out that finishes in a different order on
+// every run.
 func (e *Engine) runResearch(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 	a, err := tools.Decode[struct {
 		Topic string
@@ -188,23 +190,43 @@ func (e *Engine) runResearch(ctx context.Context, env *tools.Env, raw json.RawMe
 	queries := e.researchPlan(bctx, topic, focus)
 	emit("plan", "searching: "+strings.Join(queries, " | "))
 
-	// 2) Search each subquery through web_search. A failed search (guard refusal, dead provider)
-	// is recorded, not fatal: the other angles still carry the pass.
+	// 2) Search each subquery through web_search — in parallel: the subqueries are independent
+	// reads of different angles, and a serial pass pays the slowest provider timeout once per
+	// query instead of once per pass. Results land in fixed slots, so the pass replays the same
+	// way it always did; only the wall clock shrinks. A failed search (guard refusal, dead
+	// provider) is recorded, not fatal: the other angles still carry the pass.
+	perQ := make([][]researchHit, len(queries))
+	failedQ := make([]string, len(queries))
+	var swg sync.WaitGroup
+	for i, q := range queries {
+		swg.Add(1)
+		go func(i int, q string) {
+			defer swg.Done()
+			out, err := researchCall(bctx, env, ws, map[string]any{"query": q, "limit": researchSearchLimit})
+			switch {
+			case err != nil:
+				failedQ[i] = q + " — " + err.Error()
+			default:
+				hits := parseSearchListing(out)
+				if len(hits) == 0 {
+					failedQ[i] = q + " — no results"
+					return
+				}
+				perQ[i] = hits
+				emit("search", fmt.Sprintf("%q: %d results", q, len(hits)))
+			}
+		}(i, q)
+	}
+	swg.Wait()
 	var perQuery [][]researchHit
 	var searchFailed []string
-	for _, q := range queries {
-		out, err := researchCall(bctx, env, ws, map[string]any{"query": q, "limit": researchSearchLimit})
-		if err != nil {
-			searchFailed = append(searchFailed, q+" — "+err.Error())
-			continue
+	for i := range queries {
+		if perQ[i] != nil {
+			perQuery = append(perQuery, perQ[i])
 		}
-		hits := parseSearchListing(out)
-		if len(hits) == 0 {
-			searchFailed = append(searchFailed, q+" — no results")
-			continue
+		if failedQ[i] != "" {
+			searchFailed = append(searchFailed, failedQ[i])
 		}
-		perQuery = append(perQuery, hits)
-		emit("search", fmt.Sprintf("%q: %d results", q, len(hits)))
 	}
 	if len(perQuery) == 0 {
 		// Every angle failed: that is not "found nothing" (a claim about the web) but "could not

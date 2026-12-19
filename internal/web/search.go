@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/net/html"
@@ -28,10 +29,11 @@ type Result struct {
 }
 
 type provider struct {
-	id        string
-	label     string
-	available func(c settings.Web) bool
-	search    func(ctx context.Context, c settings.Web, q string, limit int) ([]Result, error)
+	id     string
+	label  string
+	free   bool // free: plain HTTP and no money per call — races in parallel. A metered API or a browser scrape never races.
+	avail  func(c settings.Web) bool
+	search func(ctx context.Context, c settings.Web, q string, limit int) ([]Result, error)
 }
 
 // apiClient is the HTTP client for search-provider calls. It goes through netguard — like every
@@ -46,12 +48,12 @@ func readAll(r io.Reader) []byte { b, _ := io.ReadAll(io.LimitReader(r, 4<<20));
 
 func providers() []provider {
 	return []provider{
-		{"yandex", "Yandex Search", func(c settings.Web) bool { return c.YandexKey != "" && c.YandexFolder != "" }, searchYandex},
-		{"anysearch", "AnySearch", func(c settings.Web) bool { return c.AnySearchKey != "" }, searchAnySearch},
-		{"tavily", "Tavily", func(c settings.Web) bool { return c.TavilyKey != "" }, searchTavily},
-		{"ddg", "DuckDuckGo", func(c settings.Web) bool { return true }, searchDDG},
-		{"bing", "Bing (browser)", func(c settings.Web) bool { return browserAvailable() }, searchBing},
-		{"google", "Google (browser)", func(c settings.Web) bool { return browserAvailable() }, searchGoogle},
+		{"yandex", "Yandex Search", false, func(c settings.Web) bool { return c.YandexKey != "" && c.YandexFolder != "" }, searchYandex},
+		{"anysearch", "AnySearch", true, func(c settings.Web) bool { return c.AnySearchKey != "" }, searchAnySearch},
+		{"tavily", "Tavily", true, func(c settings.Web) bool { return c.TavilyKey != "" }, searchTavily},
+		{"ddg", "DuckDuckGo", true, func(c settings.Web) bool { return true }, searchDDG},
+		{"bing", "Bing (browser)", false, func(c settings.Web) bool { return browserAvailable() }, searchBing},
+		{"google", "Google (browser)", false, func(c settings.Web) bool { return browserAvailable() }, searchGoogle},
 	}
 }
 
@@ -65,14 +67,22 @@ type ProviderInfo struct {
 func ProviderList(c settings.Web) []ProviderInfo {
 	var out []ProviderInfo
 	for _, p := range providers() {
-		out = append(out, ProviderInfo{p.id, p.label, p.available(c)})
+		out = append(out, ProviderInfo{p.id, p.label, p.avail(c)})
 	}
 	return out
 }
 
-func DefaultOrder() []string { return []string{"yandex", "anysearch", "tavily", "ddg", "bing"} }
+// DefaultOrder lists the search providers tried when the user has not chosen one. The free ones
+// come first and the metered one (Yandex) last: money is spent only when everything free has
+// failed, and the race below means the free ones answer fast enough to make that rare.
+func DefaultOrder() []string { return []string{"anysearch", "tavily", "ddg", "bing", "yandex"} }
 
-// Search runs the query through the configured providers in order until one answers.
+// Search runs the query for its results. The free HTTP providers race in parallel and the first
+// non-empty answer wins — one provider being slow, rate-limited or down no longer stalls the
+// search behind its timeout. Providers that are not free to race (a paid API answers with a bill,
+// a browser scrape monopolises the browser) are a fallback only: they run serially, in the
+// configured order, after the race comes back empty — so a metered provider is the last resort,
+// never the default route.
 func Search(ctx context.Context, c settings.Web, query string, limit int) (results []Result, used string, err error) {
 	if limit <= 0 || limit > 20 {
 		limit = 8
@@ -85,22 +95,75 @@ func Search(ctx context.Context, c settings.Web, query string, limit int) (resul
 	for _, p := range providers() {
 		byID[p.id] = p
 	}
-	var errs []string
+	var raced, fallback []provider
 	for _, id := range order {
 		p, ok := byID[id]
-		if !ok || !p.available(c) {
+		if !ok || !p.avail(c) {
 			continue
 		}
+		if p.free {
+			raced = append(raced, p)
+		} else {
+			fallback = append(fallback, p)
+		}
+	}
+	if len(raced) == 0 && len(fallback) == 0 {
+		return nil, "", errors.New("no search provider is available")
+	}
+	var mu sync.Mutex
+	var errs []string
+	note := func(s string) {
+		mu.Lock()
+		defer mu.Unlock()
+		errs = append(errs, s)
+	}
+	if len(raced) > 0 {
+		// rctx stops the losers the moment a winner is chosen: their requests already went out
+		// (a spent free call is spent), but their goroutines do not linger past the answer.
+		rctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		type answer struct {
+			id  string
+			res []Result
+		}
+		answers := make(chan answer, len(raced))
+		var wg sync.WaitGroup
+		for _, p := range raced {
+			p := p
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				res, err := p.search(rctx, c, query, limit)
+				if err != nil {
+					note(p.id + ": " + err.Error())
+					return
+				}
+				if len(res) == 0 {
+					note(p.id + ": no results")
+					return
+				}
+				answers <- answer{p.id, res}
+			}()
+		}
+		go func() { wg.Wait(); close(answers) }()
+		for a := range answers {
+			return a.res, a.id, nil // first non-empty answer; the deferred cancel stops the rest
+		}
+		if ctx.Err() != nil {
+			return nil, "", ctx.Err()
+		}
+	}
+	for _, p := range fallback {
 		res, err := p.search(ctx, c, query, limit)
 		if err != nil {
-			errs = append(errs, id+": "+err.Error())
+			errs = append(errs, p.id+": "+err.Error())
 			continue
 		}
 		if len(res) == 0 {
-			errs = append(errs, id+": no results")
+			errs = append(errs, p.id+": no results")
 			continue
 		}
-		return res, id, nil
+		return res, p.id, nil
 	}
 	if len(errs) == 0 {
 		return nil, "", errors.New("no search provider is available")
@@ -294,6 +357,9 @@ func ExtractAnySearch(ctx context.Context, c settings.Web, target string) (strin
 
 // ── Yandex Search API v2 (async operation) ─────────────────────────────────
 
+// yandexSearchURL is a variable so tests can point the provider at a local server.
+var yandexSearchURL = "https://searchapi.api.cloud.yandex.net/v2/web/searchAsync"
+
 func searchYandex(ctx context.Context, c settings.Web, q string, limit int) ([]Result, error) {
 	payload := map[string]any{
 		"query":          map[string]any{"searchType": "SEARCH_TYPE_RU", "queryText": q, "page": "0"},
@@ -315,7 +381,7 @@ func searchYandex(ctx context.Context, c settings.Web, q string, limit int) ([]R
 		defer resp.Body.Close()
 		return readAll(resp.Body), resp.StatusCode, nil
 	}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://searchapi.api.cloud.yandex.net/v2/web/searchAsync", bytes.NewReader(body))
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, yandexSearchURL, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	b, code, err := do(req)
 	if err != nil {

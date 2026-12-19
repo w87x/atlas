@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -205,8 +206,10 @@ func TestResearchLoopRunsEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// the planner's JSON was parsed into the subqueries actually searched, in order
-	if q := rig.gotQueries(); len(q) != 2 || q[0] != "widget overview" || q[1] != "widget pricing" {
+	// the planner JSON was parsed into the subqueries actually searched (order-insensitive:
+	// the subqueries fan out in parallel, so arrival order is whatever the race produced)
+	if q := rig.gotQueries(); len(q) != 2 ||
+		!slices.Contains(q, "widget overview") || !slices.Contains(q, "widget pricing") {
 		t.Fatalf("searched %v, want the planned subqueries", q)
 	}
 	// three distinct pages, each fetched exactly once

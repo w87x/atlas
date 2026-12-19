@@ -93,7 +93,7 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 	reg.Register(
 		&tools.Tool{
 			Name: "web_search", Category: "web", Base: true, Risk: tools.RiskRead, Untrusted: true,
-			Description: "Search the web. Checks the user's saved bookmarks first (a known link can answer this without spending a real search) then returns titles, URLs and snippets (providers tried in the configured order: Yandex, AnySearch, Tavily, DuckDuckGo). Snippets are leads, not proof that a page was opened: fetch promising sources with web_fetch before relying on them, record source links and dates for important claims, and say when a claim is unverified. Follow up with web_fetch or web_extract on promising URLs.",
+			Description: "Search the web. Checks your saved bookmarks first (a known link can answer this without spending a real search) then returns titles, URLs and snippets (the free providers race in parallel and the first answer wins; a metered provider like Yandex runs only as a last resort). Snippets are leads, not proof that a page was opened: fetch promising sources with web_fetch before relying on them, record source links and dates for important claims, and say when a claim is unverified. Follow up with web_fetch or web_extract on promising URLs.",
 			Params:      tools.Obj("query", tools.Str("query", "search query"), tools.Int("limit", "max results (default 8)")),
 			Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 				a, err := tools.Decode[struct {
