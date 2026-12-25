@@ -345,4 +345,29 @@ func TestSweepCronBriefingsLinksScheduleRuns(t *testing.T) {
 	if n != 2 {
 		t.Fatalf("a later run posts its own briefing: %d", n)
 	}
+	// ── unread older briefings of the same schedule retire when a newer one files ──
+	// A digest schedule reports a moving state: today's "E01+E02 released" replaces what
+	// yesterday's still-unread "E01 released" had to say. The delivered one stays: only what
+	// still nags is superseded.
+	var old1, old2 int64
+	_ = s.DB.QueryRow(ctx, `SELECT id FROM briefings WHERE body LIKE '%NAS download%'`).Scan(&old1)
+	_ = s.DB.QueryRow(ctx, `SELECT id FROM briefings WHERE body LIKE '%nothing at all%'`).Scan(&old2)
+	if old1 == 0 || old2 == 0 || old1 == old2 {
+		t.Fatalf("bad test: briefings not found, %d and %d", old1, old2)
+	}
+	if old1 > old2 {
+		t.Fatalf("bad test: ids out of order, %d then %d", old1, old2)
+	}
+	if err := s.DB.QueryRow(ctx, `SELECT status FROM briefings WHERE id=$1`, old1).Scan(&kind); err != nil {
+		t.Fatal(err)
+	}
+	if kind != "superseded" {
+		t.Fatalf("the older unread briefing must retire when a newer one files, got status %q", kind)
+	}
+	if err := s.DB.QueryRow(ctx, `SELECT COALESCE(superseded_by,0) FROM briefings WHERE id=$1`, old1).Scan(&parent); err != nil {
+		t.Fatal(err)
+	}
+	if parent != old2 {
+		t.Fatalf("the retired briefing must name what replaced it: %d, want %d", parent, old2)
+	}
 }

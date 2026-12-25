@@ -366,7 +366,10 @@ func (a *App) MemoryDigest(ctx context.Context, cfg settings.Memory, force bool)
 	if d.Empty() && !force {
 		return false, nil
 	}
-	_, err = a.AddBriefing(ctx, "Memory", "Memory digest — "+time.Now().Format("2 Jan"), d.Markdown(), 2)
+	// The digest has a stable subject, so a digest the user never read retires when a newer one
+	// files (AddBriefing supersedes unread same-subject briefings): yesterday's unread digest must
+	// not nag beside today's, which already contains everything that mattered.
+	_, err = a.AddBriefing(ctx, "Memory", "Memory digest — "+time.Now().Format("2 Jan"), d.Markdown(), 2, "memory:digest")
 	return err == nil, err
 }
 

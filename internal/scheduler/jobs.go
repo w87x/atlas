@@ -519,8 +519,19 @@ func (s *Service) sweepCronBriefings(ctx context.Context) {
 	for _, r := range runs {
 		if c, ok := runners[r.from]; ok {
 			if txt := strings.TrimSpace(r.result); txt != "" && !strings.Contains(strings.ToUpper(txt), "NO_REPLY") {
-				if _, err := s.DB.Exec(ctx, `INSERT INTO briefings(agent, title, body, importance, kind, parent_cron_id) VALUES($1,$2,$3,2,'briefing',$4)`,
-					c.Agent, c.Name, txt, c.ID); err == nil {
+				var id int64
+				if err := s.DB.QueryRow(ctx, `INSERT INTO briefings(agent, title, body, importance, kind, parent_cron_id) VALUES($1,$2,$3,2,'briefing',$4) RETURNING id`,
+					c.Agent, c.Name, txt, c.ID).Scan(&id); err == nil {
+					// A briefing schedule is a digest of a moving state, and the schedule id is its
+					// stable subject: today's report replaces what yesterday's still-unread one had to
+					// say (AddBriefing does the same for subject-keyed briefings like tracker alerts).
+					// Without this, an unread "E01 released" keeps nagging beside today's "E01+E02
+					// released" — the user reads the newest, and the older one is retired unread.
+					// Already-delivered ones keep their place in history: only what still nags goes.
+					if tag, err := s.DB.Exec(ctx, `UPDATE briefings SET status='superseded', superseded_by=$1 WHERE parent_cron_id=$2 AND status='new' AND id<>$1`,
+						id, c.ID); err == nil && tag.RowsAffected() > 0 {
+						s.emit("briefings.changed", nil)
+					}
 					s.emit("briefing.new", nil)
 				}
 			}
