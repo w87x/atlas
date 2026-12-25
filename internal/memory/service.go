@@ -1020,6 +1020,11 @@ func effRank(rank float64, last *time.Time, created time.Time, pinned bool) floa
 	return math.Max(0.3, rank*math.Pow(0.5, days/120))
 }
 
+// lexCovRef is the query-coverage (idf-weighted, see textmatch.Hit.Cov) a fact must carry to earn
+// full lexical credit in Find. Below it credit falls proportionally — one common word shared with
+// an eight-word query is no longer a match that beats the relevance bar.
+const lexCovRef = 0.35
+
 // relevanceGate collapses the usage-rank/confidence boost toward irrelevance: a marginal hit must not
 // ride its popularity past a real match. At the relevance bar the gate is 0.6 (the boost cut to almost
 // nothing); a match a third above the bar earns it whole. This is what kept surfacing a well-worn
@@ -1084,7 +1089,14 @@ func (s *Service) Find(ctx context.Context, r FindReq) ([]Fact, error) {
 	if hits := textmatch.Rank(r.Query, docs, 0); len(hits) > 0 {
 		top := hits[0].Score
 		for _, h := range hits {
-			lex[h.Index] = h.Score / top
+			// The lexical lane used to be top-normalized only: the best weak match always scored 1.0,
+			// so a popularity-floor fact sharing one common word with a thin new-conversation query
+			// sailed past the relevance bar on rank alone — the "facts that have nothing to do with
+			// this chat" effect. Credit now scales with absolute coverage (the fraction of the
+			// query's idf mass the fact carries): full credit at lexCovRef, proportional below, so
+			// the lexical lane can still find exact names and ids but can no longer promote a
+			// fact that touches one common token of an otherwise unrelated query.
+			lex[h.Index] = (h.Score / top) * math.Min(1, h.Cov/lexCovRef)
 		}
 	}
 	sem := make([]float64, len(cands)) // -1: no semantic signal for this fact

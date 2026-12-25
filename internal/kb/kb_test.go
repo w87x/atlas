@@ -23,7 +23,17 @@ func TestGenerateGatesAndFolders(t *testing.T) {
 	mem.VectorOn = d.VectorOn
 	s := &Service{DB: d.Pool, Memory: mem, LLM: r, Settings: st}
 	ctx := context.Background()
-	for _, f := range []string{"User cooks pasta carbonara without cream", "User loves spicy ramen with soft eggs", "User dislikes cilantro in food"} {
+	// The facts speak the query's own words ("what the user likes to eat") on purpose: the fake
+	// embedding ranks by hash collisions, not meaning, so a fact that shares one generic token
+	// ("user") with the page query cannot surface on the lexical lane now that lexical credit
+	// scales with real query coverage — in production the embedding model carries exactly that
+	// relevance. A page built from memory must find its facts the way the model that reads them
+	// would: by what they actually say.
+	for _, f := range []string{
+		"What the user likes to eat: pasta carbonara without cream",
+		"What the user likes to eat: spicy ramen with soft eggs",
+		"The user does not like to eat cilantro in food",
+	} {
 		if _, err := mem.Store(ctx, memory.StoreReq{Bank: "domain:Cooking", Text: f}); err != nil {
 			t.Fatal(err)
 		}

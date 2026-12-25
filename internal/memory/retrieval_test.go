@@ -184,6 +184,29 @@ func TestRetrievalQuality(t *testing.T) {
 			want:      []string{"pinned", "unpinned"},
 			wantFirst: "pinned",
 		},
+		{
+			// THE new-conversation leak: a thin first message ("remind me to pick up basil and honey
+			// tomorrow") shares one common token with a heavily-used, completely unrelated fact — and
+			// since nothing in memory IS relevant, that fact tops the lexical lane, which used to be
+			// top-normalized: the best weak match always scored 1.0, so the popularity-floor fact
+			// rode a 0.6 lexical relevance past the bar on rank alone. The coverage scaling
+			// (lexCovRef) makes lexical credit proportional to how much of the query the fact
+			// actually carries; "tomorrow" alone earns 0.06 of the idf mass and the fact stays out —
+			// a new conversation with nothing to recall recalls nothing, as it should.
+			// (Words chosen to keep the fake hashed embedding honest: with 96 dims a careless pick
+			// collides dims and the "unrelated" fact can outscore a real one on pure chance.)
+			name: "a popular fact sharing one common token with a thin new-conversation query stays out",
+			seed: func(t *testing.T, s *Service) map[string]int64 {
+				jogging := store(t, s, StoreReq{Bank: "user", Text: "User goes jogging tomorrow morning"})
+				if _, err := s.db.Exec(context.Background(), `UPDATE memory_facts SET rank=5, hits=80, last_used=now() WHERE id=$1`, jogging.ID); err != nil {
+					t.Fatal(err)
+				}
+				return map[string]int64{"jogging": jogging.ID}
+			},
+			banks:   []string{"user"},
+			query:   "remind me to pick up basil and honey tomorrow",
+			exclude: []string{"jogging"},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { runRetrievalCase(t, c) })
