@@ -46,6 +46,7 @@ var Actions = []Action{
 	{"skill_tidy", "Merge skills that teach the same procedure", "Autonomy", "main"},
 	{"memory_sweep", "Judge look-alike facts across the whole memory and merge true duplicates", "Memory", "main"},
 	{"memory_crosscheck", "Cross-check batched facts against each other: retire duplicates, fold complementary ones into one enriched fact", "Memory", "main"},
+	{"memory_dream", "Verify extracted facts against their own task transcripts (dreaming)", "Memory", "aux"},
 	{"memory_rerank", "Re-rank memory search results", "Memory", "aux"},
 	{"memory_reflect", "Draw conclusions from facts (reflection)", "Memory", "aux"},
 	{"memory_analyze", "Deep analysis: insights, questions, contradictions", "Memory", "main"},
@@ -55,6 +56,7 @@ var Actions = []Action{
 	{"web_condense", "Condense a long fetched web page to its character budget", "Web", "aux"},
 	{"web_extract", "Pull data out of web pages", "Web", "aux"},
 	{"script_llm", "Answer a small question or extract inside a running script", "Core", "aux"},
+	{"script_repair", "Repair a core_script program that failed to parse", "Core", "aux"},
 	{"research_plan", "Break a research topic into search queries", "Web", "aux"},
 	{"research", "Write the cited report of a research pass", "Web", "main"},
 }

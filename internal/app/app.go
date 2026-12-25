@@ -37,7 +37,7 @@ import (
 // (see .github/workflows/release.yml); a plain `go build` keeps this default. The number is
 // bumped as we build: a shipped feature round bumps the minor, a fix round the patch — the
 // status bar shows it, so what is running is always one glance away.
-var Version = "0.37.0"
+var Version = "0.38.0"
 
 type App struct {
 	Cfg *config.Config
@@ -176,6 +176,12 @@ func (a *App) build(ctx context.Context) error {
 	a.Memory.AskUser = func(ctx context.Context, bank, title, body string, importance int) error {
 		_, err := a.AddQuestion(ctx, "Memory", "Question — "+textutil.Cut(title, 70), body, importance)
 		return err
+	}
+	// dreaming verifies a fact against the very transcript of the task that stored it; the engine
+	// renders that transcript (the same one task_get_transcript shows). The engine is built below,
+	// but the closure reads the field when dreaming runs, long after Connect has finished.
+	a.Memory.Transcript = func(ctx context.Context, taskID int64) (string, bool, bool, error) {
+		return a.Engine.Transcript(ctx, taskID)
 	}
 	a.Search = search.New(a.DB.Pool)
 	a.Sessions = agent.NewSessionStore(a.DB.Pool)
@@ -706,6 +712,34 @@ func (a *App) memoryLoop(ctx context.Context) {
 			} else {
 				a.memJob("cross-check", off, false, nil)
 			}
+
+			// dreaming: every extracted fact is checked ONCE against the very conversation it was
+			// extracted from — receipts are filed so nothing is re-checked, a fact its own
+			// transcript contradicts is corrected, and the verbatim pre-check resolves the rest for
+			// free. Budgeted: at most DreamCalls model calls, at most every 12h (the memory loop
+			// ticks every few minutes, so the pass keeps its own clock), and nothing at all when
+			// there is nothing new to verify.
+			type dst struct {
+				LastAt time.Time `json:"last_at"`
+			}
+			a.memStage("dreaming")
+			if cfg.DreamOff {
+				a.memJob("dreaming", off, false, nil)
+			} else if time.Since(settings.Load(ctx, a.Settings, "memory.dream", dst{}).LastAt) < 12*time.Hour {
+				a.memJob("dreaming", "not due yet", false, nil)
+			} else {
+				dr, derr := a.Memory.Dream(ctx, cfg.DreamBatch, cfg.DreamCalls)
+				if derr != nil {
+					a.Logf("warn", "memory", "dreaming failed: %v", derr)
+				} else if dr.Changes() > 0 {
+					a.Logf("info", "memory", "%s", dr)
+				}
+				// the clock is set after the pass whether it went well or not: a broken pass must
+				// not retry every few minutes — the budget is the point of the design
+				_ = a.Settings.Set(ctx, "memory.dream", dst{LastAt: time.Now()})
+				a.memJob("dreaming", fmt.Sprintf("%d fact(s), %d model call(s)", dr.Checked, dr.Calls), dr.Changes() > 0, derr)
+			}
+
 			if cfg.SynthOff {
 				a.memJob("synthesis", off, false, nil)
 			} else {

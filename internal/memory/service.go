@@ -127,6 +127,12 @@ type Service struct {
 	// importance — but as its own kind, so it can get its own Telegram topic. Set by the app; nil skips it
 	// (the question still exists as an insight, just without the proactive push).
 	AskUser func(ctx context.Context, bank, title, body string, importance int) error
+	// Transcript renders the transcript of the task that stored a fact (dreaming verifies a fact
+	// against the very conversation it was extracted from). ok=false means the task has no
+	// readable transcript (it is gone, or it never had a session) — dreaming marks such facts
+	// instead of retrying forever; err means the read failed and they retry next pass. Set by the
+	// app; nil skips dreaming entirely.
+	Transcript func(ctx context.Context, taskID int64) (text string, tainted bool, ok bool, err error)
 	// VectorOn makes similarity search run inside Postgres (pgvector) instead of in-process.
 	VectorOn bool
 

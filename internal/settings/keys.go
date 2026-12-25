@@ -277,6 +277,14 @@ type Memory struct {
 	// (0 = 24, clamped to 8-60).
 	CrossCheck      bool `json:"cross_check"`
 	CrossCheckBatch int  `json:"cross_check_batch"`
+	// Dreaming (memory.Dream) verifies each extracted fact ONCE against the transcript of the task
+	// that stored it: a receipt is filed, a fact its own transcript contradicts is corrected, and
+	// an absent one is only noted — dreaming never deletes. It runs at most every 12h, spends at
+	// most DreamCalls model calls a pass and nothing at all when there is nothing new to verify.
+	// DreamBatch is facts per model call (0 = 12), DreamCalls the hard cap (0 = 4).
+	DreamOff   bool `json:"dream_off"`
+	DreamBatch int  `json:"dream_batch"`
+	DreamCalls int  `json:"dream_calls"`
 }
 
 type Onboarding struct {

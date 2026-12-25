@@ -63,10 +63,12 @@ func (s *Service) Evidence(ctx context.Context, factID int64) ([]Evidence, error
 }
 
 // independentGroups counts the distinct source groups of supporting (or refuting) evidence. Evidence of unknown
-// origin never counts as independent: it is one correlated group at best, and does not count here at all.
+// origin never counts as independent: it is one correlated group at best, and does not count here at all. The
+// "dream" group is excluded too: it re-reads the very transcript a fact was extracted from, so it is the SAME
+// source wearing a second hat — a dream receipt must never turn a fact into "multi-source confirmed".
 func (s *Service) independentGroups(ctx context.Context, factID int64, supports bool) int {
 	var n int
-	_ = s.db.QueryRow(ctx, `SELECT count(DISTINCT source_group) FROM memory_evidence WHERE fact_id=$1 AND supports=$2 AND source_group<>''`, factID, supports).Scan(&n)
+	_ = s.db.QueryRow(ctx, `SELECT count(DISTINCT source_group) FROM memory_evidence WHERE fact_id=$1 AND supports=$2 AND source_group<>'' AND source_group<>'dream'`, factID, supports).Scan(&n)
 	return n
 }
 

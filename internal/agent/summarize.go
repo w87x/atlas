@@ -51,8 +51,22 @@ func (e *Engine) transcript(ctx context.Context, id int64) (t tasks.Task, text s
 	return t, sb.String(), calls, tainted, nil
 }
 
-const summaryPrompt = `You distill a finished task into a searchable record of what was tried, so a later task can answer "what did we do about this before, and why?" without re-reading the whole transcript.
+// Transcript renders a task's full transcript for memory dreaming: the same rendering
+// task_get_transcript shows. ok=false means there is nothing to read — the task is gone, or it
+// never had a session (dreaming marks such facts instead of retrying); err means the read failed
+// and the caller should retry later.
+func (e *Engine) Transcript(ctx context.Context, id int64) (string, bool, bool, error) {
+	t, text, _, tainted, err := e.transcript(ctx, id)
+	if err != nil {
+		return "", false, false, err
+	}
+	if t.SessionID == nil {
+		return "", false, false, nil
+	}
+	return text, tainted, true, nil
+}
 
+const summaryPrompt = `You distill a finished task into a searchable record of what was tried, so a later task can answer "what did we do about this before, and why?" without re-reading the whole transcript.
 Read the transcript: the goal, every tool call and result, corrections along the way, and the final outcome. Answer JSON only, each field plain prose (1-4 sentences, empty string if nothing applies), no markdown:
 {"title":"a short, distinctive title (not a restatement of the goal, not \"task 123\")",
  "goal":"what was actually being asked for",

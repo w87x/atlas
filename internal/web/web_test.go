@@ -350,7 +350,7 @@ func TestSearchRefusesQueriesThatAreOnlyThePrivateNetwork(t *testing.T) {
 }
 
 // The guard cleans a query by rule, refuses near-repeats and a runaway number of searches in one task, and asks the model a one-word question
-// about each search: SEARCH, REWRITE (a second short call writes the corrected query), PRIVATE or SKIP. A failing model never blocks a search.
+// about each search: SEARCH, REWRITE (a second short call writes the corrected query) or PRIVATE. A failing model never blocks a search.
 func TestSearchGuardCorrectsAndJudges(t *testing.T) {
 	d := testutil.DB(t)
 	fake := testutil.NewFakeLLM(t)
@@ -391,9 +391,9 @@ func TestSearchGuardCorrectsAndJudges(t *testing.T) {
 	if err != nil || q != rewritten || !strings.Contains(note, "instead") {
 		t.Fatalf("rewrite: %q %q %v", q, note, err)
 	}
-	answer = "Answer: SKIP"
-	if _, _, err := s.Guard(ctx, 0, "which movies do i already have on my nas"); err == nil || !strings.Contains(err.Error(), "not worth") {
-		t.Fatalf("skip: %v", err)
+	answer = "Answer: SKIP" // the SKIP verdict is gone: a stale answer wording must not hold a search back
+	if q, _, err := s.Guard(ctx, 0, "which movies do i already have on my nas"); err != nil || q == "" {
+		t.Fatalf("a model answering SKIP must no longer refuse the search: %q %v", q, err)
 	}
 	answer = "PRIVATE"
 	if _, _, err := s.Guard(ctx, 0, "what is my router password"); err == nil || !strings.Contains(err.Error(), "held back") {
@@ -436,6 +436,36 @@ func TestSearchGuardCorrectsAndJudges(t *testing.T) {
 		}
 	}
 	t.Fatal("a runaway search run must be stopped")
+}
+
+// A near-duplicate of an earlier search is refused only when that search found pages: a rephrasing
+// of one that came back EMPTY runs (new words may find what the old ones missed, and the near-dup
+// rule must not turn a dead end into a wall). Entries without a reported count keep refusing.
+func TestSearchNearDuplicateOfAnEmptyResultMayRun(t *testing.T) {
+	d := testutil.DB(t)
+	fake := testutil.NewFakeLLM(t)
+	r, st := testutil.Setup(t, d, fake)
+	fake.Handler = func(map[string]any, int) testutil.Reply { return testutil.Reply{Content: "SEARCH"} }
+	s := &Service{Settings: st, LLM: r}
+	ctx := context.Background()
+	run := int64(42)
+	q := "severance season 3 release date"
+	if _, _, err := s.Guard(ctx, run, q); err != nil {
+		t.Fatal(err)
+	}
+	// no count yet (the search tool failed or a tool that does not report): a near-repeat is refused
+	if _, _, err := s.Guard(ctx, run, "severance season 3 release date update"); err == nil || !strings.Contains(err.Error(), "almost the same") {
+		t.Fatalf("a near-duplicate of a search with no reported count must be refused: %v", err)
+	}
+	noteSearchFound(run, q, 0) // the search returned nothing
+	rephrase := "severance season 3 release date announced"
+	if use, _, err := s.Guard(ctx, run, rephrase); err != nil || use != rephrase {
+		t.Fatalf("a near-duplicate of an empty search must run: %q %v", use, err)
+	}
+	noteSearchFound(run, rephrase, 5) // this one found pages
+	if _, _, err := s.Guard(ctx, run, "severance season 3 release date announced today"); err == nil || !strings.Contains(err.Error(), "almost the same") {
+		t.Fatalf("a near-duplicate of a search that found pages must be refused: %v", err)
+	}
 }
 
 // A site that keeps blocking us is closed for the rest of the task after three blocks — unless the task itself names it, which makes it the

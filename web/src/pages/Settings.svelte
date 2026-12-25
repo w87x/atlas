@@ -52,7 +52,7 @@
   const traitDefaults = { detail: 'balanced', humor: 'balanced', formality: 'neutral', initiative: 'balanced' };
   let pers = $state({ name: 'Atlas', traits: { ...traitDefaults }, extra: '' });
   let ctx = $state({ compact_at: 0.8, target: 0.2 });
-  let mem = $state({ process_every_s: 300, raw_batch: 40, reflect_off: false, reflect_after: 8, auto_merge_off: false, hints: '', process_min: 6, entities_off: false, entities_after: 8, analyze_off: false, analyze_after: 12, synth_off: false, synth_after: 6, bookmarks_off: false, digest_off: false, digest_days: 7, verify_off: false, auto_ingest_off: false });
+  let mem = $state({ process_every_s: 300, raw_batch: 40, reflect_off: false, reflect_after: 8, auto_merge_off: false, hints: '', process_min: 6, entities_off: false, entities_after: 8, analyze_off: false, analyze_after: 12, synth_off: false, synth_after: 6, bookmarks_off: false, digest_off: false, digest_days: 7, verify_off: false, auto_ingest_off: false, dream_off: false });
   let rt = $state({ llm_concurrency: 4 });
   let el = $state({ api_key: '', voice_id: '', model_id: 'eleven_flash_v2_5', monthly_cap: 8000, confirm_over: 600, image_model: 'gemini-2.5-flash-image' });
   let syn = $state({ url: '', account: '', password: '', volume: 'volume1', webdav_url: '', insecure_tls: true, allow_private: true, timeout_seconds: 30 });
@@ -783,6 +783,7 @@
           <div class="sm mute">Background housekeeping around memory: what to keep, check and summarise.</div>
           <Switch checked={!mem.bookmarks_off} label="bookmark pages the agents visited (the model keeps only reusable references)" onchange={(v) => (mem.bookmarks_off = !v)} />
           <Switch checked={!mem.verify_off} label="have an agent verify unverified web facts and hypotheses (at most every 3 days)" onchange={(v) => (mem.verify_off = !v)} />
+          <Switch checked={!mem.dream_off} label="dream: re-check each extracted fact against the conversation it came from, correct what it misheard (at most every 12h, budgeted)" onchange={(v) => (mem.dream_off = !v)} />
           <Switch checked={!mem.auto_ingest_off} label="learn new inbox documents automatically (chats wait until you say which participant you are)" onchange={(v) => (mem.auto_ingest_off = !v)} />
           <div class="two"><Switch checked={!mem.digest_off} label="write a memory digest briefing" onchange={(v) => (mem.digest_off = !v)} /><Field label="…every (days)" hint="Default 7. Sums up what memory learned, worked out and doubts."><NumberInput bind:value={mem.digest_days} min={0} max={60} step={1} /></Field></div>
           <div class="row"><Button variant="primary" onclick={() => saveSetting('memory', mem, 'Saved')}>Save</Button></div>

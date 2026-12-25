@@ -128,6 +128,9 @@ func (s *Service) RegisterTools(reg *tools.Registry) {
 					}
 					return "", err
 				}
+				// how many pages this query found decides whether a later near-duplicate of it may
+				// run: one that found nothing is worth rephrasing, one that found pages is not
+				noteSearchFound(env.RunID, a.Query, len(res))
 				fmt.Fprintf(&sb, "Results (via %s): search snippets only; linked pages have not been opened.\n", used)
 				for i, r := range res {
 					fmt.Fprintf(&sb, "%d. %s\n   %s\n   Snippet: %s\n", i+1, r.Title, r.URL, r.Snippet)

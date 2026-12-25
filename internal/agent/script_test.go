@@ -405,3 +405,64 @@ func TestScriptDataBudget(t *testing.T) {
 		t.Fatal("past the ceiling the call must fail, not deliver")
 	}
 }
+
+// runScriptCode runs one script the way callScript does but hands back the error, so the repair
+// path can be asserted on.
+func (s *scriptHarness) runScriptCode(t *testing.T, code string) (string, error) {
+	t.Helper()
+	ctx := context.Background()
+	env := &tools.Env{Agent: AtlasName, Script: nil, Taint: func() {}}
+	spec := RunSpec{Profile: s.e.profile(ctx), Session: s.mustSession(t), Input: "script", Interactive: true}
+	ar := s.e.register(spec)
+	bridge := s.e.scriptBridge(ar, env, &loopGuard{})
+	env.Script = bridge
+	env.Agent = AtlasName
+	return s.e.runScript(ctx, env, code, nil, 0)
+}
+
+// A program that fails to parse has made zero tool calls, so it is the one safe moment for a
+// retry: the fast model gets one attempt to fix the syntax, the fixed program runs and says so.
+// A clean program never spends a call, and a runtime error is never repaired — by then the
+// script has already acted, and re-running it could repeat a write.
+func TestScriptParseErrorIsRepairedOnce(t *testing.T) {
+	s := newScriptHarness(t)
+	var asks atomic.Int32
+	s.fake.Handler = func(req map[string]any, n int) testutil.Reply {
+		asks.Add(1)
+		return testutil.Reply{Content: "```javascript\nreturn tools.call('script_add', {a: 2, b: 3}).sum\n```"}
+	}
+	// clean: no repair call
+	out, err := s.runScriptCode(t, "return tools.call('script_add', {a: 1, b: 2}).sum")
+	if err != nil || out != "3" || asks.Load() != 0 {
+		t.Fatalf("a clean script must run without the model: %q %v asks=%d", out, err, asks.Load())
+	}
+	// broken syntax: repaired once (fences stripped), runs, and the note says so
+	out, err = s.runScriptCode(t, "return tools.call('script_add', {a: 2 b: 3}).sum") // the missing comma
+	if err != nil || !strings.Contains(out, "5") || !strings.Contains(out, "script note") {
+		t.Fatalf("a broken script must be repaired and run: %q %v", out, err)
+	}
+	if asks.Load() != 1 {
+		t.Fatalf("the repair must be exactly one model call, asks=%d", asks.Load())
+	}
+	// a repair that still does not parse reports both errors instead of looping
+	s.fake.Handler = func(req map[string]any, n int) testutil.Reply {
+		asks.Add(1)
+		return testutil.Reply{Content: "still broken {{{"}
+	}
+	_, err = s.runScriptCode(t, "return tools.call('script_add', {a: 2 b: 3}).sum")
+	if err == nil || !strings.Contains(err.Error(), "even after one repair attempt") || !strings.Contains(err.Error(), "Unexpected") {
+		t.Fatalf("a failed repair must report both parse errors: %v", err)
+	}
+	if asks.Load() != 2 {
+		t.Fatalf("no second repair attempt may happen, asks=%d", asks.Load())
+	}
+	// a runtime error is NOT repaired: the script has already acted
+	before := asks.Load()
+	_, err = s.runScriptCode(t, "return notDefinedAnywhere.x")
+	if err == nil || !strings.Contains(err.Error(), "script failed") {
+		t.Fatalf("a runtime error must fail the script: %v", err)
+	}
+	if asks.Load() != before {
+		t.Fatal("a runtime error must not trigger a repair")
+	}
+}

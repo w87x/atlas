@@ -32,12 +32,15 @@ var (
 
 // The model is asked a question that has a one-word answer, so even a slow local model answers in moments (a short prompt, a few tokens out).
 // Only a REWRITE needs a second, equally short call to write the corrected query.
+// There is no SKIP any more: the model kept refusing searches a small model cannot judge ("the answer is
+// probably in the user's own tools", "this was already searched") while the deterministic rules above and
+// below already handle both cases properly — near-repeats are refused by rule, and whether the user's own
+// tools can answer is the AGENT's call, not a guess from a query's wording. A non-private search now runs.
 const guardPrompt = `A web search query is about to be sent to a public search engine by an AI assistant. Answer with ONE WORD only.
 SEARCH - it asks about the public world (a product, film, place, technology, news) and a web search can answer it. Mentioning a show or a tool is not private.
 REWRITE - it contains private details of the user (their name, family, address, accounts, devices, files, home network, private projects) but the question itself is public.
 PRIVATE - it can only be answered from the user's own data (passwords, files, relatives). No public search can help.
-SKIP - a web search is not worth it: the answer is in the user's own memory, files or tools (their media library, NAS, indexer), or the same thing was already searched, or it is too vague to search for.
-When in doubt answer SEARCH. Answer only: SEARCH, REWRITE, PRIVATE or SKIP.`
+When in doubt answer SEARCH. Answer only: SEARCH, REWRITE or PRIVATE.`
 
 const rewritePrompt = `Rewrite this web search query as a general public question: remove every private detail (names, addresses, accounts, devices, file paths, home network, private projects) and keep what is being asked. Answer with the rewritten query only, nothing else.`
 
@@ -52,9 +55,19 @@ const (
 	searchMaxAt  = 25 // refused for the rest of the task
 )
 
+// Searches already made in a task: the guard compares each new one with them (near-duplicates are
+// refused without any model) and counts them. Each entry remembers how many results its search
+// returned, so a rephrasing of a search that came back EMPTY is allowed: at a dead end different
+// words are new information, not a wasted repeat. -1 means the count never arrived (the search
+// failed, or a tool that does not report one) and such entries keep refusing near-repeats.
+type searchEntry struct {
+	q     string
+	found int
+}
+
 type runSearches struct {
-	queries []string
-	at      time.Time
+	qs []searchEntry
+	at time.Time
 }
 
 var (
@@ -62,9 +75,13 @@ var (
 	searchLogMu sync.Mutex
 )
 
-func recordSearch(runID int64, q string) (prev []string, n int) {
+// searchLogAppend records a query that is about to run and returns the new total for this task.
+// The near-duplicate refusal lives here, under the lock, so two parallel identical searches cannot
+// both slip past it — and a refused query is NOT recorded: it must not eat the task budget either.
+// Zero runID means no tracking.
+func searchLogAppend(runID int64, q string) (n int, refused searchEntry) {
 	if runID == 0 {
-		return nil, 0
+		return 0, searchEntry{}
 	}
 	searchLogMu.Lock()
 	defer searchLogMu.Unlock()
@@ -78,10 +95,31 @@ func recordSearch(runID int64, q string) (prev []string, n int) {
 		r = &runSearches{}
 		searchLog[runID] = r
 	}
-	prev = append([]string(nil), r.queries...)
-	r.queries = append(r.queries, q)
+	if e, dup := nearDuplicate(q, r.qs); dup && e.found != 0 {
+		return len(r.qs) + 1, e
+	}
+	r.qs = append(r.qs, searchEntry{q: q, found: -1})
 	r.at = time.Now()
-	return prev, len(r.queries)
+	return len(r.qs), searchEntry{}
+}
+
+// noteSearchFound records how many results a search returned, so the next near-duplicate of it is
+// refused only when it actually found pages. Only web_search reports counts today; entries that
+// never get one stay "unknown" and keep refusing near-repeats, the safe default.
+func noteSearchFound(runID int64, q string, n int) {
+	if runID == 0 {
+		return
+	}
+	searchLogMu.Lock()
+	defer searchLogMu.Unlock()
+	if r := searchLog[runID]; r != nil {
+		for i := len(r.qs) - 1; i >= 0; i-- {
+			if r.qs[i].q == q && r.qs[i].found == -1 {
+				r.qs[i].found = n
+				return
+			}
+		}
+	}
 }
 
 func tokenSet(q string) map[string]bool {
@@ -95,13 +133,13 @@ func tokenSet(q string) map[string]bool {
 }
 
 // nearDuplicate: almost the same words as an earlier search (a rephrasing finds the same pages).
-func nearDuplicate(q string, prev []string) (string, bool) {
+func nearDuplicate(q string, prev []searchEntry) (searchEntry, bool) {
 	a := tokenSet(q)
 	if len(a) == 0 {
-		return "", false
+		return searchEntry{}, false
 	}
 	for _, p := range prev {
-		b := tokenSet(p)
+		b := tokenSet(p.q)
 		inter := 0
 		for w := range a {
 			if b[w] {
@@ -113,7 +151,7 @@ func nearDuplicate(q string, prev []string) (string, bool) {
 			return p, true
 		}
 	}
-	return "", false
+	return searchEntry{}, false
 }
 
 type guardEntry struct {
@@ -174,10 +212,12 @@ func (s *Service) Guard(ctx context.Context, runID int64, query string) (use, no
 	if len(removed) > 0 {
 		note = "private details were left out of the search (" + strings.Join(uniq(removed), ", ") + ")"
 	}
-	// what this task has searched so far: a near-repeat is refused outright, and the count is the budget
-	prev, n := recordSearch(runID, clean)
-	if p, dup := nearDuplicate(clean, prev); dup {
-		return "", "", fmt.Errorf("this is almost the same search as one already made in this task (“%s”): it finds the same pages. Read what it returned, or ask a different question", p)
+	// what this task has searched so far: a near-repeat of a search that found pages is refused
+	// outright (a rephrasing of one that found NOTHING runs — dead ends deserve new words), and
+	// the count is the budget. Refused queries are not recorded, so they never eat it.
+	n, refused := searchLogAppend(runID, clean)
+	if refused.q != "" {
+		return "", "", fmt.Errorf("this is almost the same search as one already made in this task (“%s”): it finds the same pages. Read what it returned, or ask a different question", refused.q)
 	}
 	if n > searchMaxAt {
 		return "", "", fmt.Errorf("%d searches have been made in this task — enough. Stop and report what was found, and what is still unknown", n-1)
@@ -189,12 +229,10 @@ func (s *Service) Guard(ctx context.Context, runID int64, query string) (use, no
 	if s.LLM == nil || cfg.GuardModelOff {
 		return clean, note, nil
 	}
-	v := s.judge(ctx, clean, prev)
+	v := s.judge(ctx, clean)
 	switch v.Verdict {
 	case "private":
 		return "", "", errors.New("this search was held back: it can only be answered from the user's own data, and sending it would reveal private details. Use memory_find, the user's own tools, or ask the user")
-	case "skip":
-		return "", "", errors.New("a web search is not worth it here: the answer is most likely in the user's own memory, files or tools, or was already searched, or the question is too vague to search for. Try memory_find or the tools of the service itself, or stop and report what you have")
 	case "rewrite":
 		if safer := strings.TrimSpace(v.Safer); words(safer) >= 2 {
 			return safer, "the query named private details, so the search asked this instead: “" + safer + "”", nil
@@ -216,21 +254,21 @@ func uniq(ss []string) []string {
 	return out
 }
 
-func (s *Service) judge(ctx context.Context, q string, prev []string) guardVerdict {
-	key := strings.ToLower(q) + "|" + fmt.Sprint(len(prev) > 0)
+func (s *Service) judge(ctx context.Context, q string) guardVerdict {
+	key := strings.ToLower(q)
 	if e, ok := guardCache.Load(key); ok && time.Since(e.(guardEntry).at) < time.Hour {
 		return e.(guardEntry).v
 	}
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	ref := s.LLM.ActionRef(cctx, "web_guard", "fast")
-	out, err := s.LLM.Complete(cctx, ref, guardPrompt, judgeInput(q, prev), false)
+	out, err := s.LLM.Complete(cctx, ref, guardPrompt, "QUERY: "+q, false)
 	if err != nil {
 		return guardVerdict{Verdict: "search"} // a slow or absent model never blocks a search: the rule-based cleaning has already run
 	}
 	v := guardVerdict{Verdict: "search"}
 	switch word := firstWord(out); word {
-	case "REWRITE", "PRIVATE", "SKIP":
+	case "REWRITE", "PRIVATE":
 		v.Verdict = strings.ToLower(word)
 	}
 	if v.Verdict == "rewrite" {
@@ -242,26 +280,16 @@ func (s *Service) judge(ctx context.Context, q string, prev []string) guardVerdi
 	return v
 }
 
-// firstWord is the answer's first word in capitals, whatever the model wrapped around it ("**Search**.", "Answer: SKIP").
+// firstWord is the answer's first word in capitals, whatever the model wrapped around it ("**Search**.", "Answer: PRIVATE").
+// A word outside the three verdicts (an old "SKIP" included) reads as nothing: an unreadable answer never blocks a search.
 func firstWord(s string) string {
 	for _, w := range strings.FieldsFunc(strings.ToUpper(s), func(r rune) bool { return !unicode.IsLetter(r) }) {
 		switch w {
-		case "SEARCH", "REWRITE", "PRIVATE", "SKIP":
+		case "SEARCH", "REWRITE", "PRIVATE":
 			return w
 		}
 	}
 	return ""
-}
-
-func judgeInput(q string, prev []string) string {
-	in := "QUERY: " + q
-	if len(prev) > 0 {
-		if len(prev) > 10 {
-			prev = prev[len(prev)-10:]
-		}
-		in += "\n\nALREADY SEARCHED IN THIS TASK:\n- " + strings.Join(prev, "\n- ")
-	}
-	return in
 }
 
 // ── pages that refuse us ──

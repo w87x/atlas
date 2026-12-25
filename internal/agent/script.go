@@ -57,6 +57,30 @@ func (e *Engine) runScript(ctx context.Context, env *tools.Env, code string, inp
 	if env.Script == nil {
 		return "", errors.New("scripts are not available in this run")
 	}
+	// Parse before anything runs. A program that does not parse has made zero tool calls, so this
+	// is the one moment a retry is side-effect free — and the one place a "script writer" earns
+	// its keep without burning a call on every script: a broken program gets ONE repair attempt on
+	// the fast model (the error and the code go to it, the fixed program comes back, is parsed
+	// again and run), a clean program never spends anything. Runtime errors get no repair: by
+	// then the script has already acted, and re-running it could repeat a write.
+	wrapped := "(function(){\n" + code + "\n})()" // wrapped so a top-level return is legal
+	prog, perr := goja.Parse("script.js", wrapped)
+	repaired := ""
+	if perr != nil {
+		fixed, rerr := e.repairScript(ctx, code, perr)
+		if rerr != nil { // no model, or the repair call itself failed: the plain parse error, as before
+			return "", fmt.Errorf("script failed: %w", perr)
+		}
+		fp, ferr := goja.Parse("script.js", "(function(){\n"+fixed+"\n})()")
+		if ferr != nil {
+			return "", fmt.Errorf("script failed to parse even after one repair attempt — original: %v; repaired: %v", perr, ferr)
+		}
+		code, prog, repaired = fixed, fp, perr.Error()
+	}
+	prg, cerr := goja.CompileAST(prog, false) // compile what parsed: no tool call happens before this
+	if cerr != nil {                          // cannot really happen (Parse accepted it), but never run a half-compiled program silently
+		return "", fmt.Errorf("script failed: %w", cerr)
+	}
 	vm := goja.New()
 	var calls atomic.Int64
 	if input != nil {
@@ -228,7 +252,7 @@ func (e *Engine) runScript(ctx context.Context, env *tools.Env, code string, inp
 		}
 	}()
 
-	v, err := vm.RunScript("script.js", "(function(){\n"+code+"\n})()") // wrapped so a top-level return is legal
+	v, err := vm.RunProgram(prg)
 	if err != nil {
 		return "", fmt.Errorf("script failed: %w", err)
 	}
@@ -255,10 +279,47 @@ func (e *Engine) runScript(ctx context.Context, env *tools.Env, code string, inp
 	if r := []rune(out); len(r) > scriptMaxOutput {
 		out = string(r[:scriptMaxOutput]) + fmt.Sprintf("\n…[script output truncated at %d chars — return less, or write it to a file]", scriptMaxOutput)
 	}
+	if repaired != "" {
+		// the model must know its program was broken and auto-fixed, or it keeps writing the same
+		// broken JS — the note names the original error so the next script is written cleaner
+		out += "\n\n[script note: the submitted code failed to parse (" + textutil.Brief(repaired, 160) + ") and was repaired by the fast model before running — review the fix and write cleaner JavaScript]"
+	}
 	// untrusted content any inner call fetched marks the script's own result: the turn must keep
 	// treating what follows (this output included) as untrusted
 	if env.Script.SawUntrusted.Load() {
 		env.Taint()
+	}
+	return out, nil
+}
+
+// repairScript asks the fast model to fix a program that failed to parse. Error-triggered only:
+// a script that parses (the normal case) never spends a call, and a script that does not parse has
+// made no tool calls yet, so running the fixed version cannot duplicate side effects. One attempt —
+// a fix that still does not parse is reported back to the agent rather than retried in a loop, so
+// the repair can never ping-pong.
+func (e *Engine) repairScript(ctx context.Context, code string, perr error) (string, error) {
+	if e.LLM == nil {
+		return "", errors.New("no model is configured")
+	}
+	sys := "You repair a JavaScript program that failed to parse. The runtime is goja (full ECMAScript 5.1, much of ES6: let/const, arrow functions, template literals, classes; no modules, no async/await, no fetch, XMLHttpRequest, DOM or window — every network read is tools.call). Its only builtins: tools.call(name, args), tools.calls([{name,args}, ...]) for parallel read-only batches, tools.list(), llm.ask(prompt, text?), console.log(...), and the bound input value. Fix ONLY the syntax: keep the logic and every tool call exactly as written; add nothing, remove nothing. Answer with the full corrected program only — no markdown fences, no commentary."
+	user := "PARSE ERROR:\n" + perr.Error() + "\n\nPROGRAM:\n" + code
+	out, err := e.LLM.Complete(ctx, e.LLM.ActionRef(ctx, "script_repair", "fast"), sys, user, false)
+	if err != nil {
+		return "", err
+	}
+	if i := strings.Index(out, "```"); i >= 0 { // models like fencing their code; the VM does not
+		rest := out[i:]
+		if k := strings.Index(rest, "\n"); k >= 0 {
+			rest = rest[k+1:]
+		}
+		if j := strings.LastIndex(rest, "```"); j >= 0 {
+			rest = rest[:j]
+		}
+		out = rest
+	}
+	out = strings.TrimSpace(out)
+	if out == "" {
+		return "", errors.New("the repair came back empty")
 	}
 	return out, nil
 }
