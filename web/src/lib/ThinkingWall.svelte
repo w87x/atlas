@@ -6,7 +6,6 @@
   import Led from './ui/Led.svelte';
   import Glyph from './ui/Glyph.svelte';
   import RunTimeline from './RunTimeline.svelte';
-  import EditorBadge from './EditorBadge.svelte';
   const standalone = new URLSearchParams(location.search).get('view') === 'wall';
   function popOut() { window.open(location.origin + '/?view=wall', 'assistant-wall', 'popup,width=1400,height=900'); S.wallOpen = false; }
 
@@ -31,7 +30,6 @@
       <span class="ttl"><Led state={runs.some((r) => !r.done) ? 'ok' : 'standby'} pulse={runs.some((r) => !r.done)} size={8} /> THINKING</span>
       <span class="sm mute">{runs.filter((r) => !r.done).length} working</span>
       <span class="grow"></span>
-      <EditorBadge />
       {#if !standalone}<Button size="sm" variant="ghost" title="open the wall in its own window (for a second display)" onclick={popOut}>⧉ new window</Button>
       <Button size="sm" variant="ghost" title="close (Esc)" onclick={() => (S.wallOpen = false)}>✕</Button>{/if}
     </div>

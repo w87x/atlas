@@ -57,7 +57,7 @@ type clientKey struct{}
 // ClientFrom returns the connection an RPC arrived on (nil outside a request).
 func ClientFrom(ctx context.Context) *Client { c, _ := ctx.Value(clientKey{}).(*Client); return c }
 
-// ID identifies the connection (for editor ownership).
+// ID identifies the connection (logging and tracing).
 func (c *Client) ID() int64 { return c.id }
 
 // maxInflight is the per-connection cap on concurrently running RPC handlers.
@@ -80,7 +80,6 @@ type Hub struct {
 	OnDenied func(remoteAddr, reason string)
 
 	nextID int64
-	editor *Client // the one tab allowed to change things (single-user app: other tabs are read-only)
 }
 
 func New() *Hub {
@@ -90,12 +89,12 @@ func New() *Hub {
 }
 
 func (h *Hub) init() {
-	h.Handle("editor.claim", func(ctx context.Context, _ json.RawMessage) (any, error) {
-		if c := ClientFrom(ctx); c != nil {
-			h.Claim(c)
-		}
-		return true, nil
-	})
+	// editor.claim used to hand the single-editor pen to the calling tab; every window is the
+	// master now (single-user app), so the pen is gone — but a browser tab still running the
+	// previous front-end may call it on focus or before a write, and an unknown-method error
+	// there would surface as toasts on every keystroke. Answer it as the no-op it is until
+	// every tab has reloaded the new bundle.
+	h.Handle("editor.claim", func(context.Context, json.RawMessage) (any, error) { return true, nil })
 }
 
 func (h *Hub) Handle(method string, fn Handler) {
@@ -194,35 +193,9 @@ func (h *Hub) Authorized(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(h.Token)) == 1
 }
 
-// ── single editor ───────────────────────────────────────────────────────────
-
-// editorState is what a tab is told about who may edit.
-func (h *Hub) editorState(c *Client) map[string]any {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return map[string]any{"editor": h.editor == c, "taken": h.editor != nil}
-}
-
-// Claim makes c the editor; every other tab is told it is now read-only.
-func (h *Hub) Claim(c *Client) {
-	h.mu.Lock()
-	h.editor = c
-	h.mu.Unlock()
-	h.broadcastEditor()
-}
-
-func (h *Hub) broadcastEditor() {
-	h.mu.RLock()
-	clients := make([]*Client, 0, len(h.clients))
-	for c := range h.clients {
-		clients = append(clients, c)
-	}
-	ed := h.editor
-	h.mu.RUnlock()
-	for _, c := range clients {
-		c.Send("editor", map[string]any{"editor": c == ed, "taken": ed != nil})
-	}
-}
+// (The single-editor pen is gone: a single-user app has one user, and every open window is
+// theirs — a second window used to start read-only and seize editorship on the first
+// keystroke, a dance that fired "this window is now the master" toasts by the thousand.)
 
 // ServeHTTP upgrades to a WebSocket and runs the RPC loop.
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -255,22 +228,12 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.nextID++
 	c.id = h.nextID
 	h.clients[c] = struct{}{}
-	if h.editor == nil {
-		h.editor = c // the first tab to connect edits; later tabs start read-only
-	}
 	h.mu.Unlock()
 	defer func() {
 		h.mu.Lock()
 		delete(h.clients, c)
-		lost := h.editor == c
-		if lost {
-			h.editor = nil
-		}
 		h.mu.Unlock()
 		conn.Close(websocket.StatusNormalClosure, "")
-		if lost {
-			h.broadcastEditor() // let a waiting tab take over
-		}
 	}()
 	go func() { // writer
 		ping := time.NewTicker(25 * time.Second)
@@ -298,7 +261,6 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
-	c.Send("editor", h.editorState(c))
 	if h.OnConnect != nil {
 		h.OnConnect(c)
 	}

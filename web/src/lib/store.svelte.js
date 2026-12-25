@@ -1,7 +1,7 @@
 // Global reactive state. One WebSocket feeds this; pages read it and call `call()` for RPC.
 import { untrack } from 'svelte';
 import { FA } from './icons.js';
-import { connect, on, onOpen, onConnState, rpc, setRpcGuard, forceReconnect } from './ws.js';
+import { connect, on, onOpen, onConnState, rpc, forceReconnect } from './ws.js';
 import { mergeChatHistory } from './chatHistory.js';
 import { recordToolActivity, toolSummary } from './toolActivity.js';
 import { timelineDelta, timelineTool, timelineNote } from './runTimeline.js';
@@ -58,7 +58,6 @@ export const S = $state({
   refresh: 0, // bumped when a page should reload its data
   activity: [], // assistant activity feed (tool events) for the chat's activity mode
   activityMode: (() => { const m = lsGet('assistant.activity', 'verbose'); return m === 'tools' ? 'verbose' : m === 'off' ? 'verbose' : m; })(), // quiet | verbose ('tools' merged into verbose: tool activity now renders inline; 'off' from an older install reads as verbose)
-  editor: { editor: true, taken: true }, // this tab may change things; other tabs are read-only (single-user app)
   tools: null, // tool catalog cache
   skills: null,
 });
@@ -66,39 +65,10 @@ export const S = $state({
 export function setActivityMode(m) { S.activityMode = m; lsSet('assistant.activity', m); }
 function pushActivity(a) { S.activity.push({ ts: Date.now(), ...a }); if (S.activity.length > 300) S.activity.splice(0, S.activity.length - 300); }
 
-// Methods a view-only tab may still call: everything that only reads. Unknown methods are refused, so a
-// newly added writing RPC is safe by default.
-const READ_ONLY_OK = new Set(`app.state artifacts.list bookmarks.list briefings.list
-  browser.status chat.commands chat.history chats.list core.list downloads.list editor.claim elevenlabs.status fs.browse
-  lists.list llm.check logs.list mcp.list memory.banks memory.entity_facts memory.entity_graph memory.export memory.fact
-  memory.facts memory.find memory.full_graph memory.graph memory.links memory.ops memory.review
-  memory.stats models.list notifications.list obsidian.status ops.dashboard plugins.get
-  plugins.info plugins.list plugins.status processes.list processes.log projects.list providers.list roles.get runs.snapshot search.all settings.get
-  setup.info shortcuts.list skills.get skills.hubs skills.list skills.usage tasks.get tasks.list
-  telegram.status today.get tools.list tools.arm_suggestions trackers.list trackers.get todos.list llm.health breaker.list core.list`.split(/\s+/));
-setRpcGuard(async (method) => {
-  if (S.editor.editor || READ_ONLY_OK.has(method)) return '';
-  // a write from this tab means the user is acting here: this is the active window, so take
-  // editorship instead of refusing. The claim's broadcast arrives before its response, so by
-  // the time we re-check, this tab already is the editor and the write goes through.
-  await seizeEditor();
-  if (S.editor.editor) return '';
-  return 'This tab is view-only — another window is the master, and taking over did not go through. Check the connection, or use the badge in the corner.';
-});
-export function takeOver() { return rpc('editor.claim'); }
-// The active window seizes editorship: one claim in flight no matter how many writes or focuses
-// triggered it — the server grants the claim to whoever asks, and tells every other window.
-let seizing = null;
-export function seizeEditor() {
-  if (!seizing) seizing = rpc('editor.claim')
-    .then(() => { if (!S.editor.editor) S.editor = { editor: true, taken: true }; toast('This window is now the master'); })
-    .catch(() => {})
-    .finally(() => { seizing = null; });
-  return seizing;
-}
-// A keyboard shortcut that writes (e.g. quick chat) is a deliberate "I want to act from here" — same
-// intent as clicking the view-only badge, so it should just take over rather than refuse with an error.
-export async function ensureMaster() { if (!S.editor.editor) await takeOver(); }
+// Every window is the master: a single-user app has one user, and each open tab is theirs. The
+// old single-editor dance (a second window read-only until it seized editorship on the first
+// keystroke) fired "this window is now the master" toasts by the thousand when two tabs took
+// turns writing — so the pen, the badge and the claim are gone; every tab just writes.
 export function go(page) { S.page = page; lsSet('assistant.page', page); }
 export function toggleNav() { S.navOpen = !S.navOpen; lsSet('assistant.navOpen', S.navOpen); }
 export function toggleWidget() { S.widgetOpen = !S.widgetOpen; lsSet('assistant.widgetOpen', S.widgetOpen); }
@@ -201,20 +171,6 @@ function markLive(r) {
 
 function wire() {
   on('notifications.changed', loadNotifs);
-  on('editor', (e) => {
-    S.editor = e;
-    // the editor tab went away: a visible tab takes over instead of leaving everyone read-only
-    if (!e.editor && !e.taken && !document.hidden) rpc('editor.claim').catch(() => {});
-  });
-  // the active window seizes on input: focusing an editable field in a view-only tab claims
-  // editorship right away, before any write it precedes could be refused
-  document.addEventListener('focusin', (e) => {
-    const el = e.target;
-    if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) && !S.editor.editor && !document.hidden) seizeEditor();
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !S.editor.editor && !S.editor.taken) rpc('editor.claim').catch(() => {});
-  });
   on('llm.busy', (e) => { S.llm.active = e.active || 0; });
   on('tool.paused', loadPaused);
   on('tool.resumed', loadPaused);

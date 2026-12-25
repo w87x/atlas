@@ -43,7 +43,7 @@ func TestRPCAndLoadShedding(t *testing.T) {
 			}
 			var m map[string]any
 			_ = json.Unmarshal(b, &m)
-			if m["event"] == nil { // skip pushed events (editor state); we want RPC responses
+			if m["event"] == nil { // skip any pushed events; we want RPC responses
 				return m
 			}
 		}
@@ -179,7 +179,11 @@ func TestOnConnectReportsRemoteAddrAndLoopback(t *testing.T) {
 	}
 }
 
-func TestSingleEditorTab(t *testing.T) {
+// Every tab is the master now: the single-editor pen is gone, a second connection edits without
+// claiming anything, and the editor.claim RPC that older front-end bundles still send answers
+// as a no-op instead of an unknown-method error (a stale tab would otherwise toast on every
+// keystroke). No connection ever receives an editor event.
+func TestEveryTabIsTheMaster(t *testing.T) {
 	h := New()
 	srv := httptest.NewServer(h)
 	defer srv.Close()
@@ -192,42 +196,35 @@ func TestSingleEditorTab(t *testing.T) {
 		}
 		return c
 	}
-	// next waits for an "editor" event and reports whether this tab may edit
-	next := func(c *websocket.Conn) (editor, taken bool) {
+	ask := func(c *websocket.Conn, id int, method string) map[string]any {
+		req, _ := json.Marshal(map[string]any{"id": id, "method": method, "params": nil})
+		if err := c.Write(ctx, websocket.MessageText, req); err != nil {
+			t.Fatal(err)
+		}
 		for {
 			_, b, err := c.Read(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
-			var m struct {
-				Event string
-				Data  struct{ Editor, Taken bool }
-			}
+			var m map[string]any
 			_ = json.Unmarshal(b, &m)
-			if m.Event == "editor" {
-				return m.Data.Editor, m.Data.Taken
+			if m["event"] != nil {
+				t.Fatalf("no editor state may be pushed anymore: %v", m)
+			}
+			if m["id"] != nil {
+				return m
 			}
 		}
 	}
 	a := dial()
 	defer a.CloseNow()
-	if ed, _ := next(a); !ed {
-		t.Fatal("the first tab must be the editor")
-	}
 	b := dial()
 	defer b.CloseNow()
-	if ed, taken := next(b); ed || !taken {
-		t.Fatalf("a second tab must start read-only: editor=%v taken=%v", ed, taken)
+	// both tabs write through the same handlers with no claim in between
+	if m := ask(a, 1, "editor.claim"); m["error"] != nil {
+		t.Fatalf("the stale-bundle claim must be a no-op, not an error: %v", m)
 	}
-	// B takes over: A is told it is read-only
-	req, _ := json.Marshal(map[string]any{"id": 1, "method": "editor.claim", "params": nil})
-	_ = b.Write(ctx, websocket.MessageText, req)
-	if ed, _ := next(a); ed {
-		t.Fatal("A must lose editing after B claims")
-	}
-	// the editor leaves: the remaining tab is told nobody holds the pen
-	_ = b.CloseNow()
-	if ed, taken := next(a); ed || taken {
-		t.Fatalf("after the editor left: editor=%v taken=%v", ed, taken)
+	if m := ask(b, 2, "editor.claim"); m["error"] != nil {
+		t.Fatalf("every tab claims nothing and is never refused: %v", m)
 	}
 }

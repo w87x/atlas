@@ -454,7 +454,7 @@
         {/if}
       </div>
       <div class="grow">
-        <Textarea bind:this={ta} bind:value={text} autosize rows={1} maxRows={7} mono={false} {onkey} {onpaste}
+        <Textarea bind:this={ta} bind:value={text} autosize rows={1} maxRows={4} mono={false} {onkey} {onpaste}
           placeholder={busy ? (S.narrow ? `${me} is working — send to steer…` : `${me} is working — messages you send now steer the current turn…`) : (S.narrow ? `Message ${me}` : `Message ${me}   (Enter to send · Shift+Enter new line · / for commands)`)}
           onenter={send} />
       </div>

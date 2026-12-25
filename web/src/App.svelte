@@ -6,7 +6,6 @@
   import StatusBar from './lib/StatusBar.svelte';
   import Toasts from './lib/Toasts.svelte';
   import ConfirmHost from './lib/ConfirmHost.svelte';
-  import EditorBadge from './lib/EditorBadge.svelte';
   import AskCard from './lib/AskCard.svelte';
   import ThinkingWall from './lib/ThinkingWall.svelte';
   import ConnectingSplash from './lib/ConnectingSplash.svelte';
@@ -124,7 +123,6 @@
     {#if PAGE_HELP[cur.id]}<Hint title={cur.label} text={PAGE_HELP[cur.id]} />{/if}
     <span class="grow"></span>
     {#if S.status?.thinking}<span class="act"><Led state="ok" pulse size={8} /> working</span>{/if}
-    {#if !(narrow && S.editor.editor)}<EditorBadge />{/if}
     <button class="ico" onclick={() => (S.searchOpen = true)} title="Search everything (⌘K)"><Icon name="search" /></button>
     <button class="ico" onclick={() => (S.quickChatOpen = true)} title="Quick chat (⌘J)"><Icon name="send" size={13} /></button>
     <button class="ico kbd" onclick={() => (S.shortcutsOpen = true)} title="Keyboard shortcuts (⌘/)">⌘</button>
