@@ -833,6 +833,21 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 				return res, err
 			}
 		}
+		// ── pictures a tool queued for the model ──
+		// An image_zoom crop has to travel to the model as an image part on a user-role
+		// message (OpenAI-style servers reject image parts on tool-role messages), so the
+		// tool queued it via Env.AttachImage and the runner delivers it here, after the
+		// whole batch — the next model turn sees the tool results and the picture together.
+		var attached []int64
+		for _, r := range results {
+			attached = append(attached, r.attach...)
+		}
+		if len(attached) > 0 {
+			if err := add(Msg{Message: llm.Message{Role: "user", Content: "[system] Attached to this message as a picture: the image crop a tool call above produced. Look at it before you answer."}, Provenance: "system", Tainted: tainted, ImageIDs: attached}); err != nil {
+				status, errMsg = "failed", err.Error()
+				return res, err
+			}
+		}
 		if guard.abort {
 			res.Aborted = "stopped by loop detection"
 			break

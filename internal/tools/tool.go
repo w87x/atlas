@@ -133,6 +133,13 @@ type Env struct {
 	// A pointer so the copy of Env a tool call receives shares the run's bridge;
 	// nil where no engine is driving (helpers, some tests).
 	Script *ScriptBridge
+	// AttachImage queues an already-saved image artifact to be shown to the model
+	// as a picture on a follow-up note, the same channel an upload arrives on
+	// (image_zoom crops). OpenAI-style APIs reject image parts on tool-role
+	// messages, so the crop cannot ride the tool result it came from; the runner
+	// wires this per call and appends the picture after the tool batch. Nil for
+	// script-internal calls — there is no model turn to show a crop to.
+	AttachImage func(artifactID int64)
 	// Sources are the web sites seen in this run's untrusted output (see memory_store's source_url).
 	Sources *Sources
 }

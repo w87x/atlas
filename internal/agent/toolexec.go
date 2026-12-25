@@ -52,6 +52,7 @@ type toolResult struct {
 	untrusted  string // provenance label when output is untrusted
 	needsInput string
 	sleep      *tools.Sleep
+	attach     []int64 // image artifacts the tool queued for the model to SEE (image_zoom crops)
 }
 
 func (e *Engine) execTools(ctx context.Context, ar *activeRun, env *tools.Env, calls []llm.ToolCall, tainted *bool, guard *loopGuard, steer chan string) []toolResult {
@@ -252,6 +253,15 @@ func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc 
 	tenv.RunID = ar.Info.ID
 	marked := false
 	tenv.Taint = func() { marked = true }
+	// A picture a tool produces for the model (an image_zoom crop) must arrive on a user-role
+	// message, not the tool result: OpenAI-style servers reject image parts on tool-role
+	// messages, so the runner collects the ids here and appends its own note after the batch.
+	// Script-internal calls get no hook — their result lands in the goja VM, never in model
+	// context, and there is no next model turn to show a crop to.
+	var attached []int64
+	if !fromScript {
+		tenv.AttachImage = func(id int64) { attached = append(attached, id) }
+	}
 	runCtx := ctx
 	var cancel context.CancelFunc
 	// core_ask waits for the user, which has no business eating a fixed tool timeout
@@ -352,6 +362,7 @@ func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc 
 			res.untrusted = "mcp"
 		}
 	}
+	res.attach = attached
 	return res
 }
 

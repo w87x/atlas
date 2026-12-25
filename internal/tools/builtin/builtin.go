@@ -62,6 +62,7 @@ func Register(reg *tools.Registry, d Deps) (*Downloader, *ProcessManager) {
 	registerGH(reg, d)
 	registerRepoInfo(reg, d)
 	registerImageFetch(reg, d)
+	registerImageZoom(reg, d)
 	registerRSS(reg, d)
 	dl := registerDownloads(reg, d)
 	registerArtifacts(reg, d)
