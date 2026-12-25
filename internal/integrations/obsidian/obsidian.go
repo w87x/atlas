@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"atlas/internal/settings"
@@ -61,6 +62,11 @@ type Vault struct {
 
 	mu    sync.Mutex
 	cache map[string]*note // rel path → indexed note
+
+	// lastTouch is when the vault was last actually used — a search, a read, a write. The status
+	// bar turns the OBSIDIAN LED green for a while after it; before this existed the LED was a
+	// permanently blue "configured" dot that looked broken no matter what the agents did.
+	lastTouch atomic.Int64
 }
 
 type note struct {
@@ -102,7 +108,21 @@ func (v *Vault) WriteNote(ctx context.Context, path, content string, overwrite b
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return "", err
 	}
+	v.touch()
 	return rel, os.WriteFile(p, []byte(content), 0o644)
+}
+
+// touch marks that the vault was just used. Called on every real interaction (search, read,
+// write, append) — never from Configured, which the status loop polls every few seconds.
+func (v *Vault) touch() { v.lastTouch.Store(time.Now().UnixMilli()) }
+
+// Recent reports whether the vault was used within the window (the status bar asks every
+// couple of seconds and holds the LED green for a while after real activity).
+func (v *Vault) Recent(within time.Duration) bool {
+	if last := v.lastTouch.Load(); last > 0 {
+		return time.Since(time.UnixMilli(last)) < within
+	}
+	return false
 }
 
 // Configured reports whether a vault path is set and readable (status LED).
@@ -203,6 +223,7 @@ func (v *Vault) Search(ctx context.Context, query string, limit int) ([]string, 
 	if err != nil {
 		return nil, err
 	}
+	v.touch()
 	skipped, _ := v.refresh(root)
 	v.mu.Lock()
 	rels := make([]string, 0, len(v.cache))
@@ -320,6 +341,7 @@ func RegisterTools(reg *tools.Registry, v *Vault) {
 				if err != nil {
 					return "", err
 				}
+				v.touch()
 				return string(b), nil
 			},
 		},
@@ -363,6 +385,7 @@ func RegisterTools(reg *tools.Registry, v *Vault) {
 					}
 				}
 				sort.Strings(out)
+				v.touch()
 				return strings.Join(out, "\n"), nil
 			},
 		},
@@ -419,6 +442,7 @@ func RegisterTools(reg *tools.Registry, v *Vault) {
 					if err != nil {
 						return "Today's note does not exist yet (" + rel + ").", nil
 					}
+					v.touch()
 					return string(b), nil
 				}
 				return appendTo(ctx, v, rel, a.Text)
@@ -447,5 +471,6 @@ func appendTo(ctx context.Context, v *Vault, path, text string) (string, error) 
 		text += "\n"
 	}
 	_, err = f.WriteString(text)
+	v.touch()
 	return "Appended to " + rel, err
 }

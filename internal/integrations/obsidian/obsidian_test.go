@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"atlas/internal/settings"
 	"atlas/internal/testutil"
@@ -106,5 +107,41 @@ func TestWriteNoteExportedForDirectUse(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(vault, "escape.md")); err != nil {
 		t.Fatal("should have been confined inside the vault")
+	}
+}
+
+// The status LED turns green only after the vault is actually used. Configured alone must not
+// count — the old permanently-blue dot read as broken — and a search or a write must mark it.
+func TestRecentTracksVaultActivity(t *testing.T) {
+	ctx := context.Background()
+	d := testutil.DB(t)
+	st := settings.New(d.Pool)
+	vault := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(vault, ".obsidian"), 0o755)
+	_ = os.WriteFile(filepath.Join(vault, "Trip plan.md"), []byte("# Trip\nBook flights to Lisbon in October."), 0o644)
+	_ = st.Set(ctx, settings.KeyObsidian, settings.Obsidian{VaultPath: vault})
+
+	v := &Vault{Settings: st}
+	if ok, _ := v.Configured(ctx); !ok {
+		t.Fatal("the vault must be configured")
+	}
+	if v.Recent(time.Minute) {
+		t.Fatal("a configured but unused vault must not read as recently used — Configured must not mark activity")
+	}
+	if _, err := v.Search(ctx, "flights", 3); err != nil {
+		t.Fatal(err)
+	}
+	if !v.Recent(time.Minute) {
+		t.Fatal("a search must mark the vault as recently used")
+	}
+	if _, err := v.WriteNote(ctx, "Journal/scratch.md", "hello", false); err != nil {
+		t.Fatal(err)
+	}
+	if !v.Recent(time.Minute) {
+		t.Fatal("a write must mark the vault as recently used")
+	}
+	time.Sleep(20 * time.Millisecond)
+	if v.Recent(5 * time.Millisecond) {
+		t.Fatal("old activity must expire from the window")
 	}
 }

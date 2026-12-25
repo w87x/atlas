@@ -205,3 +205,47 @@ func TestEmbedSkipsRecordingWhenTheCallerGaveUp(t *testing.T) {
 		t.Fatalf("a cancelled call must not count towards the streak, got %d", n)
 	}
 }
+
+// The status bar asks the router whether embeddings are actually running (the EMB LED used to be
+// a static configured/not-configured dot — a full re-embed ran with the LED never moving). In
+// flight and just-finished calls both count; a cancelled call does not, like the usage hook.
+func TestEmbedBusyTracksActivity(t *testing.T) {
+	r, _ := newEmbedTestRouter(t, func() bool { return false })
+	if r.EmbedBusy(time.Minute) {
+		t.Fatal("a router that has never embedded must not read as busy")
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	blocking := func() bool { // hold one embed call in flight so busy can be observed mid-run
+		select {
+		case <-entered:
+		default:
+			close(entered)
+		}
+		<-release
+		return false
+	}
+	r2, _ := newEmbedTestRouter(t, blocking)
+	done := make(chan error, 1)
+	go func() {
+		_, err := r2.Embed(context.Background(), "emb", []string{"held"})
+		done <- err
+	}()
+	<-entered
+	if !r2.EmbedBusy(time.Second) {
+		t.Fatal("an in-flight embed must read as busy")
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if !r2.EmbedBusy(10 * time.Second) {
+		t.Fatal("a just-finished embed must stay busy within the window (the LED must not flicker between batches)")
+	}
+	time.Sleep(20 * time.Millisecond)
+	if r2.EmbedBusy(5 * time.Millisecond) {
+		t.Fatal("an old embed must not read as busy")
+	}
+	if r.EmbedBusy(10 * time.Second) {
+		t.Fatal("activity from another router must not leak")
+	}
+}

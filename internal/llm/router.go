@@ -43,6 +43,13 @@ type Router struct {
 
 	active atomic.Int32                   // completions in flight (any caller: agents, memory, knowledge base…)
 	busy   func(active int, model string) // notified when the count changes
+
+	// embedding activity, for the status bar: how many embed calls are in flight and when the last
+	// one finished (unix ms). The EMB LED used to be a static "configured / not configured" dot —
+	// a re-embed of the whole library ran with the LED never moving, which read as broken. These
+	// two counters are what let the LED say "working" while embeddings actually run.
+	embedActive atomic.Int32
+	embedLast   atomic.Int64
 }
 
 type snapshot struct {
@@ -73,6 +80,20 @@ func (r *Router) OnBusy(fn func(active int, model string)) { r.busy = fn }
 
 // Active reports how many chat completions are in flight.
 func (r *Router) Active() int { return int(r.active.Load()) }
+
+// EmbedBusy reports whether an embedding call is in flight right now or one finished within
+// the given window — the status bar asks every couple of seconds, and a re-embed runs many
+// small batches with gaps between them, so a "recently finished" grace keeps the LED solid
+// green for the whole run instead of flickering between batches.
+func (r *Router) EmbedBusy(within time.Duration) bool {
+	if r.embedActive.Load() > 0 {
+		return true
+	}
+	if last := r.embedLast.Load(); last > 0 {
+		return time.Since(time.UnixMilli(last)) < within
+	}
+	return false
+}
 
 func (r *Router) Invalidate() {
 	r.mu.Lock()
@@ -534,8 +555,11 @@ func (r *Router) Embed(ctx context.Context, ref string, inputs []string) (out []
 	}
 	model := ref // the model that actually answered is only known on success; until then the ref is the best guess
 	started := time.Now()
+	r.embedActive.Add(1)
 	defer func() {
+		r.embedActive.Add(-1)
 		if ctx.Err() == nil {
+			r.embedLast.Store(time.Now().UnixMilli()) // the LED lights on work that happened, failed or not
 			r.noteEmbed(model, callErr)
 		}
 		if r.onCall == nil || ctx.Err() != nil {

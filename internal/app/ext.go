@@ -292,8 +292,15 @@ func (a *App) extensionLEDs(ctx context.Context) []LED {
 		out = append(out, LED{ID: "mcp", Label: "MCP", State: st, Detail: fmt.Sprintf("%d/%d servers", c, tot)})
 	}
 	if ok, d := x.Vault.Configured(ctx); ok {
-		out = append(out, LED{ID: "obsidian", Label: "OBSIDIAN", State: "standby", Detail: d})
+		// green for a while after the vault was actually used (a search, a read, a write),
+		// blue when it is merely configured — the old permanently-standby dot never moved and
+		// read as broken
+		st := "standby"
+		if x.Vault.Recent(10 * time.Second) {
+			st = "ok"
+		}
+		out = append(out, LED{ID: "obsidian", Label: "OBSIDIAN", State: st, Detail: d})
 	}
-	_ = time.Now
+
 	return out
 }

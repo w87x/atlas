@@ -87,10 +87,15 @@ func (a *App) Status(ctx context.Context) Status {
 	}
 	st.LEDs = append(st.LEDs, LED{ID: "llm", Label: "LLM", State: llmState, Detail: llmDetail})
 	emb := "off"
+	embDetail := "no embedding model configured"
 	if a.LLM.HasEmbedding(ctx) {
 		emb = "standby"
+		embDetail = "idle"
+		if a.LLM.EmbedBusy(10 * time.Second) { // in flight or just finished: memory digests and re-embed run in small batches
+			emb, embDetail = "ok", "embedding"
+		}
 	}
-	st.LEDs = append(st.LEDs, LED{ID: "embed", Label: "EMB", State: emb})
+	st.LEDs = append(st.LEDs, LED{ID: "embed", Label: "EMB", State: emb, Detail: embDetail})
 
 	c := a.Tasks.Counts(ctx)
 	st.QueueDepth, st.Running, st.Waiting = c.Queued, c.Running, c.Waiting
