@@ -187,11 +187,28 @@ func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc 
 		emit("denied", false)
 		return toolResult{text: fmt.Sprintf("Error: tool %q is disabled by the user.", tc.Name)}
 	}
+	// The loop guard corrects a MODEL stuck repeating itself across turns — rephrasing searches,
+	// grinding one source, retrying a dead tool. A script-made call is a deterministic program
+	// instruction instead: a loop over fifty URLs is supposed to call web_fetch fifty times, the
+	// script has its own hard budgets (calls, data, time), and the guard notes would both pollute
+	// the data the script parses and feed its model-behavior windows with program traffic — a
+	// script looping reads would leave the NEXT model call falsely streak-flagged, and the advice
+	// "compose it as one core_script call" is nonsense inside a script. So script calls skip the
+	// advisory notes (note, noteReadResult) and never feed their state; the one guard piece that
+	// still applies is tool health (failed/blocked): a tool that keeps failing is dead for the
+	// whole run, whoever asks.
 	if msg := guard.blocked(tc.Name); msg != "" {
 		emit("denied", false, msg)
+		if fromScript {
+			// the switch-off is a catchable error for a script, like any failed call
+			return toolResult{text: "Error: " + msg}
+		}
 		return toolResult{text: msg}
 	}
-	warn := guard.note(tc.Name, sig(tc), tool.Risk == tools.RiskRead)
+	warn := ""
+	if !fromScript {
+		warn = guard.note(tc.Name, sig(tc), tool.Risk == tools.RiskRead)
+	}
 	if !validToolArguments(tc.Arguments) {
 		fixed, note, salvaged := salvageToolArguments(tool, tc.Arguments)
 		if !salvaged {
@@ -292,7 +309,7 @@ func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc 
 	case err != nil:
 		out = "Error: " + err.Error()
 		emit("end", false, err.Error())
-		if w := guard.failed(tc.Name, err.Error()); w != "" {
+		if w := guard.failed(tc.Name, err.Error()); w != "" && !fromScript { // failures still COUNT for script calls; the advisory text does not reach the VM
 			warn = strings.TrimSpace(warn + "\n" + w)
 		}
 	default:
@@ -301,7 +318,7 @@ func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc 
 		guard.succeeded(tc.Name)
 	}
 	out = textutil.Clean(out)
-	if err == nil && tool.Risk == tools.RiskRead {
+	if err == nil && tool.Risk == tools.RiskRead && !fromScript { // identical-evidence advice is for the model; a script repeats reads by design (its own cache)
 		if w := guard.noteReadResult(tc.Name, out); w != "" {
 			warn = strings.TrimSpace(warn + "\n" + w)
 		}

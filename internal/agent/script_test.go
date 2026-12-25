@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -141,6 +142,48 @@ func TestScriptParallelBatch(t *testing.T) {
 	`)
 	if !strings.Contains(caught, "cannot run in a parallel batch") {
 		t.Fatalf("a script must be refused in the batch, got %q", caught)
+	}
+}
+
+// a script repeating one call is a program looping, not a model grinding: no loop-guard advice
+// rides along into the VM (it would corrupt the data the script parses), and the guard state stays
+// clean of program traffic. Tool health is the one guard piece that still applies everywhere.
+func TestScriptRepeatsStayCleanOfGuardNoise(t *testing.T) {
+	s := newScriptHarness(t)
+	out := s.callScript(t, `
+		const rs = [];
+		for (let i = 0; i < 12; i++) { // past every warn threshold: 4-call streak, 3-call ping-pong, 3 identical reads
+			const r = tools.call('script_echo', {k: 'x'});
+			rs.push(r.echo);
+		}
+		return rs.join(',');
+	`)
+	if out != strings.Repeat("x,", 11)+"x" {
+		t.Fatalf("twelve identical script calls must return clean results, got %q", out)
+	}
+}
+
+// tool health still applies to script calls: a tool that keeps failing is switched off for the
+// whole run, and for a script the switch-off arrives as a catchable error, not as advice text
+// a program would parse as data.
+func TestScriptSeesToolHealthSwitchOffAsAnError(t *testing.T) {
+	s := newScriptHarness(t)
+	s.harness.e.Tools.Register(&tools.Tool{
+		Name: "script_boom", Description: "always fails", Category: "test",
+		Params: tools.Obj("", tools.Str("k", "ignored")), Risk: tools.RiskRead,
+		Run: func(_ context.Context, _ *tools.Env, _ json.RawMessage) (string, error) {
+			return "", errors.New("boom")
+		},
+	})
+	out := s.callScript(t, `
+		let switchedOff = '';
+		for (let i = 0; i < 8; i++) { // past the block threshold (6): the 7th call must be the switch-off
+			try { tools.call('script_boom', {k: 'x'}); } catch (e) { const m = e + ''; if (m.indexOf('switched off') >= 0) { switchedOff = m.slice(0, 120); break; } }
+		}
+		return switchedOff;
+	`)
+	if !strings.Contains(out, "script_boom has failed") || !strings.Contains(out, "switched off") {
+		t.Fatalf("the switch-off must reach the script as an error, got %q", out)
 	}
 }
 
