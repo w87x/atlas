@@ -107,7 +107,8 @@ func (e *Engine) UserMessage(ctx context.Context, m UserMsg) error {
 	e.mu.Lock()
 	working := e.chatRun[key] != nil
 	e.mu.Unlock()
-	userMsg := e.logChatFull(ctx, "user", "", m.Text, m.Channel, m.Topic, 0, imageIDs, working, false, nil)
+	// the user row is never tainted (their own words begin a turn of their own — logChatImages)
+	userMsg := e.logChatFull(ctx, "user", "", m.Text, m.Channel, m.Topic, 0, imageIDs, working, false, nil, false)
 	e.touchChat(ctx, m.Channel, m.Topic)
 	if m.Channel == "web" && m.Topic != "" && m.Text != "" { // a provisional title straight from the first message; a model refines it later
 		if r, err := e.DB.Exec(ctx, `UPDATE chats SET title=$2 WHERE topic=$1 AND auto_title AND title=''`, m.Topic, briefText(m.Text, 40)); err == nil && r.RowsAffected() > 0 {
@@ -237,7 +238,9 @@ func (e *Engine) chatLoop(ctx context.Context, m UserMsg, images []int64, key st
 			// the session history that happened mid-run: compaction rewrites what the NEXT turns see, while
 			// the pack was already in this turn's prompt — so the footer stays an honest report of what this
 			// reply actually leaned on. A turn that recalled nothing logs no footer at all.
-			e.logChatRemembered(ctx, "agent", atlas.Name, text, m.Channel, m.Topic, task.ID, res.Remembered)
+			// the reply row carries the run's taint so the merge path can attribute the merged-chat
+			// note honestly (chatlog.go, Tainted) — the one chat-log row where it matters.
+			e.logChatRemembered(ctx, "agent", atlas.Name, text, m.Channel, m.Topic, task.ID, res.Remembered, res.Tainted)
 			e.touchChat(ctx, m.Channel, m.Topic)
 			if m.Channel == "web" && m.Topic != "" {
 				go e.nameChat(llm.WithBackground(context.WithoutCancel(ctx)), m.Topic) // a title and a project suggestion after the first exchange

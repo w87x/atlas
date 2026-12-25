@@ -377,17 +377,24 @@ type MergeResult struct {
 
 const mergeSummaryPrompt = `Summarise a chat between a user and their assistant so that the assistant can continue in another chat without the transcript. 4-8 short lines: what the user wanted, what was decided or done, what is still open, any names / numbers / preferences that matter. Plain text, the user's language.`
 
-// summariseChat writes the note that carries a merged chat's gist into the target's context.
-func (e *Engine) summariseChat(ctx context.Context, title, topic string) string {
+// summariseChat writes the note that carries a merged chat into the target conversation, and
+// returns whether it is tainted. The note is a model-written summary inserted in the user
+// role — the laundering shape (see summaryAttribution in compact.go) — so it must say who
+// wrote it, and it must say it is untrusted when any reply of the merged chat was: without
+// the taint round trip through chat_messages (chatlog.go, Tainted) the poison a merged chat
+// carries would be re-read as the user speaking clean words.
+func (e *Engine) summariseChat(ctx context.Context, title, topic string) (string, bool) {
 	msgs, _ := e.ChatHistory(ctx, "web", topic, 40)
 	var sb strings.Builder
+	tainted := false
 	for _, m := range msgs {
 		if m.Role == "user" || m.Role == "agent" {
+			tainted = tainted || m.Tainted
 			fmt.Fprintf(&sb, "%s: %s\n", m.Role, briefText(m.Text, 500))
 		}
 	}
 	if strings.TrimSpace(sb.String()) == "" {
-		return ""
+		return "", false
 	}
 	gist := ""
 	if e.LLM != nil && e.LLM.RoleRef(ctx, "fast") != "" {
@@ -408,7 +415,7 @@ func (e *Engine) summariseChat(ctx context.Context, title, topic string) string 
 		}
 		gist = strings.TrimSpace(tb.String())
 	}
-	return fmt.Sprintf("[merged chat %q — its earlier conversation, summarised] %s", title, gist)
+	return summaryAttribution(tainted) + "\n" + fmt.Sprintf("[merged chat %q — its earlier conversation, summarised] %s", title, gist), tainted
 }
 
 // MergeChats moves the messages of the source chats into the target and archives the sources (restorable with
@@ -474,7 +481,7 @@ func (e *Engine) MergeChats(ctx context.Context, sourceIDs []int64, targetID int
 	}
 	res := &MergeResult{}
 	for _, c := range sources {
-		note := e.summariseChat(ctx, firstNonEmptyStr(c.Title, "New chat"), c.Topic)
+		note, tainted := e.summariseChat(ctx, firstNonEmptyStr(c.Title, "New chat"), c.Topic)
 		tag, err := e.DB.Exec(ctx, `UPDATE chat_messages SET topic=$1, moved_from=$2 WHERE channel='web' AND topic=$2`, target.Topic, c.Topic)
 		if err != nil {
 			return nil, err
@@ -484,7 +491,9 @@ func (e *Engine) MergeChats(ctx context.Context, sourceIDs []int64, targetID int
 			return nil, err
 		}
 		if note != "" {
-			_, _ = e.Sessions.Append(ctx, tsess.ID, Msg{Message: llmMsg("user", note), Provenance: "system"})
+			// the note carries the merged chat's taint so the target run starts with the poison in
+			// scope, exactly like any other history would — merging must not launder it away
+			_, _ = e.Sessions.Append(ctx, tsess.ID, Msg{Message: llmMsg("user", note), Provenance: "system", Tainted: tainted})
 		}
 		if _, err := e.DB.Exec(ctx, `UPDATE chats SET archived=true, merged_into=$2, merged_at=now() WHERE id=$1`, c.ID, target.Topic); err != nil {
 			return nil, err

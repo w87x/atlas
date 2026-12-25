@@ -883,7 +883,7 @@ func postInterim(ctx context.Context, e *Engine, spec RunSpec, agent, text strin
 	if spec.Task != nil {
 		taskID = spec.Task.ID
 	}
-	e.logChatFull(ctx, "agent", agent, text, spec.Channel, spec.Topic, taskID, nil, false, true, nil)
+	e.logChatFull(ctx, "agent", agent, text, spec.Channel, spec.Topic, taskID, nil, false, true, nil, false)
 	if spec.Narrate != nil {
 		spec.Narrate(agent, text)
 	}

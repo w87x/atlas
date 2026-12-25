@@ -37,6 +37,11 @@ type ChatMsg struct {
 	// The UI renders it as a dimmed, collapsed "remembered" footer, so recall is visible and wrong or
 	// creepy recall has a surface to be caught on. Nil on every other message.
 	Remembered []RememberedFact `json:"remembered,omitempty"`
+	// Tainted marks a reply written while untrusted content was in scope. The chat log is what
+	// the merge path reads back to write the merged-chat note, so the taint must survive the
+	// round trip: without it the note summarizing a poisoned chat reads as the user speaking
+	// (see summaryAttribution in compact.go for why that is the laundering shape).
+	Tainted bool `json:"tainted,omitempty"`
 	// MovedFrom is the chat a message came from when chats were merged (MovedTitle its title).
 	MovedFrom  string    `json:"moved_from,omitempty"`
 	MovedTitle string    `json:"moved_title,omitempty"`
@@ -50,18 +55,22 @@ func (e *Engine) logChat(ctx context.Context, role, agent, text, channel, topic 
 	return e.logChatImages(ctx, role, agent, text, channel, topic, taskID, nil)
 }
 
+// logChatImages writes a user row (a user message with its uploads): the user's own words
+// always begin a turn of their own, so the row is never tainted — only agent replies carry
+// the run's taint (see logChatRemembered).
 func (e *Engine) logChatImages(ctx context.Context, role, agent, text, channel, topic string, taskID int64, images []int64) ChatMsg {
-	return e.logChatFull(ctx, role, agent, text, channel, topic, taskID, images, false, false, nil)
+	return e.logChatFull(ctx, role, agent, text, channel, topic, taskID, images, false, false, nil, false)
 }
 
 // logChatRemembered logs an agent reply with its "what I remembered" footer — the only kind of message
-// that carries one (see chatrun.go's final-answer branch).
-func (e *Engine) logChatRemembered(ctx context.Context, role, agent, text, channel, topic string, taskID int64, remembered []RememberedFact) ChatMsg {
-	return e.logChatFull(ctx, role, agent, text, channel, topic, taskID, nil, false, false, remembered)
+// that carries one (see chatrun.go's final-answer branch). The reply is also the one chat-log row that
+// learns the run's taint: it is what the merge path later reads to attribute the merged-chat note.
+func (e *Engine) logChatRemembered(ctx context.Context, role, agent, text, channel, topic string, taskID int64, remembered []RememberedFact, tainted bool) ChatMsg {
+	return e.logChatFull(ctx, role, agent, text, channel, topic, taskID, nil, false, false, remembered, tainted)
 }
 
-func (e *Engine) logChatFull(ctx context.Context, role, agent, text, channel, topic string, taskID int64, images []int64, steered, interim bool, remembered []RememberedFact) ChatMsg {
-	m := ChatMsg{Role: role, Agent: agent, Text: text, Channel: channel, Topic: topic, Images: imgs(images), Steered: steered, Interim: interim, Remembered: remembered}
+func (e *Engine) logChatFull(ctx context.Context, role, agent, text, channel, topic string, taskID int64, images []int64, steered, interim bool, remembered []RememberedFact, tainted bool) ChatMsg {
+	m := ChatMsg{Role: role, Agent: agent, Text: text, Channel: channel, Topic: topic, Images: imgs(images), Steered: steered, Interim: interim, Remembered: remembered, Tainted: tainted}
 	var tid *int64
 	if taskID != 0 {
 		tid = &taskID
@@ -76,8 +85,8 @@ func (e *Engine) logChatFull(ctx context.Context, role, agent, text, channel, to
 			rec = raw
 		}
 	}
-	_ = e.DB.QueryRow(ctx, `INSERT INTO chat_messages(role,agent,text,channel,topic,task_id,images,steered,interim,remembered) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,created_at`,
-		role, agent, textutil.Clean(text), channel, topic, tid, m.Images, steered, interim, rec).Scan(&m.ID, &m.CreatedAt)
+	_ = e.DB.QueryRow(ctx, `INSERT INTO chat_messages(role,agent,text,channel,topic,task_id,images,steered,interim,remembered,tainted) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id,created_at`,
+		role, agent, textutil.Clean(text), channel, topic, tid, m.Images, steered, interim, rec, tainted).Scan(&m.ID, &m.CreatedAt)
 	e.Emit("chat.message", m)
 	return m
 }
@@ -101,7 +110,7 @@ func (e *Engine) ChatHistory(ctx context.Context, channel, topic string, limit i
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	rows, err := e.DB.Query(ctx, `SELECT x.id,x.role,x.agent,x.text,x.channel,x.topic,x.task_id,x.created_at,x.images,x.steered,x.interim,x.moved_from,x.remembered,CASE WHEN x.moved_from='' THEN '' ELSE COALESCE(NULLIF(c.title,''),'a merged chat') END FROM
+	rows, err := e.DB.Query(ctx, `SELECT x.id,x.role,x.agent,x.text,x.channel,x.topic,x.task_id,x.created_at,x.images,x.steered,x.interim,x.moved_from,x.remembered,x.tainted,CASE WHEN x.moved_from='' THEN '' ELSE COALESCE(NULLIF(c.title,''),'a merged chat') END FROM
 		(SELECT * FROM chat_messages WHERE channel=$1 AND topic=$2 ORDER BY id DESC LIMIT $3) x LEFT JOIN chats c ON c.topic=x.moved_from AND x.moved_from<>'' ORDER BY x.id`, channel, topic, limit)
 	if err != nil {
 		return nil, err
@@ -111,7 +120,7 @@ func (e *Engine) ChatHistory(ctx context.Context, channel, topic string, limit i
 	for rows.Next() {
 		var m ChatMsg
 		var rec []byte
-		if err := rows.Scan(&m.ID, &m.Role, &m.Agent, &m.Text, &m.Channel, &m.Topic, &m.TaskID, &m.CreatedAt, &m.Images, &m.Steered, &m.Interim, &m.MovedFrom, &rec, &m.MovedTitle); err != nil {
+		if err := rows.Scan(&m.ID, &m.Role, &m.Agent, &m.Text, &m.Channel, &m.Topic, &m.TaskID, &m.CreatedAt, &m.Images, &m.Steered, &m.Interim, &m.MovedFrom, &rec, &m.Tainted, &m.MovedTitle); err != nil {
 			return nil, err
 		}
 		if len(rec) > 2 { // '[]' is the empty footer; anything longer is the facts

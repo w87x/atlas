@@ -1,0 +1,11 @@
+-- The web chat log learns its own taint line. chat_messages is what the user sees in the
+-- browser, but it is also what the merge path reads back (summariseChat) to write the note
+-- that carries a merged chat into the target conversation — and that note is a model-written
+-- summary inserted in the user role, the exact laundering shape arXiv 2611.32194 warns
+-- about: without knowing whether the summarized turns mixed in untrusted outside material,
+-- the note cannot say it is untrusted, and whatever it quotes inherits the user voice.
+-- The agent reply rows already know the answer (the run result carries Tainted); this
+-- column persists it so the merged note can be attributed honestly. Old rows default to
+-- false — a chat compacted before this column simply reads as trusted, the pre-column
+-- behavior, never worse.
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS tainted boolean NOT NULL DEFAULT false;

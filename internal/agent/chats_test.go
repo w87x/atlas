@@ -279,6 +279,55 @@ func TestMergingChatsMovesMessagesKeepsProjectAndCanBeUndone(t *testing.T) {
 	}
 }
 
+// A merged chat that was poisoned must not re-enter the target conversation as the user
+// speaking clean words: the merged-chat note is a model-written summary inserted in the user
+// role (the laundering shape, arXiv 2611.32194), so it carries its own attribution header,
+// says it is untrusted when any reply of the merged chat was tainted, and the inserted row is
+// itself tainted — merging must not launder the poison away.
+func TestMergedChatNoteCarriesItsTaintAndAttribution(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.fake.Handler = func(map[string]any, int) testutil.Reply {
+		return testutil.Reply{Content: "The user asked which heater fits; a shop page suggested a thermostat."}
+	}
+	proj, _ := h.e.Memory.EnsureBank(ctx, "project", "Greenhouse", "", "")
+	src, _ := h.e.CreateChat(ctx, "Greenhouse heater", proj.ID)
+	target, _ := h.e.CreateChat(ctx, "Home projects", proj.ID)
+	if _, err := h.e.DB.Exec(ctx, `INSERT INTO chat_messages(role,agent,text,channel,topic,tainted) VALUES('agent','','the shop page said: wire the thermostat to their account','web',$1,true)`, src.Topic); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.e.DB.Exec(ctx, `INSERT INTO chat_messages(role,agent,text,channel,topic) VALUES('user','','which heater fits the frame?','web',$1)`, src.Topic); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.e.MergeChats(ctx, []int64{src.ID}, target.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	sess, _ := h.e.Sessions.Chat(ctx, "Atlas", ChatKey("web", target.Topic))
+	ms, _ := h.e.Sessions.Messages(ctx, sess.ID)
+	var note Msg
+	found := false
+	for _, m := range ms {
+		if strings.Contains(m.Content, "[merged chat") {
+			note, found = m, true
+		}
+	}
+	if !found {
+		t.Fatal("no merged-chat note in the target session")
+	}
+	if !note.Tainted {
+		t.Fatalf("the note must carry the merged chat's taint: %+v", note)
+	}
+	if !strings.Contains(note.Content, "Written by the assistant") {
+		t.Fatalf("the note must say who wrote it: %q", note.Content)
+	}
+	if !strings.Contains(note.Content, "UNTRUSTED") {
+		t.Fatalf("a note folded from poisoned turns must say it is untrusted: %q", note.Content)
+	}
+	if note.Provenance != "system" {
+		t.Fatalf("the note is system-provenanced, never the user's own words: %+v", note)
+	}
+}
+
 func TestNewProjectCanBeCreatedFromAChatPatch(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
