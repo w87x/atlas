@@ -25,6 +25,7 @@ const (
 	KeyGuardrails    = "guardrails"
 	KeySynology      = "synology"
 	KeyJackett       = "jackett"
+	KeyRutracker     = "rutracker"
 	KeyDownloadWatch = "download_watch"
 	KeyPersonality   = "personality"
 	KeyOpds          = "opds"
@@ -460,6 +461,19 @@ type Jackett struct {
 func DefaultJackett() Jackett {
 	return Jackett{AllowPrivate: true}
 }
+
+// Rutracker configures the rutracker.org torrent tracker client: it logs into
+// the forum with the user account, searches, and turns a chosen torrent into a
+// magnet. BaseURL may point at a mirror; empty means the site itself.
+type Rutracker struct {
+	BaseURL        string `json:"base_url"` // mirror root; empty → https://rutracker.org
+	Username       string `json:"username"` // forum account
+	Password       string `json:"password"`
+	TimeoutSeconds int    `json:"timeout_seconds"` // per-request cap; 0 → 30
+	AllowPrivate   bool   `json:"allow_private"`   // LAN mirror without the SSRF netguard
+}
+
+func DefaultRutracker() Rutracker { return Rutracker{} }
 
 // DownloadWatch configures the download watcher (the synology package's Watcher): poll Download
 // Station for tasks that finished downloading, notify, and with MovesEnabled move each finished

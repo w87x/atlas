@@ -57,6 +57,7 @@
   let el = $state({ api_key: '', voice_id: '', model_id: 'eleven_flash_v2_5', monthly_cap: 8000, confirm_over: 600, image_model: 'gemini-2.5-flash-image' });
   let syn = $state({ url: '', account: '', password: '', volume: 'volume1', webdav_url: '', insecure_tls: true, allow_private: true, timeout_seconds: 30 });
   let jac = $state({ url: '', api_key: '', timeout_seconds: 0, indexer_timeout_seconds: 0, allow_private: true });
+  let rut = $state({ base_url: '', username: '', password: '', timeout_seconds: 0, allow_private: false });
   let opds = $state({ url: '', username: '', password: '', insecure_tls: false, allow_private: true, timeout_seconds: 20 });
   // secret cards: named credentials the agent references (secret:<name>) but never sees. The list
   // RPC is masked by construction — a Card carries no value — so the UI cannot show one either;
@@ -134,6 +135,7 @@
       loadSetting('elevenlabs', el).then((v) => (el = v));
       loadSetting('synology', syn).then((v) => (syn = v));
       loadSetting('jackett', jac).then((v) => (jac = v));
+      loadSetting('rutracker', rut).then((v) => (rut = v));
       loadSetting('opds', opds).then((v) => (opds = v));
       loadSetting('lastfm', lfm).then((v) => (lfm = v));
       loadSetting('download_watch', dw).then((v) => {
@@ -324,6 +326,7 @@
   async function saveEl() { if (await saveSetting('elevenlabs', el, 'ElevenLabs settings saved')) loadEl(); }
   async function saveSyn() { await saveSetting('synology', syn, 'Synology settings saved'); }
   async function saveJac() { await saveSetting('jackett', jac, 'Jackett settings saved'); }
+  async function saveRut() { await saveSetting('rutracker', rut, 'Rutracker settings saved'); }
   async function saveOpds() { await saveSetting('opds', opds, 'OPDS settings saved'); }
   async function saveLfm() { await saveSetting('lastfm', lfm, 'Last.fm settings saved'); }
   async function saveDw() { await saveSetting('download_watch', dw, 'Download watcher settings saved'); }
@@ -620,6 +623,17 @@
             <Switch bind:checked={jac.allow_private} label="allow LAN addresses" />
             <div class="row"><Button variant="primary" onclick={saveJac}>Save</Button></div>
             <div class="sm mute">Enables the torrent_search tool; results hand magnets to ds_add via short t: tokens.</div>
+          </Panel>
+          <Panel title="Rutracker — torrent tracker">
+            <Field label="Base URL" hint="mirror root; empty = https://rutracker.org"><Input bind:value={rut.base_url} mono placeholder="https://rutracker.org" /></Field>
+            <div class="two">
+              <Field label="Username" hint="forum account"><Input bind:value={rut.username} /></Field>
+              <Field label="Password"><Input type="password" bind:value={rut.password} /></Field>
+            </div>
+            <Field label="Request timeout (s)" hint="0 = 30"><NumberInput bind:value={rut.timeout_seconds} min={5} max={300} step={5} /></Field>
+            <Switch bind:checked={rut.allow_private} label="allow LAN addresses (for a local mirror)" />
+            <div class="row"><Button variant="primary" onclick={saveRut}>Save</Button></div>
+            <div class="sm mute">Enables the rutracker_search and rutracker_fetch tools. Login is a forum session kept in-process; a fetched torrent turns into a magnet staged as a t: token for ds_add, so the tracker passkey never shows in chat.</div>
           </Panel>
           <Panel title="OPDS — e-book catalog">
             <Field label="URL" hint="root feed of a LAN Calibre, Calibre-Web, COPS or any OPDS catalog"><Input bind:value={opds.url} mono placeholder="http://calibre.local:8080/opds" /></Field>

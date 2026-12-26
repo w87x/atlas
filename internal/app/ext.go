@@ -17,6 +17,7 @@ import (
 	"atlas/internal/integrations/obsidian"
 	"atlas/internal/integrations/opds"
 	"atlas/internal/integrations/rss"
+	"atlas/internal/integrations/rutracker"
 	"atlas/internal/integrations/synology"
 	"atlas/internal/integrations/telegram"
 	"atlas/internal/integrations/tvmaze"
@@ -37,24 +38,25 @@ import (
 
 // Extensions groups the optional subsystems.
 type Extensions struct {
-	Skills   *skills.Store
-	Web      *web.Service
-	Browser  *browser.Manager
-	MCP      *mcp.Manager
-	Vault    *obsidian.Vault
-	Ingest   *ingest.Service
-	Telegram *telegram.Bot
-	Discord  *discord.Bot
-	Voice    *elevenlabs.Service
-	Cal      *macos.Helper
-	Plugins  *plugins.Manager
-	Synology *synology.Service
-	Jackett  *jackett.Service
-	Sched    *scheduler.Service
-	RSS      *rss.Service
-	TVMaze   *tvmaze.Service
-	OPDS     *opds.Service
-	LastFM   *lastfm.Service
+	Skills    *skills.Store
+	Web       *web.Service
+	Browser   *browser.Manager
+	MCP       *mcp.Manager
+	Vault     *obsidian.Vault
+	Ingest    *ingest.Service
+	Telegram  *telegram.Bot
+	Discord   *discord.Bot
+	Voice     *elevenlabs.Service
+	Cal       *macos.Helper
+	Plugins   *plugins.Manager
+	Synology  *synology.Service
+	Jackett   *jackett.Service
+	Rutracker *rutracker.Service
+	Sched     *scheduler.Service
+	RSS       *rss.Service
+	TVMaze    *tvmaze.Service
+	OPDS      *opds.Service
+	LastFM    *lastfm.Service
 	// WatchPage polls watched URLs for changes and alerts through notifications and briefings.
 	WatchPage *watchpage.Service
 	// Tracker keeps the user's trackable tables: typed-column rows refreshed by tracker_snapshot,
@@ -195,6 +197,8 @@ func (a *App) buildExtensions(ctx context.Context) error {
 	synology.RegisterTools(a.Tools, x.Synology)
 	x.Jackett = &jackett.Service{Settings: a.Settings, Links: x.Links}
 	jackett.RegisterTools(a.Tools, x.Jackett)
+	x.Rutracker = &rutracker.Service{Settings: a.Settings, Links: x.Links}
+	rutracker.RegisterTools(a.Tools, x.Rutracker)
 
 	// scheduler: user crons and the Heartbeat checklist
 	x.Sched = &scheduler.Service{DB: a.DB.Pool, Settings: a.Settings, Tasks: a.Tasks, LLM: a.LLM,
