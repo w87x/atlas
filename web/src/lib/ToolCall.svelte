@@ -43,21 +43,29 @@
   .tool-card.failed { border-left-color: var(--err, #e16d6d); }
   .head { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 8px; background: var(--bg-2); }
   .head::-webkit-details-marker { display: none; }
-  .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-mute); min-width: 0; }
+  .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-mute); min-width: 0; flex: 0 1000 auto; }
   .icon { display: flex; color: var(--fg-mute); } .agent { color: var(--fg-mute); } .chevron { color: var(--fg-faint); }
-  .name { color: var(--attn-hi); font-weight: 700; overflow-wrap: anywhere; } .spacer { flex: 1; }
+  /* The name is one solid token, never broken: overflow-wrap:anywhere made the flex minimum
+     width of this span a single character, so a long arguments preview squeezed the column to a
+     few pixels and the name wrapped letter-by-letter. The preview above carries shrink factor
+     1000, so it absorbs all squeezing first and ellipsizes; the name ellipsizes too, but only
+     when the row cannot fit the name at any width. */
+  .name { color: var(--attn-hi); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; overflow-wrap: normal; flex: 0 1 auto; } .spacer { flex: 1; }
   .state, .duration, .repaired { flex: none; font-size: 10px; color: var(--fg-mute); white-space: nowrap; }
   .state { display: flex; align-items: center; gap: 4px; text-transform: uppercase; letter-spacing: .04em; }
   .dot { width: 6px; height: 6px; background: var(--fg-faint); border-radius: 50%; } .running .dot { background: var(--attn); box-shadow: 0 0 6px var(--attn); }
   .failed .state { color: var(--err, #e16d6d); }
   .fields { margin: 0; padding: 4px 8px 5px; max-height: 240px; overflow: auto; }
   .field { display: grid; grid-template-columns: minmax(70px, 135px) minmax(0, 1fr); gap: 10px; padding: 2px 0; }
-  dt { color: var(--fg-mute); overflow-wrap: anywhere; } dd { margin: 0; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* break-word (not anywhere): long values wrap at word boundaries first and only break
+     mid-token when a single token is longer than the line — anywhere made every unbroken
+     string wrap at arbitrary bytes. */
+  dt { color: var(--fg-mute); overflow-wrap: break-word; } dd { margin: 0; color: var(--fg); white-space: pre-wrap; overflow-wrap: break-word; }
   dd.complex { font-family: var(--mono, monospace); font-size: 11px; color: var(--fg-dim); }
   .result { border-top: 1px solid var(--line); padding: 4px 8px; }
   .result-label { color: var(--fg-mute); font-size: 10px; text-transform: uppercase; }
-  .result pre { margin: 3px 0; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); font: inherit; }
-  .fallback, .empty, .hint, .error { padding: 4px 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .result pre { margin: 3px 0; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: break-word; color: var(--fg); font: inherit; }
+  .fallback, .empty, .hint, .error { padding: 4px 8px; white-space: pre-wrap; overflow-wrap: break-word; }
   .empty, .hint { color: var(--fg-faint); } .error { color: var(--err, #e16d6d); border-top: 1px solid var(--line); }
   @media (max-width: 600px) { .tool-card { margin-left: 8px; } .agent { display: none; } .field { grid-template-columns: minmax(64px, 92px) minmax(0, 1fr); gap: 6px; } }
 </style>
