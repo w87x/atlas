@@ -121,7 +121,7 @@ func (e *Engine) execOne(ctx context.Context, ar *activeRun, env *tools.Env, tc 
 	var resultPreview string
 	var repaired bool // arguments were auto-repaired before execution: run.tool events carry the marker
 	emit := func(phase string, ok bool, why ...string) {
-		view, truncated := toolPreview(tc.Arguments)
+		view, truncated := toolPreview(tc.Name, tc.Arguments)
 		safeArgs := "[arguments unavailable]"
 		if view != nil {
 			if b, err := json.Marshal(view); err == nil {

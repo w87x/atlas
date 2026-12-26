@@ -93,6 +93,11 @@ func (e *Engine) chat(ctx context.Context, modelRef, system string, history []Ms
 		if maxOut > 0 && !uncapped {
 			req.MaxTokens = maxOut
 		}
+		// The gap between sending a request and the first token is the slowest part of a local
+		// model (prompt processing — LM Studio calls it "preparing tokens") and it used to be a
+		// blind spot: the run row said "thinking" with nothing moving. This marker opens it: the
+		// UI counts the seconds since it arrived, and the first real delta closes it.
+		e.Emit("run.delta", map[string]any{"run": ar.Info.ID, "agent": agent, "kind": "wait"})
 		resp, err := e.LLM.Chat(llm.WithMeta(ctx, meta), modelRef, req, func(d llm.Delta) {
 			if d.Reasoning != "" || d.Content != "" {
 				ar.touch()

@@ -51,6 +51,7 @@ export const S = $state({
   shortcutsOpen: false, // keyboard shortcuts cheatsheet (Cmd+/) — see ShortcutsHelp.svelte
   notifs: { items: [], unread: 0 },
   llm: { active: 0, down: false, reason: '' }, // model calls in flight (any caller)
+  mem: { step: '', at: 0 }, // the memory loop's current background stage ("" = idle) and when it began — the thinking wall shows it as its own tile
   paused: [], // tools the pain reflex has cut off for everyone: { tool, until, last }
   peekRun: null, // run whose live view is open (held by reference, so it outlives its removal from `runs`)
   onboardingOpen: false,
@@ -121,7 +122,9 @@ function toolLines(r, e) {
 function replayTail(r, events) {
   for (const e of events || []) {
     if (e.type === 'run.delta') {
+      if (e.kind === 'wait') { r.waiting = true; r.waitAt = Date.now(); r.phase = 'thinking'; continue; }
       timelineDelta(r, e);
+      r.waiting = false;
       if (e.kind === 'break') r.buf += '\n';
       else { r.buf = (r.buf + e.text).slice(-BUF); r.phase = e.kind === 'thinking' ? 'thinking' : 'acting'; }
     } else if (e.type === 'run.tool') { toolLines(r, e); timelineTool(r, e); recordToolActivity(S.activity, e, r); if (e.phase === 'start') r.phase = 'acting'; else if (e.phase === 'end') r.phase = 'thinking'; }
@@ -135,7 +138,7 @@ export function activeRuns() {
 
 function newRun(e) {
   return { id: e.run, agent: e.agent, depth: e.depth || 0, task: e.task || 0, parent_run: e.parent_run || 0, kind: e.kind || '', title: e.title || '', task_text: '', plan: null,
-    tokens_in: 0, tokens_out: 0, context: 0, window: 0, buf: '', timeline: [], started: Date.now(), phase: 'thinking', done: false, calls: 0, live: false, liveMs: LIVE_MS_DEFAULT, kb: e.kb || 0, compactions: 0,
+    tokens_in: 0, tokens_out: 0, context: 0, window: 0, buf: '', timeline: [], started: Date.now(), phase: 'thinking', done: false, calls: 0, live: false, liveMs: LIVE_MS_DEFAULT, kb: e.kb || 0, compactions: 0, waiting: false, waitAt: 0,
     chat: e.is_chat ? (e.chat_topic || '') : S.runs[e.parent_run]?.chat, // which chat a run belongs to (sub-agents inherit it)
     _baseCtx: 0, _estChars: 0 }; // context/window as of the last real run.usage, plus a live char count streamed since — see estimateLiveContext
 }
@@ -172,6 +175,10 @@ function markLive(r) {
 function wire() {
   on('notifications.changed', loadNotifs);
   on('llm.busy', (e) => { S.llm.active = e.active || 0; });
+  // The memory loop narrates its stage (memory.step events, "" between passes). The thinking wall
+  // shows it as a tile so a long background pass — digesting, dreaming — is no longer invisible;
+  // a joining window syncs the stage from memory.status when it opens.
+  on('memory.step', (e) => { S.mem.step = e.step || ''; S.mem.at = Date.now(); });
   on('tool.paused', loadPaused);
   on('tool.resumed', loadPaused);
   on('llm.health', (e) => { S.llm.down = !!e.down; S.llm.reason = e.reason || ''; });
@@ -196,7 +203,14 @@ function wire() {
   on('run.delta', (e) => {
     const r = S.runs[e.run];
     if (!r) return;
+    if (e.kind === 'wait') { // the request has left for the model; nothing streams yet — this is the "preparing tokens" gap
+      r.waiting = true;
+      r.waitAt = Date.now();
+      r.phase = 'thinking';
+      return;
+    }
     timelineDelta(r, e);
+    r.waiting = false;
     if (e.kind === 'break') r.buf += '\n';
     else {
       r.buf = (r.buf + e.text).slice(-BUF);
@@ -215,6 +229,7 @@ function wire() {
     if (e.phase === 'start') {
       r.calls++;
       r.phase = 'acting';
+      r.waiting = false; // a tool call means the model answered; the next wait opens with the next model call
       markLive(r);
     }
     else if (e.phase === 'end') r.phase = 'thinking';

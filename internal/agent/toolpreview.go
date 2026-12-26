@@ -13,7 +13,7 @@ import (
 
 // toolPreview produces a bounded, redacted view for activity events, never the arguments
 // used for execution. It preserves the JSON structure so the client can render fields.
-func toolPreview(raw string) (map[string]any, bool) {
+func toolPreview(toolName, raw string) (map[string]any, bool) {
 	if len(raw) > 128<<10 {
 		return map[string]any{"details": "Arguments are too large to preview"}, true
 	}
@@ -21,9 +21,15 @@ func toolPreview(raw string) (map[string]any, bool) {
 	if json.Unmarshal([]byte(raw), &v) != nil || v == nil {
 		return nil, false
 	}
-	budget := 4000
+	// core_script is the one tool whose argument IS the content: the program is what the user
+	// reads while it runs (the tool card shows it whole, in a scrollable block), so it gets a
+	// much larger budget and string cap than the glance every other argument needs.
+	budget, strCap := 4000, 500
+	if toolName == "core_script" {
+		budget, strCap = 24000, 20000
+	}
 	truncated := false
-	p := previewValue(v, "", 0, &budget, &truncated)
+	p := previewValue(v, "", 0, &budget, &truncated, strCap)
 	return p.(map[string]any), truncated
 }
 func sensitiveToolKey(key string) bool {
@@ -35,7 +41,7 @@ func sensitiveToolKey(key string) bool {
 	}
 	return k == "token" || k == "data" || k == "b64"
 }
-func previewValue(v any, key string, depth int, budget *int, truncated *bool) any {
+func previewValue(v any, key string, depth int, budget *int, truncated *bool, strCap int) any {
 	if sensitiveToolKey(key) {
 		return "[redacted]"
 	}
@@ -47,7 +53,7 @@ func previewValue(v any, key string, depth int, budget *int, truncated *bool) an
 	case string:
 		clean, _ := redact.Secrets(textutil.Clean(x))
 		r := []rune(clean)
-		limit := min(500, *budget)
+		limit := min(strCap, *budget)
 		if len(r) > limit {
 			clean = string(r[:limit]) + "…"
 			*truncated = true
@@ -76,7 +82,7 @@ func previewValue(v any, key string, depth int, budget *int, truncated *bool) an
 				*truncated = true
 			}
 			*budget -= len(cleanKey)
-			out[cleanKey] = previewValue(x[k], k, depth+1, budget, truncated)
+			out[cleanKey] = previewValue(x[k], k, depth+1, budget, truncated, strCap)
 		}
 		return out
 	case []any:
@@ -90,7 +96,7 @@ func previewValue(v any, key string, depth int, budget *int, truncated *bool) an
 				*truncated = true
 				break
 			}
-			out = append(out, previewValue(item, "", depth+1, budget, truncated))
+			out = append(out, previewValue(item, "", depth+1, budget, truncated, strCap))
 		}
 		return out
 	case nil, bool, float64:
@@ -109,7 +115,7 @@ func toolOutputPreview(raw string) string {
 	var v any
 	if len(raw) <= 128<<10 && json.Unmarshal([]byte(raw), &v) == nil {
 		budget, truncated := 4000, false
-		safe := previewValue(v, "", 0, &budget, &truncated)
+		safe := previewValue(v, "", 0, &budget, &truncated, 500)
 		if b, err := json.MarshalIndent(safe, "", "  "); err == nil {
 			raw = string(b)
 		}

@@ -67,7 +67,16 @@
   const liveDetail = $derived(S.activityMode !== 'quiet');
   const elapsed = (r) => (r.done ? r.liveMs : Math.max(0, Math.round((now - r.started) / 1000)));
   const es = (s) => (s >= 90 ? Math.round(s / 60) + 'm' : s + 's');
-  const phaseWord = (r) => (r.done ? r.phase : r.phase === 'acting' ? 'working' : r.phase === 'thinking' ? 'thinking' : 'starting');
+  // "preparing tokens" is the gap between the request leaving and the first token arriving —
+  // prompt processing on the model server, often the slowest part of a local turn. It counts
+  // aloud (riding the 1s `now` tick) so a slow warm-up reads as progress, not as a hang.
+  const phaseWord = (r) => {
+    if (!r.done && r.waiting) {
+      const s = Math.max(0, Math.round((now - (r.waitAt || now)) / 1000));
+      return s >= 2 ? `preparing tokens… ${s}s` : 'preparing tokens';
+    }
+    return r.done ? r.phase : r.phase === 'acting' ? 'working' : r.phase === 'thinking' ? 'thinking' : 'starting';
+  };
 
   // A question this chat owns opens as a modal, once per ask — the slim strip under it stays
   // as the handle to reopen. The modal closes itself the moment the ask is answered or expires.

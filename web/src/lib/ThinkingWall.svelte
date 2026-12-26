@@ -1,13 +1,29 @@
 <script>
   // Full-screen "thinking wall": Atlas's live run, big enough to actually read. Same
   // old-CRT look as the chat's thinking panel, but full-screen.
-  import { S, activeRuns, fmtTokens } from './store.svelte.js';
+  import { S, activeRuns, fmtTokens, call } from './store.svelte.js';
   import Button from './ui/Button.svelte';
   import Led from './ui/Led.svelte';
   import Glyph from './ui/Glyph.svelte';
   import RunTimeline from './RunTimeline.svelte';
   const standalone = new URLSearchParams(location.search).get('view') === 'wall';
   function popOut() { window.open(location.origin + '/?view=wall', 'assistant-wall', 'popup,width=1400,height=900'); S.wallOpen = false; }
+
+  let now = $state(Date.now());
+  $effect(() => {
+    const i = setInterval(() => (now = Date.now()), 1000); // the memory tile's elapsed counter
+    return () => clearInterval(i);
+  });
+  // a window opened mid-pass missed the memory.step event: sync the stage once from the server,
+  // then live events carry it. Quiet errors — the wall works fine without the tile.
+  $effect(() => {
+    if (!S.wallOpen && !standalone) return;
+    call('memory.status', {}, { quiet: true }).then((r) => {
+      const step = r?.status?.step || '';
+      S.mem.step = step;
+      S.mem.at = step ? Date.now() : 0;
+    }).catch(() => {});
+  });
 
   const runs = $derived(activeRuns());
   // every live run gets its own tile — one chat thinking next to another one, a task beside them
@@ -18,6 +34,12 @@
     return live.length ? live : runs.filter((r) => r.done).sort((a, b) => b.id - a.id).slice(0, 1);
   });
   const blanks = $derived(runs.length ? 0 : 1);
+  // the memory loop's background work is not a run (no run id, no timeline) — it gets its own tile:
+  // the stage it is in, counting aloud, pulsing while model calls are in flight. Without it a long
+  // dreaming or digest pass was invisible while the aux model worked.
+  const memWorking = $derived(S.mem.step && !['', 'idle'].includes(S.mem.step));
+  const memSecs = $derived(memWorking ? Math.max(0, Math.round((now - S.mem.at) / 1000)) : 0);
+  const memLive = $derived(memWorking && S.llm.active > 0);
 
   function onKey(e) { if (S.wallOpen && !standalone && e.key === 'Escape') { e.preventDefault(); S.wallOpen = false; } }
   $effect(() => { window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); });
@@ -37,12 +59,21 @@
       {#each shown as r (r.id)}
         <div class="tile" class:done={r.done} title="Atlas's live view">
           <div class="hd">
-            <span class="nm"><Led state={r.done ? 'off' : r.phase === 'thinking' ? 'standby' : 'ok'} live={r.live} liveMs={r.liveMs} size={7} /> <Glyph name={r.agent} /> {r.agent}</span>
+            <span class="nm"><Led state={r.done ? 'off' : r.waiting ? 'attention' : r.phase === 'thinking' ? 'standby' : 'ok'} live={r.live} liveMs={r.liveMs} size={7} /> <Glyph name={r.agent} /> {r.agent}</span>
             <span class="tk">{r.task || ''}{r.task ? ' · ' : ''}{fmtTokens(r.tokens_in)}↑ {fmtTokens(r.tokens_out)}↓</span>
           </div>
           <div class="body" use:stick={r.buf}><div class="txt"><RunTimeline run={r} compact /><span class="cur">▌</span></div></div>
         </div>
       {/each}
+      {#if memWorking}
+        <div class="tile mem" title="The memory loop's background work — it is not a run, but it thinks too">
+          <div class="hd">
+            <span class="nm"><Led state={memLive ? 'ok' : 'standby'} live={memLive} size={7} /> <Glyph name="Atlas" /> memory</span>
+            <span class="tk">{memSecs}s{memLive ? ' · model generating' : ''}</span>
+          </div>
+          <div class="body"><div class="txt">{S.mem.step}…</div></div>
+        </div>
+      {/if}
       {#each Array(blanks) as _, i (i)}<div class="tile empty"><span class="mute sm">idle</span></div>{/each}
     </div>
   </div>

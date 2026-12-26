@@ -8,7 +8,7 @@
   const label = $derived(({ running: 'running', done: 'done', failed: 'failed', denied: 'denied', skipped: 'skipped' })[call.status] || 'running');
 </script>
 
-<details class="tool-card" class:compact class:failed={call.status === 'failed' || call.status === 'denied'}>
+<details class="tool-card" class:compact class:failed={call.status === 'failed' || call.status === 'denied'} open={call.status === 'running' && !!call.values?.code && call.tool === 'core_script'}>
   <summary class="head">
     <span class="icon"><Glyph name={call.agent} size={12} /></span>
     <span class="agent">{call.agent_display || agentName || call.agent}</span>
@@ -20,7 +20,12 @@
     <span class="state" class:running={call.status === 'running'}><span class="dot"></span>{label}</span>
     {#if duration && call.status !== 'running'}<span class="duration">{duration}</span>{/if}
   </summary>
-  {#if fields.length}
+  <!-- core_script is the one tool whose argument IS the content: the program gets its own monospace
+       block (the server gives it a much larger preview budget than other arguments) and the card
+       stays open while it runs — closing it would hide exactly what the user came to watch. -->
+  {#if call.tool === 'core_script' && typeof call.values?.code === 'string'}
+    <pre class="code">{call.values.code}</pre>
+  {:else if fields.length}
     <dl class="fields">
       {#each fields as [key, value] (key)}
         <div class="field"><dt title={key}>{key.replaceAll('_', ' ')}</dt><dd class:complex={value !== null && typeof value === 'object'}>{displayValue(value)}</dd></div>
@@ -63,6 +68,7 @@
   dt { color: var(--fg-mute); overflow-wrap: break-word; } dd { margin: 0; color: var(--fg); white-space: pre-wrap; overflow-wrap: break-word; }
   dd.complex { font-family: var(--mono, monospace); font-size: 11px; color: var(--fg-dim); }
   .result { border-top: 1px solid var(--line); padding: 4px 8px; }
+  .code { margin: 0; padding: 4px 8px; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: break-word; font-family: var(--mono, monospace); font-size: 11px; color: var(--fg); }
   .result-label { color: var(--fg-mute); font-size: 10px; text-transform: uppercase; }
   .result pre { margin: 3px 0; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: break-word; color: var(--fg); font: inherit; }
   .fallback, .empty, .hint, .error { padding: 4px 8px; white-space: pre-wrap; overflow-wrap: break-word; }
