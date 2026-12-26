@@ -52,6 +52,32 @@
   // whole-page layout: the panels ("cards") or one list with a header per section — remembered per browser
   let layout = $state((() => { try { return localStorage.getItem('assistant.todayLayout') === 'list' ? 'list' : 'cards'; } catch { return 'cards'; } })());
   $effect(() => { try { localStorage.setItem('assistant.todayLayout', layout); } catch {} });
+
+  // The calm default: only what needs you and what is running are laid out. The quieter sections
+  // wait behind their headers, count first, until opened — history comes on request, not upfront.
+  // Open/closed persists in the same keys the collapsible panels own (assistant.panel.<id>.open),
+  // so both layouts agree, and the cards panels stay in sync through bind:open.
+  const SECS = [
+    { k: 'todos', id: 'today.to-do', label: 'To-do' },
+    { k: 'produced', id: 'today.produced-today', label: 'Produced today' },
+    { k: 'coming', id: 'today.coming-up', label: 'Coming up' },
+    { k: 'projects', id: 'today.projects-awaiting-a-next-step', label: 'Projects awaiting a next step' },
+  ];
+  let secOpen = $state((() => {
+    const m = {};
+    for (const s of SECS) { try { m[s.k] = localStorage.getItem('assistant.panel.' + s.id + '.open') === '1'; } catch { m[s.k] = false; } }
+    return m;
+  })());
+  function toggleSec(s) {
+    secOpen[s.k] = !secOpen[s.k];
+    try { localStorage.setItem('assistant.panel.' + s.id + '.open', secOpen[s.k] ? '1' : '0'); } catch {}
+  }
+  const secCount = $derived({
+    todos: d?.todos?.length || 0,
+    produced: d?.produced?.length || 0,
+    coming: d?.commitments?.length || 0,
+    projects: d?.projects?.length || 0,
+  });
   const kindLabel = { waiting_input: 'Waiting for your answer', partial: 'Stopped early', failed: 'Failed', briefing: 'Briefings', plugin: 'New tools to review', ingest: 'Documents to learn', chat_merge: 'Chats to tidy', chat_split: 'Chats to tidy', chat_archive: 'Chats to tidy', chat_retitle: 'Chats to tidy' };
   const attnGroups = $derived.by(() => {
     const m = new Map();
@@ -120,59 +146,73 @@
               {/each}
             {/if}
           {/if}
-          {#if d.todos?.length}
-            <li class="shead">To-do <span class="mute">{d.todos.length}</span></li>
-            {#each d.todos as it}<TodoRow {it} />{/each}
+          {#if d.todos?.length || secOpen.todos}
+            <li class="shead tgl"><button type="button" onclick={() => toggleSec(SECS[0])}><span class="chev" class:open={secOpen.todos}>▸</span> To-do <span class="mute">{secCount.todos}</span></button></li>
+            {#if secOpen.todos}
+              {#if d.todos?.length}{#each d.todos as it}<TodoRow {it} />{/each}{:else}<li class="secempty">nothing open — the agent adds to-dos in chat when work spans steps</li>{/if}
+            {/if}
           {/if}
           {#if d.working_on.length}
             <li class="shead">Working on now <span class="mute">{d.working_on.length}</span></li>
             {#each d.working_on as w}<WorkingRow {w} />{/each}
           {/if}
-          {#if d.produced.length}
-            <li class="shead">Produced today <span class="mute">{d.produced.length}</span></li>
-            {#each prodGroups as g}{@render prodGroup(g)}{/each}
+          {#if d.produced.length || secOpen.produced}
+            <li class="shead tgl"><button type="button" onclick={() => toggleSec(SECS[1])}><span class="chev" class:open={secOpen.produced}>▸</span> Produced today <span class="mute">{secCount.produced}</span></button></li>
+            {#if secOpen.produced}
+              {#if d.produced.length}{#each prodGroups as g}{@render prodGroup(g)}{/each}{:else}<li class="secempty">nothing finished in the last day</li>{/if}
+            {/if}
           {/if}
-          {#if d.commitments.length}
-            <li class="shead">Coming up <span class="mute">{d.commitments.length}</span></li>
-            {#each d.commitments as c}<ComingRow {c} />{/each}
+          {#if d.commitments.length || secOpen.coming}
+            <li class="shead tgl"><button type="button" onclick={() => toggleSec(SECS[2])}><span class="chev" class:open={secOpen.coming}>▸</span> Coming up <span class="mute">{secCount.coming}</span></button></li>
+            {#if secOpen.coming}
+              {#if d.commitments.length}{#each d.commitments as c}<ComingRow {c} />{/each}{:else}<li class="secempty">nothing scheduled in the next 2 days</li>{/if}
+            {/if}
           {/if}
-          {#if d.projects.length}
-            <li class="shead">Projects awaiting a next step <span class="mute">{d.projects.length}</span></li>
-            {#each d.projects as p}<ProjectRow {p} />{/each}
+          {#if d.projects.length || secOpen.projects}
+            <li class="shead tgl"><button type="button" onclick={() => toggleSec(SECS[3])}><span class="chev" class:open={secOpen.projects}>▸</span> Projects awaiting a next step <span class="mute">{secCount.projects}</span></button></li>
+            {#if secOpen.projects}
+              {#if d.projects.length}{#each d.projects as p}<ProjectRow {p} />{/each}{:else}<li class="secempty">no active project has gone quiet</li>{/if}
+            {/if}
           {/if}
         </ul>
       </Panel>
     {:else}
       <div class="masonry" use:masonry style="--mw:320px">
-        <Panel title="Needs your attention{asksTotal ? ` (${asksTotal})` : ''}" id="today.needs-your-attention" resizable flush>
-          {#if !d.needs_attention.length && !askCards.length}<Empty>all clear</Empty>
-          {:else}
+        {#if d.needs_attention.length || askCards.length}
+          <Panel title="Needs your attention{asksTotal ? ` (${asksTotal})` : ''}" id="today.needs-your-attention" resizable flush>
             {#if askCards.length}<div class="belt"><AskBelt cards={askCards} more={asksMore} /></div>{/if}
             {#if d.needs_attention.length}<ul class="list">{#each d.needs_attention as it}<AttnRow {it} onanswer={openAnswer} onreview={openReview} onchats={chatSuggestion} onack={ackTask} />{/each}</ul>{/if}
-          {/if}
-        </Panel>
-        {#if d.todos}
-          <Panel title="To-do{d.todos.length ? ` (${d.todos.length})` : ''}" id="today.to-do" resizable flush>
-            {#if !d.todos.length}<Empty>nothing open — the agent adds to-dos in chat when work spans steps</Empty>
+          </Panel>
+        {/if}
+        {#if d.working_on.length}
+          <Panel title="Working on now{d.working_on.length ? ` (${d.working_on.length})` : ''}" id="today.working-on-now" resizable flush>
+            <ul class="list">{#each d.working_on as w}<WorkingRow {w} />{/each}</ul>
+          </Panel>
+        {/if}
+        {#if secCount.todos || secOpen.todos}
+          <Panel collapsible bind:open={secOpen.todos} title="To-do{secCount.todos ? ` (${secCount.todos})` : ''}" id="today.to-do" resizable flush>
+            {#if !d.todos?.length}<Empty>nothing open — the agent adds to-dos in chat when work spans steps</Empty>
             {:else}<ul class="list">{#each d.todos as it}<TodoRow {it} />{/each}</ul>{/if}
           </Panel>
         {/if}
-        <Panel title="Working on now{d.working_on.length ? ` (${d.working_on.length})` : ''}" id="today.working-on-now" resizable flush>
-          {#if !d.working_on.length}<Empty>nothing running</Empty>
-          {:else}<ul class="list">{#each d.working_on as w}<WorkingRow {w} />{/each}</ul>{/if}
-        </Panel>
-        <Panel title="Produced today{d.produced.length ? ` (${d.produced.length})` : ''}" id="today.produced-today" resizable flush>
-          {#if !d.produced.length}<Empty>nothing finished in the last day</Empty>
-          {:else}<ul class="list">{#each prodGroups as g}{@render prodGroup(g)}{/each}</ul>{/if}
-        </Panel>
-        <Panel title="Coming up{d.commitments.length ? ` (${d.commitments.length})` : ''}" id="today.coming-up" resizable flush>
-          {#if !d.commitments.length}<Empty>nothing scheduled in the next 2 days</Empty>
-          {:else}<ul class="list">{#each d.commitments as c}<ComingRow {c} />{/each}</ul>{/if}
-        </Panel>
-        <Panel title="Projects awaiting a next step{d.projects.length ? ` (${d.projects.length})` : ''}" id="today.projects-awaiting-a-next-step" resizable flush>
-          {#if !d.projects.length}<Empty>no active project has gone quiet</Empty>
-          {:else}<ul class="list">{#each d.projects as p}<ProjectRow {p} />{/each}</ul>{/if}
-        </Panel>
+        {#if secCount.produced || secOpen.produced}
+          <Panel collapsible bind:open={secOpen.produced} title="Produced today{secCount.produced ? ` (${secCount.produced})` : ''}" id="today.produced-today" resizable flush>
+            {#if !d.produced.length}<Empty>nothing finished in the last day</Empty>
+            {:else}<ul class="list">{#each prodGroups as g}{@render prodGroup(g)}{/each}</ul>{/if}
+          </Panel>
+        {/if}
+        {#if secCount.coming || secOpen.coming}
+          <Panel collapsible bind:open={secOpen.coming} title="Coming up{secCount.coming ? ` (${secCount.coming})` : ''}" id="today.coming-up" resizable flush>
+            {#if !d.commitments.length}<Empty>nothing scheduled in the next 2 days</Empty>
+            {:else}<ul class="list">{#each d.commitments as c}<ComingRow {c} />{/each}</ul>{/if}
+          </Panel>
+        {/if}
+        {#if secCount.projects || secOpen.projects}
+          <Panel collapsible bind:open={secOpen.projects} title="Projects awaiting a next step{secCount.projects ? ` (${secCount.projects})` : ''}" id="today.projects-awaiting-a-next-step" resizable flush>
+            {#if !d.projects.length}<Empty>no active project has gone quiet</Empty>
+            {:else}<ul class="list">{#each d.projects as p}<ProjectRow {p} />{/each}</ul>{/if}
+          </Panel>
+        {/if}
       </div>
     {/if}
   </div>
@@ -188,6 +228,14 @@
   .shead { list-style: none; padding: 9px 10px 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.14em; color: var(--fg-dim); background: var(--bg-1); border-top: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); }
   .shead:first-child { border-top: 0; }
   .shead.attn { color: var(--attn-hi); }
+  /* the calm sections: the header itself is the toggle — a full-width button that keeps the exact
+     look of a static header, with a chevron that turns down when the section is open */
+  .shead.tgl { padding: 0; }
+  .shead.tgl button { display: flex; align-items: center; gap: 7px; width: 100%; padding: 9px 10px 4px; background: none; border: 0; font: inherit; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.14em; color: var(--fg-dim); cursor: pointer; }
+  .shead.tgl button:hover { color: var(--fg-hi); }
+  .chev { color: var(--fg-mute); transition: rotate 0.15s ease; }
+  .chev.open { rotate: 90deg; }
+  .secempty { list-style: none; padding: 10px; color: var(--fg-mute); font-size: var(--fs-sm); }
   .pg { display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 0; }
   .bar { display: flex; align-items: center; gap: 8px; flex: none; }
   .body { flex: 1; min-height: 0; }

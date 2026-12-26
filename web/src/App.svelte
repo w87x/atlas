@@ -1,5 +1,5 @@
 <script>
-  import { S, init, go, toggleNav, toggleWidget } from './lib/store.svelte.js';
+  import { S, init, go, call, listen, toggleWidget } from './lib/store.svelte.js';
   import Logo from './lib/ui/Logo.svelte';
   import Icon from './lib/ui/Icon.svelte';
   import Led from './lib/ui/Led.svelte';
@@ -17,7 +17,6 @@
 
   import Today from './pages/Today.svelte';
   import Chat from './pages/Chat.svelte';
-  import ChatWidget from './pages/ChatWidget.svelte';
   import ToolWidget from './pages/ToolWidget.svelte';
   import Tasks from './pages/Tasks.svelte';
   import Trackers from './pages/Trackers.svelte';
@@ -36,7 +35,6 @@
   import Settings from './pages/Settings.svelte';
   import Usage from './pages/Usage.svelte';
   import PageInfo from './pages/PageInfo.svelte';
-  import SideRail from './pages/SideRail.svelte';
   import { taskAsksForChat, ASKS_ON_TODAY } from './lib/chatAsks.js';
 
   init();
@@ -76,7 +74,27 @@
   // on a phone the right rail (tool inspector) is a bottom sheet, shown only while something is selected
   const sheet = $derived(narrow && S.page === 'tools' && !!S.selectedTool);
   const closeSheet = () => { S.selectedTool = null; };
-  const menu = () => toggleNav();
+  // the right rail exists only where it earns its space: the Tools page inspector. Every other page
+  // gets the full width — the attention signal it carried lives in the dock badge instead.
+  const railOn = $derived(!narrow && S.page === 'tools' && S.widgetOpen);
+
+  // The dock badge: how many things need the user right now (pending attention items — asks
+  // already surface everywhere through the ask bar, so they are not counted). The old right rail
+  // polled for this; the badge inherits the same cadence. On the Today page its own refresh
+  // covers the data, so the poll skips it and the badge stays hidden there — the page you are
+  // on is already the list it would link to.
+  let attn = $state(0);
+  async function loadAttn() {
+    if (S.page === 'today') return;
+    const r = await call('today.get', {}, { quiet: true });
+    if (r) attn = r.needs_attention?.length || 0;
+  }
+  $effect(() => {
+    loadAttn();
+    const off = listen('task.update', loadAttn);
+    const i = setInterval(loadAttn, 30000);
+    return () => { off(); clearInterval(i); };
+  });
 
   const pages = [
     { id: 'today', label: 'Today', icon: 'today' },
@@ -114,9 +132,8 @@
 </script>
 
 {#if !wallOnly}
-<div class="shell" class:mobile={narrow} class:sheet class:drawer class:nav-c={!narrow && !S.navOpen} class:w-c={!narrow && !S.widgetOpen}>
+<div class="shell" class:mobile={narrow} class:sheet class:drawer class:w-on={railOn}>
   <header class="top">
-    {#if !narrow}<button class="ico" onclick={menu} title="Toggle menu"><Icon name="menu" /></button>{/if}
     <div class="brand"><Logo size={24} /><span class="wm">{S.status?.name || 'Atlas'}</span></div>
     <span class="sep"></span>
     <span class="pg">{cur.label}</span>
@@ -129,15 +146,20 @@
     {#if narrow}<StatusSheet />{/if}
     <NotifyBell />
     {#if small && desktopView}<button class="ico" onclick={() => setDesktopView(false)} title="Back to the phone layout"><Icon name="panel" /></button>{/if}
-    {#if !narrow}<button class="ico" onclick={toggleWidget} title="Toggle widgets"><Icon name="panel" /></button>{/if}
+    {#if railOn}<button class="ico" onclick={toggleWidget} title="Hide the tool inspector"><Icon name="panel" /></button>{/if}
+    {#if !narrow && S.page === 'tools' && !railOn}<button class="ico" onclick={toggleWidget} title="Show the tool inspector"><Icon name="panel" /></button>{/if}
   </header>
 
-  <nav class="nav">
+  <!-- The dock: icons only, always — a page is a glance, and the label appears on hover or
+       keyboard focus, exactly like a macOS dock. Scaled-up hovered icons and the label bubble
+       overflow the 46px column on purpose (overflow visible), so the column stays slim. -->
+  <nav class="nav" aria-label="pages">
     {#each pages as p}
-      <button class="ni" class:on={S.page === p.id} onclick={() => go(p.id)} title={p.label}>
-        <span class="ic"><Icon name={p.icon} size={15} /></span>
-        {#if S.navOpen || narrow}<span>{p.label}</span>{/if}
+      <button class="ni" class:on={S.page === p.id} onclick={() => go(p.id)} aria-label={p.label}>
+        <span class="ic"><Icon name={p.icon} size={16} /></span>
+        <span class="lbl">{p.label}</span>
         {#if p.id === 'chat' && S.asks.length}<span class="dot"></span>{/if}
+        {#if p.id === 'today' && S.page !== 'today' && attn > 0}<span class="badge" class:many={attn > 9}>{attn > 99 ? '99+' : attn}</span>{/if}
       </button>
     {/each}
   </nav>
@@ -164,13 +186,12 @@
     </div>
   </main>
 
-  <aside class="wid">
-    {#if sheet}<button type="button" class="sheetx" onclick={closeSheet}>✕ close</button>{/if}
-    {#if S.page === 'chat'}<ChatWidget />
-    {:else if S.page === 'tools'}<ToolWidget />
-    {:else}<SideRail />
-    {/if}
-  </aside>
+  {#if railOn || sheet}
+    <aside class="wid">
+      {#if sheet}<button type="button" class="sheetx" onclick={closeSheet}>✕ close</button>{/if}
+      <ToolWidget />
+    </aside>
+  {/if}
 
   {#if narrow}
     <nav class="tabbar" aria-label="main">
@@ -213,10 +234,8 @@
 <ConfirmHost />
 
 <style>
-  .shell { height: 100%; display: grid; grid-template-columns: 158px minmax(0, 1fr) 286px; grid-template-rows: 38px minmax(0, 1fr) 24px; grid-template-areas: 'top top top' 'nav main wid' 'sb sb sb'; }
-  .shell.nav-c { grid-template-columns: 42px minmax(0, 1fr) 286px; }
-  .shell.w-c { grid-template-columns: 158px minmax(0, 1fr) 0; }
-  .shell.nav-c.w-c { grid-template-columns: 42px minmax(0, 1fr) 0; }
+  .shell { height: 100%; display: grid; grid-template-columns: 46px minmax(0, 1fr) 0; grid-template-rows: 38px minmax(0, 1fr) 24px; grid-template-areas: 'top top top' 'nav main wid' 'sb sb sb'; }
+  .shell.w-on { grid-template-columns: 46px minmax(0, 1fr) 286px; }
   .top { grid-area: top; display: flex; align-items: center; gap: 10px; padding: 0 8px; background: var(--panel-bg); border-bottom: 1px solid var(--line-2); box-shadow: 0 1px 12px rgb(var(--rgb-fg) / 0.06); }
   /* centred both ways: on a phone every button has a 30px minimum height, which left the icon stuck at the top of it */
   .ico { background: none; border: 0; color: var(--ico); padding: 3px; display: flex; align-items: center; justify-content: center; } .ico:hover { color: var(--ico-hi); }
@@ -226,14 +245,20 @@
   .sep { width: 1px; height: 18px; background: var(--line-2); }
   .pg { text-transform: uppercase; letter-spacing: 0.14em; font-size: var(--fs-sm); color: var(--fg-dim); }
   .act { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--fg); text-transform: uppercase; letter-spacing: 0.07em; }
-  .nav { grid-area: nav; background: var(--panel-bg); border-right: 1px solid var(--line-2); padding: 6px 0; display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
-  .ni { display: flex; align-items: center; gap: 9px; padding: 6px 12px; background: none; border: 0; border-left: 2px solid transparent; color: var(--fg-dim); text-align: left; text-transform: uppercase; letter-spacing: 0.08em; font-size: var(--fs-sm); font-weight: 400; position: relative; white-space: nowrap; }
-  .nav-c .ni { padding: 7px 0; justify-content: center; }
-  .ic { display: inline-flex; color: var(--ico); }
-  .ni:hover { color: var(--fg); background: var(--bg-2); } .ni:hover .ic { color: var(--ico-hi); }
-  .ni.on .ic { color: var(--ico-hi); filter: drop-shadow(0 0 3px rgba(106, 169, 189, 0.55)); }
-  .ni.on { color: var(--fg-hi); border-left-color: var(--fg); background: linear-gradient(90deg, rgb(var(--rgb-fg) / 0.12), transparent); text-shadow: var(--glow-sm); }
-  .dot { position: absolute; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--attn); box-shadow: var(--glow-attn); animation: pulse 1s infinite; }
+  /* the dock: icons only; overflow visible so the hover bubble and the scaled icon escape the
+     46px column, and a z-index so the bubble rides over the page content beside it */
+  .nav { grid-area: nav; background: var(--panel-bg); border-right: 1px solid var(--line-2); padding: 8px 0; display: flex; flex-direction: column; gap: 2px; overflow: visible; position: relative; z-index: 20; }
+  .ni { position: relative; display: flex; align-items: center; justify-content: center; height: 38px; background: none; border: 0; border-left: 2px solid transparent; color: var(--fg-dim); }
+  .ic { display: inline-flex; color: var(--ico); transition: transform 0.13s ease; }
+  .ni:hover .ic, .ni:focus-visible .ic { transform: scale(1.45); color: var(--ico-hi); }
+  .ni.on .ic { color: var(--ico-hi); filter: drop-shadow(0 0 3px rgba(106, 169, 189, 0.55)); transform: scale(1.2); }
+  .ni.on { border-left-color: var(--fg); background: linear-gradient(90deg, rgb(var(--rgb-fg) / 0.12), transparent); }
+  .lbl { position: absolute; left: calc(100% + 10px); top: 50%; translate: 0 -50%; opacity: 0; pointer-events: none; background: var(--bg-2); border: 1px solid var(--line-3); padding: 3px 9px; white-space: nowrap; z-index: 20; text-transform: uppercase; letter-spacing: 0.08em; font-size: var(--fs-sm); color: var(--fg); text-shadow: var(--glow-sm); transition: opacity 0.1s ease; }
+  .ni:hover .lbl, .ni:focus-visible .lbl { opacity: 1; }
+  .dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--attn); box-shadow: var(--glow-attn); animation: pulse 1s infinite; }
+  /* the dock badge: a counted pill, not a bare dot — the number itself is the signal */
+  .badge { position: absolute; top: 3px; right: 3px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 8px; background: var(--attn); color: var(--bg); font-size: 9px; font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: var(--glow-attn); }
+  .badge.many { padding: 0 4px; }
   .main { grid-area: main; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 6px; }
   .pagebox { flex: 1; min-height: 0; }
   .askbar { flex: none; border: 1px solid var(--attn); background: var(--attn-bg); box-shadow: var(--glow-attn); padding: 5px 8px; display: flex; flex-direction: column; gap: 6px; }
@@ -241,7 +266,6 @@
   /* the right panel is a fixed, narrow column: a button row built for a wider page must wrap here
      instead of quietly overflowing past its own edge */
   .wid :global(.row), .wid :global(.actions) { flex-wrap: wrap; row-gap: 6px; }
-  .w-c .wid { display: none; }
   /* ── phone layout ── */
   .backdrop { position: fixed; inset: 0; z-index: 110; background: rgba(0, 0, 0, 0.6); border: 0; padding: 0; }
   .shell.mobile { --sat: max(env(safe-area-inset-top), var(--ios-safari-top-floor, 0px)); grid-template-columns: minmax(0, 1fr); grid-template-rows: calc(46px + var(--sat)) minmax(0, 1fr) auto; grid-template-areas: 'top' 'main' 'tabs'; height: 100dvh; }
@@ -269,7 +293,6 @@
   .shell.mobile :global(.updstamp) { display: none; }
   .shell.mobile :global(.bar) { flex-wrap: wrap; row-gap: 6px; }
   .shell.mobile .nav { display: none; }
-  .shell.mobile .nav-old { background: var(--bg); position: fixed; z-index: 120; top: 0; bottom: 0; left: 0; width: 236px; padding-top: calc(env(safe-area-inset-top) + 8px); transform: translateX(-102%); transition: transform 0.2s ease; box-shadow: 8px 0 28px rgba(0, 0, 0, 0.6); overflow: auto; }
   .tabbar { grid-area: tabs; display: grid; grid-template-columns: repeat(5, 1fr); background: var(--panel-bg); border-top: 1px solid var(--line-2); padding-bottom: env(safe-area-inset-bottom); }
   .tb { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 46px; padding: 4px 2px; background: none; border: 0; border-top: 2px solid transparent; color: var(--fg-mute); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; }
   .tb.on { color: var(--fg-hi); border-top-color: var(--accent); background: linear-gradient(180deg, rgb(var(--rgb-fg) / 0.1), transparent); }
@@ -278,5 +301,4 @@
   .mi { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 76px; padding: 8px 4px; background: var(--bg); border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--fg-dim); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
   .mi.on { color: var(--fg-hi); background: var(--bg-2); }
   .mi.wide { grid-column: 1 / -1; min-height: 52px; flex-direction: row; gap: 10px; color: var(--fg-mute); }
-  .shell.mobile .ni { padding: 11px 16px; font-size: 12px; }
 </style>
