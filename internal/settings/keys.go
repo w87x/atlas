@@ -26,6 +26,7 @@ const (
 	KeySynology      = "synology"
 	KeyJackett       = "jackett"
 	KeyRutracker     = "rutracker"
+	KeyFlaresolverr  = "flaresolverr"
 	KeyDownloadWatch = "download_watch"
 	KeyPersonality   = "personality"
 	KeyOpds          = "opds"
@@ -474,6 +475,20 @@ type Rutracker struct {
 }
 
 func DefaultRutracker() Rutracker { return Rutracker{} }
+
+// FlareSolverr configures a self-hosted FlareSolverr instance (usually on the
+// LAN) that passes Cloudflare and DDoS-Guard challenges on behalf of clients
+// like the rutracker one. An empty URL keeps the integration off: challenges
+// then surface as honest errors instead of a silent workaround. The type name
+// keeps its official capitalization; the lowercase package that speaks its
+// protocol is internal/integrations/flaresolverr, so the two do not collide.
+type FlareSolverr struct {
+	URL            string `json:"url"`             // e.g. http://127.0.0.1:8191; empty = not used
+	TimeoutSeconds int    `json:"timeout_seconds"` // 0 → 60; passed to FlareSolverr as maxTimeout ms
+	AllowPrivate   bool   `json:"allow_private"`   // it is a LAN service; the SSRF netguard exempts it when true
+}
+
+func DefaultFlaresolverr() FlareSolverr { return FlareSolverr{AllowPrivate: true} }
 
 // DownloadWatch configures the download watcher (the synology package's Watcher): poll Download
 // Station for tasks that finished downloading, notify, and with MovesEnabled move each finished

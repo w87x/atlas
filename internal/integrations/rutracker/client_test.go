@@ -5,6 +5,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 
 	"golang.org/x/text/encoding/charmap"
 
+	"atlas/internal/integrations/flaresolverr"
 	"atlas/internal/linkstore"
 	"atlas/internal/settings"
 	"atlas/internal/testutil"
@@ -91,6 +93,15 @@ const trackerHTML = `<!DOCTYPE html>
 </tbody></table>
 </body></html>`
 
+// fakeReq records what one request carried: the path, the user agent and the
+// cookie header. Challenge tests read it to prove the retried request travels
+// under the solved pair (clearance cookies + their user agent).
+type fakeReq struct {
+	Path   string
+	UA     string
+	Cookie string
+}
+
 // fakeRutracker answers the three endpoints. A cookie with the sess- prefix
 // is a live session; anything else (a stale cookie) is bounced to login.
 type fakeRutracker struct {
@@ -101,12 +112,62 @@ type fakeRutracker struct {
 	logins         int
 	trackerQueries []url.Values
 	dlTopics       []int64
+	reqs           []fakeReq
 
 	body         []byte // the windows-1251 encoded tracker page
 	torrent      []byte
 	refuseLogin  bool // answer the login form with no session cookie
 	login307     bool // answer 307 instead of the success redirect
 	dlAlwaysHTML bool // answer dl.php with HTML even for a live session
+
+	// Challenge mode, per endpoint ("login" | "tracker" | "dl"): until a
+	// request carries the valid clearance pair (the cfValue cookie AND the
+	// cfUA user agent), the endpoint answers 403 with the Cloudflare
+	// interstitial. The pair enforcement mirrors the real Cloudflare
+	// contract: a clearance under another user agent re-triggers the
+	// challenge, so a client that sends the cookies but forgets the UA
+	// cannot pass the fake either.
+	challenge map[string]bool
+	cfValue   string
+	cfUA      string
+}
+
+// enableChallenge turns challenge mode on for the given endpoints and wires
+// the clearance pair the fake will accept. It is a method on the fake so the
+// two sides of the contract (what it demands and what it accepts) cannot
+// drift apart in a test.
+func (f *fakeRutracker) enableChallenge(endpoints ...string) {
+	if f.challenge == nil {
+		f.challenge = map[string]bool{}
+	}
+	for _, e := range endpoints {
+		f.challenge[e] = true
+	}
+	f.cfValue = "clear-stub"
+	f.cfUA = "Mozilla/5.0 (stub solver)"
+}
+
+// challenged reports whether the request lacks the clearance pair the fake
+// demands for this endpoint.
+func (f *fakeRutracker) challenged(endpoint string, r *http.Request) bool {
+	if !f.challenge[endpoint] {
+		return false
+	}
+	c, err := r.Cookie("cf_clearance")
+	return err != nil || c.Value != f.cfValue || r.Header.Get("User-Agent") != f.cfUA
+}
+
+// challengeReply is the interstitial: the header marker, 403 and a small
+// Cloudflare-looking body.
+func (f *fakeRutracker) challengeReply(w http.ResponseWriter) {
+	w.Header().Set("Cf-Mitigated", "challenge")
+	w.WriteHeader(http.StatusForbidden)
+	w.Write([]byte(`<html><title>Just a moment...</title><script src="/challenge-platform/">__cf_chl</script></html>`))
+}
+
+// note records a request while the caller holds the fake mutex.
+func (f *fakeRutracker) note(r *http.Request) {
+	f.reqs = append(f.reqs, fakeReq{Path: r.URL.Path, UA: r.Header.Get("User-Agent"), Cookie: r.Header.Get("Cookie")})
 }
 
 func (f *fakeRutracker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -125,6 +186,11 @@ func (f *fakeRutracker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (f *fakeRutracker) login(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.note(r)
+	if f.challenged("login", r) {
+		f.challengeReply(w)
+		return
+	}
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusBadRequest)
 		return
@@ -156,9 +222,14 @@ func (f *fakeRutracker) login(w http.ResponseWriter, r *http.Request) {
 func (f *fakeRutracker) tracker(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.note(r)
 	// The query is recorded before the cookie check so a test can see the
 	// bounced (stale-cookie) attempt too — the real site received it as well.
 	f.trackerQueries = append(f.trackerQueries, r.URL.Query())
+	if f.challenged("tracker", r) {
+		f.challengeReply(w)
+		return
+	}
 	if !f.liveCookie(r) {
 		w.Header().Set("Location", "/forum/login.php")
 		w.WriteHeader(http.StatusFound)
@@ -171,6 +242,11 @@ func (f *fakeRutracker) tracker(w http.ResponseWriter, r *http.Request) {
 func (f *fakeRutracker) download(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.note(r)
+	if f.challenged("dl", r) {
+		f.challengeReply(w)
+		return
+	}
 	if !f.liveCookie(r) || f.dlAlwaysHTML {
 		w.Header().Set("Content-Type", "text/html; charset=windows-1251")
 		w.Write([]byte(`<html><form><input name="login_username"><input name="login_password"></form></html>`))
@@ -265,6 +341,65 @@ func (f *fixture) lastTrackerQuery() url.Values {
 	return f.fake.trackerQueries[len(f.fake.trackerQueries)-1]
 }
 
+// reqsOf returns the recorded requests whose path ends in suffix, in order.
+func (f *fixture) reqsOf(suffix string) []fakeReq {
+	f.t.Helper()
+	f.fake.mu.Lock()
+	defer f.fake.mu.Unlock()
+	var out []fakeReq
+	for _, r := range f.fake.reqs {
+		if strings.HasSuffix(r.Path, suffix) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// stubSolver stands in for *flaresolverr.Service: it counts what it was asked
+// to solve and hands back the fixed clearance pair the fake tracker accepts
+// (fakeRutracker.enableChallenge sets the same pair on its side).
+type stubSolver struct {
+	mu     sync.Mutex
+	solved []string
+	err    error // when set, returned instead of a solution
+}
+
+func (s *stubSolver) Solve(ctx context.Context, rawURL string) (flaresolverr.Solution, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.solved = append(s.solved, rawURL)
+	if s.err != nil {
+		return flaresolverr.Solution{}, s.err
+	}
+	return flaresolverr.Solution{
+		Cookies: []flaresolverr.Cookie{{Name: "cf_clearance", Value: "clear-stub"}},
+		UA:      "Mozilla/5.0 (stub solver)",
+	}, nil
+}
+
+func (s *stubSolver) solveCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.solved)
+}
+
+func (s *stubSolver) solvedURLs() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.solved...)
+}
+
+// withChallenge turns challenge mode on for the endpoints of the fake and
+// wires the stub solver into the service. It returns the stub so a test can
+// count solves.
+func (f *fixture) withChallenge(endpoints ...string) *stubSolver {
+	f.t.Helper()
+	f.fake.enableChallenge(endpoints...)
+	stub := &stubSolver{}
+	f.svc.Solver = stub
+	return stub
+}
+
 // ── search ───────────────────────────────────────────────────────────────────
 
 // The search must decode the windows-1251 page (the Cyrillic title is the
@@ -336,7 +471,7 @@ func TestSearchSortParamsPlumbed(t *testing.T) {
 // log in once, retry and succeed — exactly one login, two page requests.
 func TestSearchReloginOnStaleCookie(t *testing.T) {
 	f := newFixture(t)
-	f.svc.cookie = "stale"
+	f.svc.sess.cookie = "stale"
 	res, err := f.svc.search(context.Background(), SearchQuery{Query: "ubuntu"})
 	if err != nil {
 		t.Fatal(err)
@@ -523,7 +658,7 @@ func TestFetchNameFallback(t *testing.T) {
 
 func TestFetchStaleCookieRelogins(t *testing.T) {
 	f := newFixture(t)
-	f.svc.cookie = "stale"
+	f.svc.sess.cookie = "stale"
 	if _, err := f.runFetch(map[string]any{"topic_id": 1001}); err != nil {
 		t.Fatal(err)
 	}
@@ -559,5 +694,205 @@ func TestFetchWithoutLinkStore(t *testing.T) {
 	_, err := svc.runFetch(context.Background(), fetchArgs{TopicID: 1001})
 	if err == nil || !strings.Contains(err.Error(), "internal wiring error") {
 		t.Fatalf("want the wiring error, got %v", err)
+	}
+}
+
+// ── Cloudflare challenges ────────────────────────────────────────────────────
+
+// A search that lands on the challenge page must be solved exactly once and
+// retried with the solved pair: the clearance cookies AND the user agent they
+// were solved under (the fake enforces the pairing like real Cloudflare does,
+// so a client that sends the cookies but forgets the UA cannot pass either).
+func TestSearchSolvesChallengeOnce(t *testing.T) {
+	f := newFixture(t)
+	stub := f.withChallenge("tracker")
+	res, err := f.svc.search(context.Background(), SearchQuery{Query: "ubuntu"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 3 {
+		t.Fatalf("want the 3 parseable rows after the solve, got %d", len(res))
+	}
+	if n := stub.solveCount(); n != 1 {
+		t.Fatalf("want exactly 1 solve, got %d", n)
+	}
+	urls := stub.solvedURLs()
+	if len(urls) != 1 || urls[0] != f.srv.URL {
+		t.Fatalf("the solve must target the site root (the clearance is domain-bound), got %v", urls)
+	}
+	reqs := f.reqsOf("/forum/tracker.php")
+	if len(reqs) != 2 {
+		t.Fatalf("want 2 tracker requests (challenged + retry), got %d", len(reqs))
+	}
+	if reqs[0].UA != userAgent || strings.Contains(reqs[0].Cookie, "cf_clearance") {
+		t.Fatalf("the first request must carry the default UA and no clearance: %+v", reqs[0])
+	}
+	if reqs[1].UA != "Mozilla/5.0 (stub solver)" {
+		t.Fatalf("the retried request must carry the solved UA: %+v", reqs[1])
+	}
+	if !strings.Contains(reqs[1].Cookie, "cf_clearance=clear-stub") || !strings.Contains(reqs[1].Cookie, "bb_data=") {
+		t.Fatalf("the retried request must merge bb_data with the clearance: %+v", reqs[1])
+	}
+}
+
+// A challenged login POST solves once too, and the bb_data that comes back
+// rides in the solved session: the search that follows carries both, and needs
+// no solve of its own.
+func TestLoginChallengeSolvesOnceAndSearchRidesAlong(t *testing.T) {
+	f := newFixture(t)
+	stub := f.withChallenge("login")
+	res, err := f.svc.search(context.Background(), SearchQuery{Query: "ubuntu"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 3 {
+		t.Fatalf("want the 3 parseable rows, got %d", len(res))
+	}
+	if n := stub.solveCount(); n != 1 {
+		t.Fatalf("want exactly 1 solve, got %d", n)
+	}
+	loginReqs := f.reqsOf("/forum/login.php")
+	if len(loginReqs) != 2 {
+		t.Fatalf("want 2 login requests (challenged + retry), got %d", len(loginReqs))
+	}
+	if loginReqs[1].UA != "Mozilla/5.0 (stub solver)" || !strings.Contains(loginReqs[1].Cookie, "cf_clearance=clear-stub") {
+		t.Fatalf("the retried login must carry the solved pair: %+v", loginReqs[1])
+	}
+	trackerReqs := f.reqsOf("/forum/tracker.php")
+	if len(trackerReqs) != 1 {
+		t.Fatalf("the clearance from the login solve must cover the search, got %d tracker requests", len(trackerReqs))
+	}
+	if !strings.Contains(trackerReqs[0].Cookie, "cf_clearance=clear-stub") || !strings.Contains(trackerReqs[0].Cookie, "bb_data=") {
+		t.Fatalf("the search must carry the session and the clearance together: %+v", trackerReqs[0])
+	}
+}
+
+// A challenged .torrent download solves once, and the retry stages the magnet.
+func TestFetchSolvesChallengeOnce(t *testing.T) {
+	f := newFixture(t)
+	stub := f.withChallenge("dl")
+	if _, err := f.runFetch(map[string]any{"topic_id": 1001}); err != nil {
+		t.Fatal(err)
+	}
+	if n := stub.solveCount(); n != 1 {
+		t.Fatalf("want exactly 1 solve, got %d", n)
+	}
+	reqs := f.reqsOf("/forum/dl.php")
+	if len(reqs) != 2 {
+		t.Fatalf("want 2 dl requests (challenged + retry), got %d", len(reqs))
+	}
+	if reqs[1].UA != "Mozilla/5.0 (stub solver)" || !strings.Contains(reqs[1].Cookie, "cf_clearance=clear-stub") {
+		t.Fatalf("the retried download must carry the solved pair: %+v", reqs[1])
+	}
+}
+
+// A challenge with no solver wired is an honest dead end that names both
+// facts: the site demanded a Cloudflare challenge, and FlareSolverr is not
+// configured.
+func TestChallengeWithoutSolverNamesBothFacts(t *testing.T) {
+	f := newFixture(t)
+	f.fake.enableChallenge("tracker") // challenge mode on, no Solver wired
+	_, err := f.svc.search(context.Background(), SearchQuery{Query: "ubuntu"})
+	if err == nil {
+		t.Fatal("want an error when a challenge cannot be solved")
+	}
+	for _, want := range []string{"Cloudflare", "not configured"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("the error must mention %q: %v", want, err)
+		}
+	}
+}
+
+// A solver that fails (here: one that reports itself not configured) must
+// surface its own reason, again naming both facts.
+func TestChallengeWithFailingSolverSurfacesItsError(t *testing.T) {
+	f := newFixture(t)
+	stub := f.withChallenge("tracker")
+	stub.err = errors.New("FlareSolverr is not configured — Settings → Integrations.")
+	_, err := f.svc.search(context.Background(), SearchQuery{Query: "ubuntu"})
+	if err == nil {
+		t.Fatal("want an error when the solver fails")
+	}
+	for _, want := range []string{"Cloudflare", "not configured"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("the error must mention %q: %v", want, err)
+		}
+	}
+}
+
+// A challenge that survives its solve is an honest failure, not a loop.
+func TestChallengeSurvivingSolveIsHonest(t *testing.T) {
+	f := newFixture(t)
+	f.withChallenge("tracker")
+	f.fake.cfValue = "never-matches" // the clearance can never validate
+	_, err := f.svc.search(context.Background(), SearchQuery{Query: "ubuntu"})
+	if err == nil || !strings.Contains(err.Error(), "even after one FlareSolverr solve") {
+		t.Fatalf("want the honest one-solve-tried error, got %v", err)
+	}
+}
+
+// Concurrent searches challenged together must solve exactly once: callers
+// that queue behind the running solve reuse its clearance instead of starting
+// a second browser.
+func TestConcurrentChallengedSearchSolvesOnce(t *testing.T) {
+	f := newFixture(t)
+	stub := f.withChallenge("tracker")
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := f.svc.search(context.Background(), SearchQuery{Query: "ubuntu"}); err != nil {
+				errs <- err
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	if n := stub.solveCount(); n != 1 {
+		t.Fatalf("concurrent challenges must collapse into exactly 1 solve, got %d", n)
+	}
+}
+
+// isChallenge, the pure detector: header-driven, body-driven and the negative
+// cases — a plain 403 is an ordinary failure, and a 200 with challenge
+// markers is a served page, not an interstitial.
+func TestIsChallenge(t *testing.T) {
+	hdr := func(pairs ...string) http.Header {
+		h := http.Header{}
+		for i := 0; i+1 < len(pairs); i += 2 {
+			h.Set(pairs[i], pairs[i+1])
+		}
+		return h
+	}
+	cases := []struct {
+		name   string
+		status int
+		header http.Header
+		body   string
+		want   bool
+	}{
+		{"header-driven 403", http.StatusForbidden, hdr("Cf-Mitigated", "challenge"), "", true},
+		{"header marker case-insensitive", http.StatusServiceUnavailable, hdr("cf-mitigated", "Challenge"), "", true},
+		{"header marker must say challenge", http.StatusForbidden, hdr("Cf-Mitigated", "none"), "", false},
+		{"body-driven 503", http.StatusServiceUnavailable, hdr(), `<html>Just a moment...</html>`, true},
+		{"ddos-guard body marker", http.StatusForbidden, hdr(), `<html>ddos-guard</html>`, true},
+		{"cf script marker", http.StatusForbidden, hdr(), `<script>__cf_chl_opt</script>`, true},
+		{"challenge-platform marker", http.StatusForbidden, hdr(), `<script src="/cdn-cgi/challenge-platform/h/b/ord/"></script>`, true},
+		{"cf-browser-verification marker", http.StatusForbidden, hdr(), `<script>cf-browser-verification</script>`, true},
+		{"403 without markers is not a challenge", http.StatusForbidden, hdr(), `<html>access denied</html>`, false},
+		{"200 with markers is not a challenge", http.StatusOK, hdr("Cf-Mitigated", "challenge"), "", false},
+		{"429 is rate limiting, not a challenge", http.StatusTooManyRequests, hdr(), "Just a moment", false},
+		{"marker past the sniff bound is not seen", http.StatusServiceUnavailable, hdr(),
+			strings.Repeat("x", 64<<10) + "Just a moment", false},
+	}
+	for _, c := range cases {
+		if got := isChallenge(c.status, c.header, []byte(c.body)); got != c.want {
+			t.Fatalf("%s: isChallenge = %v, want %v", c.name, got, c.want)
+		}
 	}
 }

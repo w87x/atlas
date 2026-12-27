@@ -11,6 +11,7 @@ import (
 	"atlas/internal/ingest"
 	"atlas/internal/integrations/discord"
 	"atlas/internal/integrations/elevenlabs"
+	"atlas/internal/integrations/flaresolverr"
 	"atlas/internal/integrations/jackett"
 	"atlas/internal/integrations/lastfm"
 	"atlas/internal/integrations/macos"
@@ -197,7 +198,13 @@ func (a *App) buildExtensions(ctx context.Context) error {
 	synology.RegisterTools(a.Tools, x.Synology)
 	x.Jackett = &jackett.Service{Settings: a.Settings, Links: x.Links}
 	jackett.RegisterTools(a.Tools, x.Jackett)
-	x.Rutracker = &rutracker.Service{Settings: a.Settings, Links: x.Links}
+	// FlareSolverr passes Cloudflare / DDoS-Guard challenges for the rutracker
+	// client. It stays a local value rather than an Extensions field: rutracker
+	// is its only consumer today (the web fetcher keeps its own FlareSolverr
+	// client), and the service is safe to share when a second consumer
+	// appears.
+	fsolver := &flaresolverr.Service{Settings: a.Settings}
+	x.Rutracker = &rutracker.Service{Settings: a.Settings, Links: x.Links, Solver: fsolver}
 	rutracker.RegisterTools(a.Tools, x.Rutracker)
 
 	// scheduler: user crons and the Heartbeat checklist
