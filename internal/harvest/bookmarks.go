@@ -42,7 +42,7 @@ Answer JSON only: {"keep":[{"n":1,"title":"...","description":"...","keywords":[
 
 const agentTask = `Bookmark these pages atlas visited earlier. Each was judged worth keeping as a reference, but a plain fetch could not read it (bot protection) or it lacked a title:
 %s
-For each URL: web_fetch it (render=auto tries a real browser and FlareSolverr when the site blocks plain requests; if it still fails, retry with render=browser or web_extract). Read what the page is, then call bookmark_add with the url, a clean title, a one-sentence description of what it is useful for, and 3-5 lowercase keywords. Skip a page that turns out to be a login wall, an error or an unrelated one-off, and say nothing about pages you could not open. Reply NO_REPLY when done.`
+For each URL: web_fetch it (render=auto escalates through the acf solver, FlareSolverr and a real browser when the site blocks plain requests; if it still fails, retry with render=browser or web_extract). Read what the page is, then call bookmark_add with the url, a clean title, a one-sentence description of what it is useful for, and 3-5 lowercase keywords. Skip a page that turns out to be a login wall, an error or an unrelated one-off, and say nothing about pages you could not open. Reply NO_REPLY when done.`
 
 var (
 	urlRe    = regexp.MustCompile(`(?m)^URL: (\S+)`)
@@ -83,8 +83,8 @@ func clean(raw string) string {
 //
 // A page the plain fetch could not read (bot protection) or that came back without a title is not saved from
 // what little is known: it goes, together with its siblings, to delegate — an agent task that fetches each page
-// through the browser and FlareSolverr fallbacks, reads its title, description and keywords and saves the bookmark
-// itself. Without a delegate such pages are skipped.
+// through the acf solver, FlareSolverr and browser fallbacks, reads its title, description and keywords and saves
+// the bookmark itself. Without a delegate such pages are skipped.
 func Bookmarks(ctx context.Context, db *pgxpool.Pool, r *llm.Router, st *settings.Store, delegate func(ctx context.Context, title, input string) error) (int, error) {
 	if r == nil || r.RoleRef(ctx, "fast") == "" {
 		return 0, nil

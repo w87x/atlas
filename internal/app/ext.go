@@ -9,6 +9,7 @@ import (
 
 	"atlas/internal/browser"
 	"atlas/internal/ingest"
+	"atlas/internal/integrations/acf"
 	"atlas/internal/integrations/discord"
 	"atlas/internal/integrations/elevenlabs"
 	"atlas/internal/integrations/flaresolverr"
@@ -53,11 +54,15 @@ type Extensions struct {
 	Synology  *synology.Service
 	Jackett   *jackett.Service
 	Rutracker *rutracker.Service
-	Sched     *scheduler.Service
-	RSS       *rss.Service
-	TVMaze    *tvmaze.Service
-	OPDS      *opds.Service
-	LastFM    *lastfm.Service
+	// ACF is the built-in Cloudflare-style challenge solver: the web fetch
+	// ladder's first solver rung, with its clearance cache in the atlas
+	// database. cf_cache inspects and clears it.
+	ACF    *acf.Service
+	Sched  *scheduler.Service
+	RSS    *rss.Service
+	TVMaze *tvmaze.Service
+	OPDS   *opds.Service
+	LastFM *lastfm.Service
 	// WatchPage polls watched URLs for changes and alerts through notifications and briefings.
 	WatchPage *watchpage.Service
 	// Tracker keeps the user's trackable tables: typed-column rows refreshed by tracker_snapshot,
@@ -130,7 +135,12 @@ func (a *App) buildExtensions(ctx context.Context) error {
 			a.Logf("info", "browser", "stopped %d orphaned Chrome process(es) from an earlier run", n)
 		}
 	}()
-	fetcher := &web.Fetcher{Settings: a.Settings, Browser: x.Browser}
+	// acf: the in-process Cloudflare solver. Its clearance cache is the atlas
+	// database; the web fetch ladder reaches it before FlareSolverr and the
+	// browser, and cf_cache exposes what it holds.
+	x.ACF = &acf.Service{Pool: a.DB.Pool, Settings: a.Settings, Logf: a.Logf}
+	acf.RegisterTools(a.Tools, x.ACF)
+	fetcher := &web.Fetcher{Settings: a.Settings, Browser: x.Browser, Solver: x.ACF}
 	x.Web = &web.Service{Settings: a.Settings, Fetcher: fetcher, LLM: a.LLM, TaskText: a.taskText, Extract: &web.Extractor{LLM: a.LLM},
 		Bookmarks: func(ctx context.Context, query string, limit int) []web.BookmarkHit {
 			bs, err := builtin.FindBookmarks(ctx, a.DB.Pool, query, limit)
@@ -283,6 +293,9 @@ func (a *App) stopExtensions() {
 	}
 	if a.Ext.Browser != nil {
 		a.Ext.Browser.Stop()
+	}
+	if a.Ext.ACF != nil {
+		_ = a.Ext.ACF.Close()
 	}
 }
 

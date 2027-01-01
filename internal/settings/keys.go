@@ -27,6 +27,7 @@ const (
 	KeyJackett       = "jackett"
 	KeyRutracker     = "rutracker"
 	KeyFlaresolverr  = "flaresolverr"
+	KeyACF           = "acf"
 	KeyDownloadWatch = "download_watch"
 	KeyPersonality   = "personality"
 	KeyOpds          = "opds"
@@ -489,6 +490,28 @@ type FlareSolverr struct {
 }
 
 func DefaultFlaresolverr() FlareSolverr { return FlareSolverr{AllowPrivate: true} }
+
+// ACF configures the built-in acf solver (internal/integrations/acf): an
+// in-process Cloudflare-style challenge solver — embedded goja JS first, a
+// real Chrome over DevTools and an OpenAI-compatible LLM as backup — that the
+// web fetch ladder reaches for when a page answers like a wall. Cookies,
+// cf_clearance tokens and solve attempts are kept in the atlas database (the
+// acf Store implemented over the main PostgreSQL pool), so a cleared host is
+// reused by every web_* tool until its clearance expires. On by default:
+// goja needs nothing external, and the ladder only reaches for the solver
+// when a wall is actually there.
+type ACF struct {
+	Disabled     bool     `json:"disabled"`      // take the solver out of the fetch ladder entirely
+	Engines      []string `json:"engines"`       // goja, cdp, llm in order; empty = auto (goja → cdp → llm)
+	UserAgent    string   `json:"user_agent"`    // empty = the web panel's user agent, else acf's default; the clearance is UA-bound
+	ClearanceTTL int      `json:"clearance_ttl"` // seconds; 0 → 3600 (the fallback TTL when Set-Cookie carries no expiry)
+	SolveTimeout int      `json:"solve_timeout"` // seconds; 0 → 45 (the goja engine's budget)
+	CDPTimeout   int      `json:"cdp_timeout"`   // seconds; 0 → 40 (the cdp engine's budget)
+	CDPURL       string   `json:"cdp_url"`       // DevTools endpoint for the cdp engine; empty = the browser panel's remote URL, else 127.0.0.1:9222
+	LLMBaseURL   string   `json:"llm_url"`       // OpenAI-compatible base (…/v1) for the llm engine; empty = that engine off
+	LLMModel     string   `json:"llm_model"`     // model name the llm engine asks for
+	LLMKey       string   `json:"llm_key"`       // bearer key for the llm endpoint
+}
 
 // DownloadWatch configures the download watcher (the synology package's Watcher): poll Download
 // Station for tasks that finished downloading, notify, and with MovesEnabled move each finished

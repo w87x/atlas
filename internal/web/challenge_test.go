@@ -47,7 +47,7 @@ func TestBare403TriesTheBrowserBeforeArchive(t *testing.T) {
 	}))
 	defer archive.Close()
 	fr := &fakeRenderer{body: "<html><body>the real page, fetched like a person</body></html>"}
-	f := &Fetcher{Settings: st, AllowPrivate: true, ArchiveBase: archive.URL, Browser: fr}
+	f := &Fetcher{Settings: st, AllowPrivate: true, ArchiveBase: archive.URL, Browser: fr, FlareProbeURL: deadProbe()}
 
 	p, err := f.Fetch(context.Background(), site.URL+"/item", "auto", "", 0)
 	if err != nil || p.Via != "browser" || !strings.Contains(p.Body, "fetched like a person") {
@@ -76,7 +76,7 @@ func TestChallengeAt200EscalatesToTheBrowser(t *testing.T) {
 	}))
 	defer site.Close()
 	fr := &fakeRenderer{body: "<html><body>the content behind the shell</body></html>"}
-	f := &Fetcher{Settings: st, AllowPrivate: true, Browser: fr}
+	f := &Fetcher{Settings: st, AllowPrivate: true, Browser: fr, FlareProbeURL: deadProbe()}
 
 	p, err := f.Fetch(context.Background(), site.URL+"/page", "auto", "", 0)
 	if err != nil || p.Via != "browser" || !strings.Contains(p.Body, "behind the shell") {
@@ -106,7 +106,7 @@ func TestBrowserStillBlockedFallsToArchive(t *testing.T) {
 	}))
 	defer archive.Close()
 	fr := &fakeRenderer{body: "<html><body>Please verify you are human by completing the check below.</body></html>"}
-	f := &Fetcher{Settings: st, AllowPrivate: true, ArchiveBase: archive.URL, Browser: fr}
+	f := &Fetcher{Settings: st, AllowPrivate: true, ArchiveBase: archive.URL, Browser: fr, FlareProbeURL: deadProbe()}
 
 	p, err := f.Fetch(context.Background(), site.URL+"/item", "auto", "", 0)
 	if err != nil || p.Via != "archive" || !strings.Contains(p.Body, "archive remembers it") {

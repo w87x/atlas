@@ -27,6 +27,33 @@ type Renderer interface {
 	Available() bool
 }
 
+// Solver passes the challenges in front of a URL and returns the page it
+// clears to (implemented by internal/integrations/acf, which drives the acf
+// library). The web package keeps its own result type so the dependency
+// points the other way, exactly as with Renderer: the solver does the
+// fetching, the fetcher turns what comes back into a Page — charset decoding
+// included.
+type Solver interface {
+	Solve(ctx context.Context, rawURL string) (*Solved, error)
+	// Available reports whether the solver may run at all (wired and not
+	// disabled in settings): the goja engine needs nothing external, so a
+	// wired solver is always available.
+	Available(ctx context.Context) bool
+}
+
+// Solved is the result of a Solver call: the page a challenge cleared to,
+// plus what the solver did to get there.
+type Solved struct {
+	FinalURL    string
+	Status      int
+	ContentType string
+	Body        []byte // the raw body; the fetcher decodes it
+	Cleared     bool   // a challenge was solved (or a cached clearance was valid)
+	FromCache   bool   // a stored clearance still verified on a fresh fetch
+	Engine      string // goja | cdp | llm | cache | "" when nothing was needed
+	Trail       []string
+}
+
 type Page struct {
 	URL               string
 	FinalURL          string
@@ -34,9 +61,10 @@ type Page struct {
 	ContentType       string
 	Body              string // raw body (HTML or text)
 	Rendered          bool   // came from the browser
-	Via               string // http | flare | browser | archive: how it was fetched
+	Via               string // http | flare | acf | browser | archive: how it was fetched
 	Learned           bool   // the method was chosen because it worked for this site before
 	WallNote          string // a blocked page: what was tried and what the wall looked like
+	Engine            string // the solver's engine when Via is acf (goja | cdp | llm | cache)
 	ArchiveSource     string
 	ArchiveTimestamp  string
 	ArchiveCollection string
@@ -44,8 +72,12 @@ type Page struct {
 }
 
 type Fetcher struct {
-	Settings             *settings.Store
-	Browser              Renderer
+	Settings *settings.Store
+	Browser  Renderer
+	// Solver passes Cloudflare-style challenges for the auto ladder and the
+	// render=acf lane (implemented by internal/integrations/acf). Nil (tests,
+	// or no wiring) keeps the ladder exactly as it was.
+	Solver               Solver
 	AllowPrivate         bool   // tests / advanced users; also settings.Web.AllowPrivate
 	ArchiveBase          string // wayback mirror for the blocked-page fallback (tests override)
 	ArquivoBase          string // Arquivo.pt base (tests override)
@@ -110,8 +142,9 @@ func checkURL(raw string) (*url.URL, error) {
 
 func (f *Fetcher) allowPrivate(cfg settings.Web) bool { return f.AllowPrivate || cfg.AllowPrivate }
 
-// Fetch retrieves a page. mode: "auto" (HTTP, escalating to FlareSolverr/browser when the
-// page looks blocked or client-rendered), "http" or "browser".
+// Fetch retrieves a page. mode: "auto" (HTTP, escalating to the acf solver,
+// FlareSolverr or the browser when the page looks blocked or client-rendered),
+// "http", "browser", "flare" or "acf".
 func (f *Fetcher) Fetch(ctx context.Context, raw, mode, waitSel string, wait time.Duration) (*Page, error) {
 	u, err := checkURL(raw)
 	if err != nil {
@@ -149,6 +182,13 @@ func (f *Fetcher) Fetch(ctx context.Context, raw, mode, waitSel string, wait tim
 		}
 		return nil, errors.New("FlareSolverr is not reachable: set its URL in Settings → Web (the default bind is http://127.0.0.1:8191) — or start its container, and Atlas will find it there automatically")
 	}
+	if mode == "acf" {
+		// the explicit solver lane, same honest-error rule as flare
+		if f.Solver != nil && f.Solver.Available(ctx) {
+			return f.viaACF(ctx, u.String())
+		}
+		return nil, errors.New("the acf solver is not available: it is wired by the app, and Settings → Integrations (acf) can take it out — put it back there, or use render=auto")
+	}
 	if mode == "http" {
 		return f.viaHTTP(ctx, u, cfg)
 	}
@@ -162,6 +202,10 @@ func (f *Fetcher) Fetch(ctx context.Context, raw, mode, waitSel string, wait tim
 			if fu := f.resolveFlare(ctx, cfg); fu != "" { // the setting, or the default bind a container owns
 				cfg.FlareSolverrURL = fu
 				p, err = f.viaFlare(ctx, cfg, u.String())
+			}
+		case "acf":
+			if f.Solver != nil && f.Solver.Available(ctx) {
+				p, err = f.viaACF(ctx, u.String())
 			}
 		case "browser":
 			if f.Browser != nil && f.Browser.Available() {
@@ -179,13 +223,13 @@ func (f *Fetcher) Fetch(ctx context.Context, raw, mode, waitSel string, wait tim
 	}
 	page, err := f.fetchAuto(ctx, u, cfg, waitSel, wait)
 	if err == nil && page != nil && page.Status/100 == 2 {
-		f.learn(ctx, u.Hostname(), map[string]string{"flare": "flare", "browser": "browser"}[page.Via])
+		f.learn(ctx, u.Hostname(), map[string]string{"flare": "flare", "acf": "acf", "browser": "browser"}[page.Via])
 	}
 	return page, err
 }
 
-// fetchAuto is the default route: plain HTTP, escalating to FlareSolverr or the browser when the page is blocked
-// or needs JavaScript.
+// fetchAuto is the default route: plain HTTP, escalating to the acf solver,
+// FlareSolverr or the browser when the page is blocked or needs JavaScript.
 func (f *Fetcher) fetchAuto(ctx context.Context, u *url.URL, cfg settings.Web, waitSel string, wait time.Duration) (*Page, error) {
 	page, herr := f.viaHTTP(ctx, u, cfg)
 	// A wall is a wall however it answers. DataDome, Akamai, PerimeterX and friends often refuse
@@ -201,6 +245,21 @@ func (f *Fetcher) fetchAuto(ctx context.Context, u *url.URL, cfg settings.Web, w
 	// instead of grinding six scripts against it.
 	var tried []string
 	if blocked || challenge {
+		// acf first: the in-process solver with its own clearance cache — a solved host costs one
+		// HTTP request next time, and its engine chain (goja → cdp → llm) attacks the challenge
+		// without a second browser. FlareSolverr and the browser stay behind it for the walls acf
+		// does not pass.
+		if f.Solver != nil && f.Solver.Available(ctx) {
+			p, err := f.viaACF(ctx, u.String())
+			switch {
+			case err != nil:
+				tried = append(tried, "acf failed: "+briefErr(err))
+			case LooksLikeChallenge(p.Body): // the solver answered with another shell: it did not pass
+				tried = append(tried, "acf came back with another challenge shell")
+			default:
+				return p, nil
+			}
+		}
 		if fu := f.resolveFlare(ctx, cfg); fu != "" {
 			cfg.FlareSolverrURL = fu
 			p, err := f.viaFlare(ctx, cfg, u.String())
@@ -455,6 +514,26 @@ func (f *Fetcher) viaFlare(ctx context.Context, cfg settings.Web, target string)
 		return nil, fmt.Errorf("flaresolverr: %s", r.Message)
 	}
 	return &Page{URL: target, FinalURL: r.Solution.URL, Status: r.Solution.Status, ContentType: "text/html", Body: r.Solution.Response, Rendered: true, Via: "flare"}, nil
+}
+
+// viaACF fetches target through the acf solver: the engine chain (goja → cdp →
+// llm) passes whatever challenge stands in front, the clearance cache in the
+// atlas database makes the next visit of the same host a single request, and
+// what comes back is decoded exactly like any other body. Engine is kept for
+// the head note — the page can say it was fetched by acf via goja, not merely
+// "rendered".
+func (f *Fetcher) viaACF(ctx context.Context, target string) (*Page, error) {
+	s, err := f.Solver.Solve(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	ct := s.ContentType
+	page := &Page{
+		URL: target, FinalURL: s.FinalURL, Status: s.Status,
+		ContentType: ct, Body: decodeBody(s.Body, ct),
+		Rendered: s.Engine != "", Via: "acf", Engine: s.Engine,
+	}
+	return page, nil
 }
 
 // decodeBody converts the body to UTF-8 using the declared charset (header, BOM or <meta>), so

@@ -59,6 +59,7 @@
   let jac = $state({ url: '', api_key: '', timeout_seconds: 0, indexer_timeout_seconds: 0, allow_private: true });
   let rut = $state({ base_url: '', username: '', password: '', timeout_seconds: 0, allow_private: false });
   let fsolv = $state({ url: '', timeout_seconds: 0, allow_private: true });
+  let acfS = $state({ disabled: false, engines: '', user_agent: '', clearance_ttl: 0, solve_timeout: 0, cdp_timeout: 0, cdp_url: '', llm_url: '', llm_model: '', llm_key: '' });
   let opds = $state({ url: '', username: '', password: '', insecure_tls: false, allow_private: true, timeout_seconds: 20 });
   // secret cards: named credentials the agent references (secret:<name>) but never sees. The list
   // RPC is masked by construction — a Card carries no value — so the UI cannot show one either;
@@ -138,6 +139,7 @@
       loadSetting('jackett', jac).then((v) => (jac = v));
       loadSetting('rutracker', rut).then((v) => (rut = v));
       loadSetting('flaresolverr', fsolv).then((v) => (fsolv = v));
+      loadSetting('acf', acfS).then((v) => { v.engines = (v.engines || []).join(', '); acfS = v; });
       loadSetting('opds', opds).then((v) => (opds = v));
       loadSetting('lastfm', lfm).then((v) => (lfm = v));
       loadSetting('download_watch', dw).then((v) => {
@@ -330,6 +332,10 @@
   async function saveJac() { await saveSetting('jackett', jac, 'Jackett settings saved'); }
   async function saveRut() { await saveSetting('rutracker', rut, 'Rutracker settings saved'); }
   async function saveFs() { await saveSetting('flaresolverr', fsolv, 'FlareSolverr settings saved'); }
+  async function saveAcf() {
+    const payload = { ...acfS, engines: acfS.engines.split(',').map((s) => s.trim()).filter(Boolean) };
+    await saveSetting('acf', payload, 'acf settings saved');
+  }
   async function saveOpds() { await saveSetting('opds', opds, 'OPDS settings saved'); }
   async function saveLfm() { await saveSetting('lastfm', lfm, 'Last.fm settings saved'); }
   async function saveDw() { await saveSetting('download_watch', dw, 'Download watcher settings saved'); }
@@ -644,6 +650,23 @@
             <Switch bind:checked={fsolv.allow_private} label="allow LAN addresses" />
             <div class="row"><Button variant="primary" onclick={saveFs}>Save</Button></div>
             <div class="sm mute">When a site (rutracker today) answers with a Cloudflare or DDoS-Guard challenge, the solver clears it in a real browser and the request continues with the cleared cookies. Solve happens only on a challenge — normal requests stay direct and fast. Run it on your LAN; do not expose it to the internet.</div>
+          </Panel>
+          <Panel title="acf — Cloudflare bypass (built-in)">
+            <Switch bind:checked={acfS.disabled} label="disabled (take the solver out of the web_fetch ladder)" />
+            <Field label="Engine chain" hint="comma list, empty = auto: goja (embedded JS, always on) → cdp (Chrome DevTools) → llm (OpenAI-compatible endpoint)"><Input bind:value={acfS.engines} mono placeholder="auto" /></Field>
+            <Field label="User agent" hint="empty = the web_fetch user agent, else acf's default. The stored clearance is bound to it."><Input bind:value={acfS.user_agent} mono /></Field>
+            <div class="two">
+              <Field label="Clearance TTL (s)" hint="0 = 3600"><NumberInput bind:value={acfS.clearance_ttl} min={0} max={86400} step={300} /></Field>
+              <Field label="Goja budget (s)" hint="0 = 45"><NumberInput bind:value={acfS.solve_timeout} min={5} max={300} step={5} /></Field>
+            </div>
+            <Field label="DevTools URL" hint="cdp engine: empty = the browser panel's remote URL, else 127.0.0.1:9222"><Input bind:value={acfS.cdp_url} mono placeholder="http://127.0.0.1:9222" /></Field>
+            <Field label="LLM endpoint" hint="llm engine: OpenAI-compatible base (…/v1); empty = that engine off, e.g. http://127.0.0.1:11434/v1 for Ollama"><Input bind:value={acfS.llm_url} mono /></Field>
+            <div class="two">
+              <Field label="LLM model"><Input bind:value={acfS.llm_model} mono /></Field>
+              <Field label="LLM key"><Input type="password" bind:value={acfS.llm_key} /></Field>
+            </div>
+            <div class="row"><Button variant="primary" onclick={saveAcf}>Save</Button></div>
+            <div class="sm mute">The built-in solver the web_fetch ladder tries first when a site answers like a wall: embedded JS (goja), then a real Chrome over DevTools, then a local LLM. Cookies, cf_clearance tokens and solve attempts live in the atlas database — a cleared host is reused by every web_* tool until its clearance expires, and the cf_cache tool lists and clears it.</div>
           </Panel>
           <!-- one service, one override: an empty URL inherits the web_fetch setting, then the
                default bind a running container answers on — zero configuration to start with -->
