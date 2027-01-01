@@ -82,7 +82,7 @@ func httpProxyFunc() func(*http.Request) (*url.URL, error) {
 
 // proxyIPs returns the addresses an environment proxy makes the transport dial. When a proxy is
 // in play the TCP connection goes to the PROXY, not the request's target — and a LAN proxy
-// (10.x, 192.168.x, a loopback FlareSolverr…) is a private address the dial-time guard would
+// (10.x, 192.168.x, a loopback solver…) is a private address the dial-time guard would
 // refuse, killing every request on networks whose only egress is that proxy. Exempting the
 // proxy's own address gives up nothing the guard was protecting: where a proxied request
 // ultimately goes is decided by the proxy and was never visible to the dialer anyway, while

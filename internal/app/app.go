@@ -37,7 +37,7 @@ import (
 // (see .github/workflows/release.yml); a plain `go build` keeps this default. The number is
 // bumped as we build: a shipped feature round bumps the minor, a fix round the patch — the
 // status bar shows it, so what is running is always one glance away.
-var Version = "0.44.0"
+var Version = "0.45.0"
 
 type App struct {
 	Cfg *config.Config
@@ -380,7 +380,7 @@ func (a *App) MemoryDigest(ctx context.Context, cfg settings.Memory, force bool)
 }
 
 // HarvestBookmarks bookmarks pages the agents visited (see harvest.Bookmarks); pages a plain fetch cannot read are
-// handed to an agent that can use the acf solver, FlareSolverr and browser fallbacks.
+// handed to an agent that can use the acf solver and browser fallbacks.
 func (a *App) HarvestBookmarks(ctx context.Context) (int, error) {
 	return harvest.Bookmarks(ctx, a.DB.Pool, a.LLM, a.Settings, func(ctx context.Context, title, input string) error {
 		_, err := a.Engine.Enqueue(ctx, tasks.Task{FromKind: "system", FromName: "bookmark harvest", ToAgent: "Atlas", Title: title, Input: input})

@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
-	cf "github.com/w87x/acf"
 	"github.com/jackc/pgx/v5/pgxpool"
+	cf "github.com/w87x/acf"
 
 	"atlas/internal/settings"
 	"atlas/internal/web"
@@ -28,6 +29,10 @@ import (
 type Service struct {
 	Pool     *pgxpool.Pool
 	Settings *settings.Store
+	// DataDir anchors the cdp engine's persistent chrome profile (its
+	// user-data-dir), so the browser's own reputation accumulates across
+	// solves instead of being wiped every run. Empty = the acf default.
+	DataDir string
 
 	// Logf receives the solver's log output (level, source "acf", message).
 	// Nil → the acf default (stderr).
@@ -148,18 +153,25 @@ func (s *Service) clientFor(ctx context.Context) (*cf.Client, error) {
 	if s.store == nil {
 		s.store = NewPostgresStore(s.Pool)
 	}
+	profileDir := ""
+	if s.DataDir != "" {
+		profileDir = filepath.Join(s.DataDir, "acf-profile")
+	}
 	cc := cf.Config{
-		Store:        s.store,
-		UserAgent:    firstNonEmpty(ac.UserAgent, w.UserAgent),
-		EngineOrder:  ac.Engines,
-		CDPURL:       firstNonEmpty(ac.CDPURL, br.RemoteURL),
-		Browser:      br.ChromeBin,
-		LLMBaseURL:   ac.LLMBaseURL,
-		LLMModel:     ac.LLMModel,
-		LLMKey:       ac.LLMKey,
-		ClearanceTTL: secs(ac.ClearanceTTL, cf.DefaultClearanceTTL),
-		SolveTimeout: secs(ac.SolveTimeout, cf.DefaultSolveTimeout),
-		CDPTimeout:   secs(ac.CDPTimeout, cf.DefaultCDPTimeout),
+		Store:             s.store,
+		UserAgent:         firstNonEmpty(ac.UserAgent, w.UserAgent),
+		EngineOrder:       ac.Engines,
+		CDPURL:            firstNonEmpty(ac.CDPURL, br.RemoteURL),
+		Browser:           br.ChromeBin,
+		BrowserProfileDir: profileDir,
+		LLMBaseURL:        ac.LLMBaseURL,
+		LLMModel:          ac.LLMModel,
+		LLMKey:            ac.LLMKey,
+		SolverURL:         ac.SolverURL,
+		SolverKey:         ac.SolverKey,
+		ClearanceTTL:      secs(ac.ClearanceTTL, cf.DefaultClearanceTTL),
+		SolveTimeout:      secs(ac.SolveTimeout, cf.DefaultSolveTimeout),
+		CDPTimeout:        secs(ac.CDPTimeout, cf.DefaultCDPTimeout),
 	}
 	if s.Logf != nil {
 		cc.Logger = slog.New(logfHandler{s.Logf})

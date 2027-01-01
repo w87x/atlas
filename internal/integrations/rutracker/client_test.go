@@ -19,7 +19,6 @@ import (
 
 	"golang.org/x/text/encoding/charmap"
 
-	"atlas/internal/integrations/flaresolverr"
 	"atlas/internal/linkstore"
 	"atlas/internal/settings"
 	"atlas/internal/testutil"
@@ -355,7 +354,7 @@ func (f *fixture) reqsOf(suffix string) []fakeReq {
 	return out
 }
 
-// stubSolver stands in for *flaresolverr.Service: it counts what it was asked
+// stubSolver stands in for a ChallengeSolver: it counts what it was asked
 // to solve and hands back the fixed clearance pair the fake tracker accepts
 // (fakeRutracker.enableChallenge sets the same pair on its side).
 type stubSolver struct {
@@ -364,15 +363,15 @@ type stubSolver struct {
 	err    error // when set, returned instead of a solution
 }
 
-func (s *stubSolver) Solve(ctx context.Context, rawURL string) (flaresolverr.Solution, error) {
+func (s *stubSolver) Solve(ctx context.Context, rawURL string) (Solution, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.solved = append(s.solved, rawURL)
 	if s.err != nil {
-		return flaresolverr.Solution{}, s.err
+		return Solution{}, s.err
 	}
-	return flaresolverr.Solution{
-		Cookies: []flaresolverr.Cookie{{Name: "cf_clearance", Value: "clear-stub"}},
+	return Solution{
+		Cookies: []SolutionCookie{{Name: "cf_clearance", Value: "clear-stub"}},
 		UA:      "Mozilla/5.0 (stub solver)",
 	}, nil
 }
@@ -787,8 +786,7 @@ func TestFetchSolvesChallengeOnce(t *testing.T) {
 }
 
 // A challenge with no solver wired is an honest dead end that names both
-// facts: the site demanded a Cloudflare challenge, and FlareSolverr is not
-// configured.
+// facts: the site demanded a Cloudflare challenge, and no solver is wired.
 func TestChallengeWithoutSolverNamesBothFacts(t *testing.T) {
 	f := newFixture(t)
 	f.fake.enableChallenge("tracker") // challenge mode on, no Solver wired
@@ -796,7 +794,7 @@ func TestChallengeWithoutSolverNamesBothFacts(t *testing.T) {
 	if err == nil {
 		t.Fatal("want an error when a challenge cannot be solved")
 	}
-	for _, want := range []string{"Cloudflare", "not configured"} {
+	for _, want := range []string{"Cloudflare", "no challenge solver"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("the error must mention %q: %v", want, err)
 		}
@@ -808,7 +806,7 @@ func TestChallengeWithoutSolverNamesBothFacts(t *testing.T) {
 func TestChallengeWithFailingSolverSurfacesItsError(t *testing.T) {
 	f := newFixture(t)
 	stub := f.withChallenge("tracker")
-	stub.err = errors.New("FlareSolverr is not configured — Settings → Integrations.")
+	stub.err = errors.New("the solver is not configured — Settings → Integrations.")
 	_, err := f.svc.search(context.Background(), SearchQuery{Query: "ubuntu"})
 	if err == nil {
 		t.Fatal("want an error when the solver fails")
@@ -826,7 +824,7 @@ func TestChallengeSurvivingSolveIsHonest(t *testing.T) {
 	f.withChallenge("tracker")
 	f.fake.cfValue = "never-matches" // the clearance can never validate
 	_, err := f.svc.search(context.Background(), SearchQuery{Query: "ubuntu"})
-	if err == nil || !strings.Contains(err.Error(), "even after one FlareSolverr solve") {
+	if err == nil || !strings.Contains(err.Error(), "even after one solve") {
 		t.Fatalf("want the honest one-solve-tried error, got %v", err)
 	}
 }

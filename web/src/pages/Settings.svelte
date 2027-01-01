@@ -58,8 +58,7 @@
   let syn = $state({ url: '', account: '', password: '', volume: 'volume1', webdav_url: '', insecure_tls: true, allow_private: true, timeout_seconds: 30 });
   let jac = $state({ url: '', api_key: '', timeout_seconds: 0, indexer_timeout_seconds: 0, allow_private: true });
   let rut = $state({ base_url: '', username: '', password: '', timeout_seconds: 0, allow_private: false });
-  let fsolv = $state({ url: '', timeout_seconds: 0, allow_private: true });
-  let acfS = $state({ disabled: false, engines: '', user_agent: '', clearance_ttl: 0, solve_timeout: 0, cdp_timeout: 0, cdp_url: '', llm_url: '', llm_model: '', llm_key: '' });
+  let acfS = $state({ disabled: false, engines: '', user_agent: '', clearance_ttl: 0, solve_timeout: 0, cdp_timeout: 0, cdp_url: '', llm_url: '', llm_model: '', llm_key: '', solver_url: '', solver_key: '' });
   let opds = $state({ url: '', username: '', password: '', insecure_tls: false, allow_private: true, timeout_seconds: 20 });
   // secret cards: named credentials the agent references (secret:<name>) but never sees. The list
   // RPC is masked by construction — a Card carries no value — so the UI cannot show one either;
@@ -138,7 +137,6 @@
       loadSetting('synology', syn).then((v) => (syn = v));
       loadSetting('jackett', jac).then((v) => (jac = v));
       loadSetting('rutracker', rut).then((v) => (rut = v));
-      loadSetting('flaresolverr', fsolv).then((v) => (fsolv = v));
       loadSetting('acf', acfS).then((v) => { v.engines = (v.engines || []).join(', '); acfS = v; });
       loadSetting('opds', opds).then((v) => (opds = v));
       loadSetting('lastfm', lfm).then((v) => (lfm = v));
@@ -233,7 +231,7 @@
   const listModelOpts = $derived(models.filter((m) => m.kind === (lst?.kind || 'chat')).map((m) => ({ value: m.name, label: m.name })));
 
   // ── web ──
-  let web = $state({ search_order: [], tavily_key: '', yandex_key: '', yandex_folder: '', yandex_region: '', anysearch_key: '', anysearch_url: '', flaresolverr_url: '', translate_key: '', user_agent: '', allow_private: false, guard_off: false, guard_model_off: false });
+  let web = $state({ search_order: [], tavily_key: '', yandex_key: '', yandex_folder: '', yandex_region: '', anysearch_key: '', anysearch_url: '', translate_key: '', user_agent: '', allow_private: false, guard_off: false, guard_model_off: false });
   let wprov = $state([]);
   let wq = $state('');
   let wres = $state(null);
@@ -331,7 +329,6 @@
   async function saveSyn() { await saveSetting('synology', syn, 'Synology settings saved'); }
   async function saveJac() { await saveSetting('jackett', jac, 'Jackett settings saved'); }
   async function saveRut() { await saveSetting('rutracker', rut, 'Rutracker settings saved'); }
-  async function saveFs() { await saveSetting('flaresolverr', fsolv, 'FlareSolverr settings saved'); }
   async function saveAcf() {
     const payload = { ...acfS, engines: acfS.engines.split(',').map((s) => s.trim()).filter(Boolean) };
     await saveSetting('acf', payload, 'acf settings saved');
@@ -524,7 +521,6 @@
           <Field label="API key"><Input type="password" bind:value={web.tavily_key} /></Field>
         </Panel>
         <Panel title="Fetching & extraction">
-          <Field label="FlareSolverr URL" hint="solves anti-bot walls for web_fetch (optional; empty = use the default http://127.0.0.1:8191 automatically when its container is running)"><Input bind:value={web.flaresolverr_url} placeholder="http://127.0.0.1:8191" /></Field>
           <Field label="User agent" hint="empty = a current Safari UA"><Input bind:value={web.user_agent} /></Field>
           <Switch bind:checked={web.allow_private} label="allow fetching localhost / LAN addresses" tone="attn" />
           <Switch checked={!web.guard_off} onchange={(v) => (web.guard_off = !v)} label="guard web searches: cut private details (addresses, emails, keys) out of a query, refuse repeats and runaway search runs" />
@@ -644,16 +640,9 @@
             <div class="row"><Button variant="primary" onclick={saveRut}>Save</Button></div>
             <div class="sm mute">Enables the rutracker_search and rutracker_fetch tools. Login is a forum session kept in-process; a fetched torrent turns into a magnet staged as a t: token for ds_add, so the tracker passkey never shows in chat.</div>
           </Panel>
-          <Panel title="FlareSolverr — Cloudflare bypass">
-            <Field label="URL" hint="explicit override; empty = the web_fetch setting, or http://127.0.0.1:8191 auto-detected when its container is running"><Input bind:value={fsolv.url} mono placeholder="http://127.0.0.1:8191" /></Field>
-            <Field label="Solve timeout (s)" hint="0 = 60; passed to the solver as maxTimeout"><NumberInput bind:value={fsolv.timeout_seconds} min={10} max={300} step={10} /></Field>
-            <Switch bind:checked={fsolv.allow_private} label="allow LAN addresses" />
-            <div class="row"><Button variant="primary" onclick={saveFs}>Save</Button></div>
-            <div class="sm mute">When a site (rutracker today) answers with a Cloudflare or DDoS-Guard challenge, the solver clears it in a real browser and the request continues with the cleared cookies. Solve happens only on a challenge — normal requests stay direct and fast. Run it on your LAN; do not expose it to the internet.</div>
-          </Panel>
-          <Panel title="acf — Cloudflare bypass (built-in)">
+          <Panel title="acf — challenge-wall solver (built-in)">
             <Switch bind:checked={acfS.disabled} label="disabled (take the solver out of the web_fetch ladder)" />
-            <Field label="Engine chain" hint="comma list, empty = auto: goja (embedded JS, always on) → cdp (Chrome DevTools) → llm (OpenAI-compatible endpoint)"><Input bind:value={acfS.engines} mono placeholder="auto" /></Field>
+            <Field label="Engine chain" hint="comma list, empty = auto per wall kind: goja (embedded JS, always on) → cdp (Chrome DevTools) → llm (OpenAI-compatible endpoint); vendor walls add the firewall (Qrator) / ddosguard engines in front"><Input bind:value={acfS.engines} mono placeholder="auto" /></Field>
             <Field label="User agent" hint="empty = the web_fetch user agent, else acf's default. The stored clearance is bound to it."><Input bind:value={acfS.user_agent} mono /></Field>
             <div class="two">
               <Field label="Clearance TTL (s)" hint="0 = 3600"><NumberInput bind:value={acfS.clearance_ttl} min={0} max={86400} step={300} /></Field>
@@ -665,8 +654,10 @@
               <Field label="LLM model"><Input bind:value={acfS.llm_model} mono /></Field>
               <Field label="LLM key"><Input type="password" bind:value={acfS.llm_key} /></Field>
             </div>
+            <Field label="Solver URL" hint="firewall engine: CapSolver-compatible base for the geeTest / hCaptcha rungs (Avito and friends); empty = those rungs off"><Input bind:value={acfS.solver_url} mono placeholder="https://api.capsolver.com" /></Field>
+            <Field label="Solver key"><Input type="password" bind:value={acfS.solver_key} /></Field>
             <div class="row"><Button variant="primary" onclick={saveAcf}>Save</Button></div>
-            <div class="sm mute">The built-in solver the web_fetch ladder tries first when a site answers like a wall: embedded JS (goja), then a real Chrome over DevTools, then a local LLM. Cookies, cf_clearance tokens and solve attempts live in the atlas database — a cleared host is reused by every web_* tool until its clearance expires, and the cf_cache tool lists and clears it.</div>
+            <div class="sm mute">The built-in solver the web_fetch ladder tries first when a site answers like a wall: embedded JS (goja) for Cloudflare, the protocol engines (firewall, ddosguard) for Qrator and DDoS-Guard walls, then a real Chrome over DevTools, then a local LLM. Cookies, clearance tokens and solve attempts live in the atlas database — a cleared host is reused by every web_* tool until its clearance expires, and the cf_cache tool lists and clears it.</div>
           </Panel>
           <!-- one service, one override: an empty URL inherits the web_fetch setting, then the
                default bind a running container answers on — zero configuration to start with -->

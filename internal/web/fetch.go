@@ -3,7 +3,6 @@ package web
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -50,7 +49,7 @@ type Solved struct {
 	Body        []byte // the raw body; the fetcher decodes it
 	Cleared     bool   // a challenge was solved (or a cached clearance was valid)
 	FromCache   bool   // a stored clearance still verified on a fresh fetch
-	Engine      string // goja | cdp | llm | cache | "" when nothing was needed
+	Engine      string // goja | firewall | ddosguard | cdp | llm | cache | "" when nothing was needed
 	Trail       []string
 }
 
@@ -61,10 +60,11 @@ type Page struct {
 	ContentType       string
 	Body              string // raw body (HTML or text)
 	Rendered          bool   // came from the browser
-	Via               string // http | flare | acf | browser | archive: how it was fetched
+	Via               string // http | acf | browser | archive: how it was fetched
 	Learned           bool   // the method was chosen because it worked for this site before
 	WallNote          string // a blocked page: what was tried and what the wall looked like
-	Engine            string // the solver's engine when Via is acf (goja | cdp | llm | cache)
+	Engine            string // the solver's engine when Via is acf (goja | firewall | ddosguard | cdp | llm | cache)
+	Cleared           bool   // the solver cleared a wall to get here (Via acf)
 	ArchiveSource     string
 	ArchiveTimestamp  string
 	ArchiveCollection string
@@ -74,26 +74,21 @@ type Page struct {
 type Fetcher struct {
 	Settings *settings.Store
 	Browser  Renderer
-	// Solver passes Cloudflare-style challenges for the auto ladder and the
-	// render=acf lane (implemented by internal/integrations/acf). Nil (tests,
-	// or no wiring) keeps the ladder exactly as it was.
+	// Solver passes challenge walls for the auto ladder and the render=acf
+	// lane (implemented by internal/integrations/acf, which drives the acf
+	// library). Nil (tests, or no wiring) keeps the ladder exactly as it was.
 	Solver               Solver
 	AllowPrivate         bool   // tests / advanced users; also settings.Web.AllowPrivate
 	ArchiveBase          string // wayback mirror for the blocked-page fallback (tests override)
 	ArquivoBase          string // Arquivo.pt base (tests override)
 	CommonCrawlIndexBase string // test overrides
 	CommonCrawlDataBase  string
-	FlareProbeURL        string // tests override; the default is the FlareSolverr bind (see resolveFlare)
 
 	prefMu sync.Mutex
 	prefs  map[string]hostPref // host -> the fetch method that worked (see learn)
 
 	downMu sync.Mutex
 	down   map[string]time.Time // hostname -> when its DNS lookup last failed outright
-
-	flareMu      sync.Mutex
-	flareURL     string    // the auto-detected FlareSolverr base URL ("" while none was found)
-	flareProbeAt time.Time // when the default port was last probed
 }
 
 // hostDownCooldown: once a host's DNS lookup fails outright ("no such host"), skip it for this long instead
@@ -142,9 +137,9 @@ func checkURL(raw string) (*url.URL, error) {
 
 func (f *Fetcher) allowPrivate(cfg settings.Web) bool { return f.AllowPrivate || cfg.AllowPrivate }
 
-// Fetch retrieves a page. mode: "auto" (HTTP, escalating to the acf solver,
-// FlareSolverr or the browser when the page looks blocked or client-rendered),
-// "http", "browser", "flare" or "acf".
+// Fetch retrieves a page. mode: "auto" (HTTP, escalating to the acf solver
+// or the browser when the page looks blocked or client-rendered), "http",
+// "browser" or "acf".
 func (f *Fetcher) Fetch(ctx context.Context, raw, mode, waitSel string, wait time.Duration) (*Page, error) {
 	u, err := checkURL(raw)
 	if err != nil {
@@ -172,18 +167,10 @@ func (f *Fetcher) Fetch(ctx context.Context, raw, mode, waitSel string, wait tim
 	if mode == "browser" {
 		return f.viaBrowser(ctx, u.String(), waitSel, wait)
 	}
-	if mode == "flare" {
-		// render=flare is the explicit lane: the caller names the solver, and a solver that is
-		// neither configured nor running is a straight honest error — not a silent fallthrough
-		// that would hide the wiring problem behind the plain page it was meant to beat.
-		if fu := f.resolveFlare(ctx, cfg); fu != "" {
-			cfg.FlareSolverrURL = fu
-			return f.viaFlare(ctx, cfg, u.String())
-		}
-		return nil, errors.New("FlareSolverr is not reachable: set its URL in Settings → Web (the default bind is http://127.0.0.1:8191) — or start its container, and Atlas will find it there automatically")
-	}
 	if mode == "acf" {
-		// the explicit solver lane, same honest-error rule as flare
+		// the explicit solver lane: an unwired or disabled solver is a straight
+		// honest error — not a silent fallthrough that would hide the wiring
+		// problem behind the plain page it was meant to beat.
 		if f.Solver != nil && f.Solver.Available(ctx) {
 			return f.viaACF(ctx, u.String())
 		}
@@ -198,11 +185,6 @@ func (f *Fetcher) Fetch(ctx context.Context, raw, mode, waitSel string, wait tim
 		var p *Page
 		var err error
 		switch via {
-		case "flare":
-			if fu := f.resolveFlare(ctx, cfg); fu != "" { // the setting, or the default bind a container owns
-				cfg.FlareSolverrURL = fu
-				p, err = f.viaFlare(ctx, cfg, u.String())
-			}
 		case "acf":
 			if f.Solver != nil && f.Solver.Available(ctx) {
 				p, err = f.viaACF(ctx, u.String())
@@ -223,13 +205,13 @@ func (f *Fetcher) Fetch(ctx context.Context, raw, mode, waitSel string, wait tim
 	}
 	page, err := f.fetchAuto(ctx, u, cfg, waitSel, wait)
 	if err == nil && page != nil && page.Status/100 == 2 {
-		f.learn(ctx, u.Hostname(), map[string]string{"flare": "flare", "acf": "acf", "browser": "browser"}[page.Via])
+		f.learn(ctx, u.Hostname(), map[string]string{"acf": "acf", "browser": "browser"}[page.Via])
 	}
 	return page, err
 }
 
-// fetchAuto is the default route: plain HTTP, escalating to the acf solver,
-// FlareSolverr or the browser when the page is blocked or needs JavaScript.
+// fetchAuto is the default route: plain HTTP, escalating to the acf solver
+// or the browser when the page is blocked or needs JavaScript.
 func (f *Fetcher) fetchAuto(ctx context.Context, u *url.URL, cfg settings.Web, waitSel string, wait time.Duration) (*Page, error) {
 	page, herr := f.viaHTTP(ctx, u, cfg)
 	// A wall is a wall however it answers. DataDome, Akamai, PerimeterX and friends often refuse
@@ -241,14 +223,14 @@ func (f *Fetcher) fetchAuto(ctx context.Context, u *url.URL, cfg settings.Web, w
 	challenge := herr == nil && page.Status/100 == 2 && strings.Contains(page.ContentType, "html") && LooksLikeChallenge(page.Body)
 	needsJS := herr == nil && page.Status/100 == 2 && strings.Contains(page.ContentType, "html") && clientRendered(page.Body)
 	// tried records what the wall was answered with, so the page can name its own dead end when
-	// nothing worked — a model that reads "FlareSolverr not configured" goes around the wall
-	// instead of grinding six scripts against it.
+	// nothing worked — a model that reads the note goes around the wall instead of grinding six
+	// scripts against it.
 	var tried []string
 	if blocked || challenge {
 		// acf first: the in-process solver with its own clearance cache — a solved host costs one
-		// HTTP request next time, and its engine chain (goja → cdp → llm) attacks the challenge
-		// without a second browser. FlareSolverr and the browser stay behind it for the walls acf
-		// does not pass.
+		// HTTP request next time, and its engine chain (goja/firewall/ddosguard → cdp → llm)
+		// attacks the challenge without a second browser. The browser stays behind it for the
+		// walls acf does not pass.
 		if f.Solver != nil && f.Solver.Available(ctx) {
 			p, err := f.viaACF(ctx, u.String())
 			switch {
@@ -256,23 +238,11 @@ func (f *Fetcher) fetchAuto(ctx context.Context, u *url.URL, cfg settings.Web, w
 				tried = append(tried, "acf failed: "+briefErr(err))
 			case LooksLikeChallenge(p.Body): // the solver answered with another shell: it did not pass
 				tried = append(tried, "acf came back with another challenge shell")
+			case p.Status/100 != 2: // a bare 403/429/503 from the solver: the wall stood, markers or not
+				tried = append(tried, fmt.Sprintf("acf came back with HTTP %d", p.Status))
 			default:
 				return p, nil
 			}
-		}
-		if fu := f.resolveFlare(ctx, cfg); fu != "" {
-			cfg.FlareSolverrURL = fu
-			p, err := f.viaFlare(ctx, cfg, u.String())
-			switch {
-			case err != nil:
-				tried = append(tried, "FlareSolverr failed: "+briefErr(err))
-			case LooksLikeChallenge(p.Body): // the solver answered with another shell: it did not pass
-				tried = append(tried, "FlareSolverr came back with another challenge shell")
-			default:
-				return p, nil
-			}
-		} else {
-			tried = append(tried, "FlareSolverr not configured (Settings → Web — or just start its container: the default bind http://127.0.0.1:8191 is found automatically)")
 		}
 	}
 	if (herr != nil || blocked || challenge || needsJS) && f.Browser != nil && f.Browser.Available() {
@@ -287,9 +257,9 @@ func (f *Fetcher) fetchAuto(ctx context.Context, u *url.URL, cfg settings.Web, w
 	} else if blocked || challenge {
 		tried = append(tried, "no browser on this machine")
 	}
-	// a page that still looks hard-blocked after flare/browser: read its latest wayback snapshot
-	// instead — anti-bot walls deny the live site to us, not the memory of it. A bare 403/429/503
-	// counts here too: it was tried through the browser above, not skipped.
+	// a page that still looks hard-blocked after the solver/browser: read its latest wayback
+	// snapshot instead — anti-bot walls deny the live site to us, not the memory of it. A bare
+	// 403/429/503 counts here too: it was tried through the browser above, not skipped.
 	stillBlocked := herr != nil || (page != nil && (blocked || challenge || page.Status == 403 || page.Status == 404 || page.Status == 410 || page.Status == 429 || page.Status >= 500))
 	if stillBlocked && ctx.Err() == nil {
 		if p, err := f.autoArchive(ctx, cfg, u); err == nil && p != nil {
@@ -313,8 +283,10 @@ func (f *Fetcher) fetchAuto(ctx context.Context, u *url.URL, cfg settings.Web, w
 // behind Cloudflare and says so in its markup, and a contact form with a captcha is a real page,
 // so loose words like those must not judge a fetched page (they did: a browser render of a
 // perfectly good page was thrown away as "still blocked"). Every string below belongs to a
-// robot-check shell across vendors (Cloudflare, DataDome, PerimeterX and friends) and to
-// nothing a person would call the content they asked for.
+// robot-check shell across vendors (Cloudflare, DataDome, PerimeterX, Qrator, DDoS-Guard and
+// friends) and to nothing a person would call the content they asked for — the DDoS-Guard ones
+// are the id beacons every real wall must carry, not the brand name, so a page merely talking
+// about the vendors stays content.
 func LooksLikeChallenge(body string) bool {
 	l := strings.ToLower(body)
 	return strings.Contains(l, "just a moment") || // Cloudflare interstitial
@@ -328,7 +300,13 @@ func LooksLikeChallenge(body string) bool {
 		strings.Contains(l, "press & hold") || // PerimeterX press-and-hold
 		strings.Contains(l, "px-captcha") || // PerimeterX
 		strings.Contains(l, "datadome") ||
-		strings.Contains(l, "challenge-form") // DuckDuckGo anomaly shell
+		strings.Contains(l, "challenge-form") || // DuckDuckGo anomaly shell
+		strings.Contains(l, "js-firewall-form") || // Qrator captcha form (Avito and friends)
+		strings.Contains(l, "firewallcaptcha") || // Qrator captcha endpoints
+		strings.Contains(l, "доступ ограничен") || // Qrator's «Доступ ограничен» wall
+		strings.Contains(l, "ddos-guard/id") || // DDoS-Guard id beacon (site-relative path)
+		strings.Contains(l, "check.ddos-guard.net") || // DDoS-Guard id beacon (absolute URL)
+		strings.Contains(l, "ddos-guard/js-challenge") // DDoS-Guard challenge bundle
 }
 
 // briefErr keeps one line of an error for the wall note: the caller needs the reason, not the
@@ -449,79 +427,12 @@ func archiveTimestamp(raw string) string {
 	return ""
 }
 
-// viaFlare solves Cloudflare-style challenges through a FlareSolverr instance. The client is
-// netguard's (proxy-aware): a remote FlareSolverr behind an environment proxy stays reachable,
-// while a local one (127.0.0.1) is never sent through a proxy — Go's ProxyFromEnvironment keeps
-// loopback direct. Private addresses stay allowed: FlareSolverr usually runs on this host.
-// flareProbeTTL: how long one probe of the default FlareSolverr port is trusted, found or not. A
-// user who starts the container later gets picked up within this window; a refused dial is
-// practically free, but a hung port should not be re-dialled on every fetch either.
-const flareProbeTTL = 10 * time.Minute
-
-// resolveFlare returns the FlareSolverr base URL to use: the setting wins; empty means try the
-// well-known default bind (http://127.0.0.1:8191 — what every FlareSolverr container listens on)
-// with one cheap /health probe. This is what makes the connection first-class: a user who just
-// runs the container gets a working solver without ever learning that settings exist.
-func (f *Fetcher) resolveFlare(ctx context.Context, cfg settings.Web) string {
-	if cfg.FlareSolverrURL != "" {
-		return strings.TrimRight(cfg.FlareSolverrURL, "/")
-	}
-	f.flareMu.Lock()
-	defer f.flareMu.Unlock()
-	if f.flareURL != "" || time.Since(f.flareProbeAt) < flareProbeTTL {
-		return f.flareURL // a hit, or a fresh negative: trust it for the TTL
-	}
-	base := f.FlareProbeURL
-	if base == "" {
-		base = "http://127.0.0.1:8191"
-	}
-	c, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	f.flareProbeAt = time.Now()
-	req, _ := http.NewRequestWithContext(c, http.MethodGet, strings.TrimRight(base, "/")+"/health", nil)
-	resp, err := netguard.Client(true, 3*time.Second).Do(req)
-	if err == nil {
-		defer resp.Body.Close()
-		if resp.StatusCode/100 == 2 {
-			f.flareURL = strings.TrimRight(base, "/")
-		}
-	}
-	return f.flareURL
-}
-
-func (f *Fetcher) viaFlare(ctx context.Context, cfg settings.Web, target string) (*Page, error) {
-	body, _ := json.Marshal(map[string]any{"cmd": "request.get", "url": target, "maxTimeout": 60000})
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(cfg.FlareSolverrURL, "/")+"/v1", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := netguard.Client(true, 75*time.Second).Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	var r struct {
-		Status   string `json:"status"`
-		Message  string `json:"message"`
-		Solution struct {
-			URL      string `json:"url"`
-			Status   int    `json:"status"`
-			Response string `json:"response"`
-		} `json:"solution"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
-		return nil, err
-	}
-	if r.Status != "ok" {
-		return nil, fmt.Errorf("flaresolverr: %s", r.Message)
-	}
-	return &Page{URL: target, FinalURL: r.Solution.URL, Status: r.Solution.Status, ContentType: "text/html", Body: r.Solution.Response, Rendered: true, Via: "flare"}, nil
-}
-
-// viaACF fetches target through the acf solver: the engine chain (goja → cdp →
-// llm) passes whatever challenge stands in front, the clearance cache in the
-// atlas database makes the next visit of the same host a single request, and
-// what comes back is decoded exactly like any other body. Engine is kept for
-// the head note — the page can say it was fetched by acf via goja, not merely
-// "rendered".
+// viaACF fetches target through the acf solver: the engine chain (goja,
+// firewall/ddosguard for vendor walls, cdp, llm) passes whatever challenge
+// stands in front, the clearance cache in the atlas database makes the next
+// visit of the same host a single request, and what comes back is decoded
+// exactly like any other body. Engine is kept for the head note — the page can
+// say it was fetched by acf via goja, not merely "rendered".
 func (f *Fetcher) viaACF(ctx context.Context, target string) (*Page, error) {
 	s, err := f.Solver.Solve(ctx, target)
 	if err != nil {
@@ -531,7 +442,7 @@ func (f *Fetcher) viaACF(ctx context.Context, target string) (*Page, error) {
 	page := &Page{
 		URL: target, FinalURL: s.FinalURL, Status: s.Status,
 		ContentType: ct, Body: decodeBody(s.Body, ct),
-		Rendered: s.Engine != "", Via: "acf", Engine: s.Engine,
+		Rendered: s.Engine != "", Via: "acf", Engine: s.Engine, Cleared: s.Cleared,
 	}
 	return page, nil
 }

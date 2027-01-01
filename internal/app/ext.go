@@ -12,7 +12,6 @@ import (
 	"atlas/internal/integrations/acf"
 	"atlas/internal/integrations/discord"
 	"atlas/internal/integrations/elevenlabs"
-	"atlas/internal/integrations/flaresolverr"
 	"atlas/internal/integrations/jackett"
 	"atlas/internal/integrations/lastfm"
 	"atlas/internal/integrations/macos"
@@ -135,10 +134,10 @@ func (a *App) buildExtensions(ctx context.Context) error {
 			a.Logf("info", "browser", "stopped %d orphaned Chrome process(es) from an earlier run", n)
 		}
 	}()
-	// acf: the in-process Cloudflare solver. Its clearance cache is the atlas
-	// database; the web fetch ladder reaches it before FlareSolverr and the
-	// browser, and cf_cache exposes what it holds.
-	x.ACF = &acf.Service{Pool: a.DB.Pool, Settings: a.Settings, Logf: a.Logf}
+	// acf: the in-process challenge solver (Cloudflare, Qrator, DDoS-Guard).
+	// Its clearance cache is the atlas database; the web fetch ladder reaches
+	// it before the browser, and cf_cache exposes what it holds.
+	x.ACF = &acf.Service{Pool: a.DB.Pool, Settings: a.Settings, DataDir: a.Cfg.DataDir, Logf: a.Logf}
 	acf.RegisterTools(a.Tools, x.ACF)
 	fetcher := &web.Fetcher{Settings: a.Settings, Browser: x.Browser, Solver: x.ACF}
 	x.Web = &web.Service{Settings: a.Settings, Fetcher: fetcher, LLM: a.LLM, TaskText: a.taskText, Extract: &web.Extractor{LLM: a.LLM},
@@ -208,13 +207,10 @@ func (a *App) buildExtensions(ctx context.Context) error {
 	synology.RegisterTools(a.Tools, x.Synology)
 	x.Jackett = &jackett.Service{Settings: a.Settings, Links: x.Links}
 	jackett.RegisterTools(a.Tools, x.Jackett)
-	// FlareSolverr passes Cloudflare / DDoS-Guard challenges for the rutracker
-	// client. It stays a local value rather than an Extensions field: rutracker
-	// is its only consumer today (the web fetcher keeps its own FlareSolverr
-	// client), and the service is safe to share when a second consumer
-	// appears.
-	fsolver := &flaresolverr.Service{Settings: a.Settings}
-	x.Rutracker = &rutracker.Service{Settings: a.Settings, Links: x.Links, Solver: fsolver}
+	// rutracker keeps its Solver knob (a ChallengeSolver) for when a solver
+	// ships for the tracker client; nothing is wired today, so a challenge on
+	// the tracker is an honest not-configured error.
+	x.Rutracker = &rutracker.Service{Settings: a.Settings, Links: x.Links}
 	rutracker.RegisterTools(a.Tools, x.Rutracker)
 
 	// scheduler: user crons and the Heartbeat checklist

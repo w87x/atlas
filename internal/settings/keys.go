@@ -26,7 +26,6 @@ const (
 	KeySynology      = "synology"
 	KeyJackett       = "jackett"
 	KeyRutracker     = "rutracker"
-	KeyFlaresolverr  = "flaresolverr"
 	KeyACF           = "acf"
 	KeyDownloadWatch = "download_watch"
 	KeyPersonality   = "personality"
@@ -87,19 +86,18 @@ type Context struct {
 }
 
 type Web struct {
-	SearchOrder     []string `json:"search_order"` // provider ids in fallback order
-	TavilyKey       string   `json:"tavily_key"`
-	YandexKey       string   `json:"yandex_key"`
-	YandexFolder    string   `json:"yandex_folder"`
-	YandexRegion    string   `json:"yandex_region"`
-	AnySearchKey    string   `json:"anysearch_key"`
-	AnySearchURL    string   `json:"anysearch_url"`
-	FlareSolverrURL string   `json:"flaresolverr_url"`
-	TranslateKey    string   `json:"translate_key"` // Google Cloud Translation API key
-	UserAgent       string   `json:"user_agent"`
-	AllowPrivate    bool     `json:"allow_private"`   // let web tools reach localhost/LAN addresses
-	GuardOff        bool     `json:"guard_off"`       // do not clean and check search queries before they are sent
-	GuardModelOff   bool     `json:"guard_model_off"` // do not ask the model about each search (the rule-based cleaning, repeat and budget checks stay)
+	SearchOrder   []string `json:"search_order"` // provider ids in fallback order
+	TavilyKey     string   `json:"tavily_key"`
+	YandexKey     string   `json:"yandex_key"`
+	YandexFolder  string   `json:"yandex_folder"`
+	YandexRegion  string   `json:"yandex_region"`
+	AnySearchKey  string   `json:"anysearch_key"`
+	AnySearchURL  string   `json:"anysearch_url"`
+	TranslateKey  string   `json:"translate_key"` // Google Cloud Translation API key
+	UserAgent     string   `json:"user_agent"`
+	AllowPrivate  bool     `json:"allow_private"`   // let web tools reach localhost/LAN addresses
+	GuardOff      bool     `json:"guard_off"`       // do not clean and check search queries before they are sent
+	GuardModelOff bool     `json:"guard_model_off"` // do not ask the model about each search (the rule-based cleaning, repeat and budget checks stay)
 }
 
 type Telegram struct {
@@ -477,32 +475,18 @@ type Rutracker struct {
 
 func DefaultRutracker() Rutracker { return Rutracker{} }
 
-// FlareSolverr configures a self-hosted FlareSolverr instance (usually on the
-// LAN) that passes Cloudflare and DDoS-Guard challenges on behalf of clients
-// like the rutracker one. An empty URL keeps the integration off: challenges
-// then surface as honest errors instead of a silent workaround. The type name
-// keeps its official capitalization; the lowercase package that speaks its
-// protocol is internal/integrations/flaresolverr, so the two do not collide.
-type FlareSolverr struct {
-	URL            string `json:"url"`             // e.g. http://127.0.0.1:8191; empty = not used
-	TimeoutSeconds int    `json:"timeout_seconds"` // 0 → 60; passed to FlareSolverr as maxTimeout ms
-	AllowPrivate   bool   `json:"allow_private"`   // it is a LAN service; the SSRF netguard exempts it when true
-}
-
-func DefaultFlaresolverr() FlareSolverr { return FlareSolverr{AllowPrivate: true} }
-
 // ACF configures the built-in acf solver (internal/integrations/acf): an
-// in-process Cloudflare-style challenge solver — embedded goja JS first, a
-// real Chrome over DevTools and an OpenAI-compatible LLM as backup — that the
-// web fetch ladder reaches for when a page answers like a wall. Cookies,
-// cf_clearance tokens and solve attempts are kept in the atlas database (the
-// acf Store implemented over the main PostgreSQL pool), so a cleared host is
-// reused by every web_* tool until its clearance expires. On by default:
-// goja needs nothing external, and the ladder only reaches for the solver
-// when a wall is actually there.
+// in-process challenge solver — Cloudflare, Qrator (Avito) and DDoS-Guard
+// walls — with embedded goja JS first, a real Chrome over DevTools and an
+// OpenAI-compatible LLM as backup, that the web fetch ladder reaches for when
+// a page answers like a wall. Cookies, clearance tokens and solve attempts are
+// kept in the atlas database (the acf Store implemented over the main
+// PostgreSQL pool), so a cleared host is reused by every web_* tool until its
+// clearance expires. On by default: goja needs nothing external, and the
+// ladder only reaches for the solver when a wall is actually there.
 type ACF struct {
 	Disabled     bool     `json:"disabled"`      // take the solver out of the fetch ladder entirely
-	Engines      []string `json:"engines"`       // goja, cdp, llm in order; empty = auto (goja → cdp → llm)
+	Engines      []string `json:"engines"`       // goja, firewall, ddosguard, cdp, llm in order; empty = auto per wall kind
 	UserAgent    string   `json:"user_agent"`    // empty = the web panel's user agent, else acf's default; the clearance is UA-bound
 	ClearanceTTL int      `json:"clearance_ttl"` // seconds; 0 → 3600 (the fallback TTL when Set-Cookie carries no expiry)
 	SolveTimeout int      `json:"solve_timeout"` // seconds; 0 → 45 (the goja engine's budget)
@@ -511,6 +495,8 @@ type ACF struct {
 	LLMBaseURL   string   `json:"llm_url"`       // OpenAI-compatible base (…/v1) for the llm engine; empty = that engine off
 	LLMModel     string   `json:"llm_model"`     // model name the llm engine asks for
 	LLMKey       string   `json:"llm_key"`       // bearer key for the llm endpoint
+	SolverURL    string   `json:"solver_url"`    // CapSolver-compatible base for the firewall engine's geeTest/hCaptcha walls; empty = those rungs off
+	SolverKey    string   `json:"solver_key"`    // solver API key
 }
 
 // DownloadWatch configures the download watcher (the synology package's Watcher): poll Download

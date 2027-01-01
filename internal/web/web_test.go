@@ -133,7 +133,7 @@ func TestNonUTF8PagesAreDecoded(t *testing.T) {
 	}
 }
 
-// A hard-blocked page (bare 403, no challenge text — the Akamai shape) must fall through flare/browser
+// A hard-blocked page (bare 403, no challenge text — the Akamai shape) must fall through the solver/browser
 // to its latest wayback snapshot, and future fetches must still try the live site.
 func TestFetchFallsBackToArchiveAndLearnsIt(t *testing.T) {
 	st := settings.New(testutil.DB(t).Pool)

@@ -13,8 +13,8 @@
 // a second SQLite file. The settings live under the "acf" key plus the browser
 // panel (remote DevTools URL, Chrome binary); Service implements web.Solver,
 // which is how the web fetch ladder reaches the solver — a wall in front of a
-// web_fetch, web_crawl or web_extract page is handed to acf before FlareSolverr
-// and the browser, and a host it cleared is reused by every web_* tool until
+// web_fetch, web_crawl or web_extract page is handed to acf before the
+// browser, and a host it cleared is reused by every web_* tool until
 // the clearance expires. cf_cache exposes what the store holds.
 package acf
 

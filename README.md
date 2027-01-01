@@ -56,7 +56,7 @@ One agent, **152+ tools**, one context:
 * **Mid-turn steering** — send a message while Atlas is working and the run adapts; mid-run clarification
   questions come back as asks you answer in chat.
 * Plus: web search/fetch with SSRF guards and a Cloudflare-bypass ladder (the built-in acf solver with
-  its clearance cache, FlareSolverr, a real browser, then archives), browser automation, downloads and
+  its clearance cache, a real browser, then archives), browser automation, downloads and
   background processes,
   document inbox with OCR, bookmarks with decay, voice (ElevenLabs), macOS Reminders/Calendar/Shortcuts,
   Telegram, Obsidian vaults, code workspaces with review, image generation/saving, artifacts.

@@ -47,7 +47,7 @@ func TestBare403TriesTheBrowserBeforeArchive(t *testing.T) {
 	}))
 	defer archive.Close()
 	fr := &fakeRenderer{body: "<html><body>the real page, fetched like a person</body></html>"}
-	f := &Fetcher{Settings: st, AllowPrivate: true, ArchiveBase: archive.URL, Browser: fr, FlareProbeURL: deadProbe()}
+	f := &Fetcher{Settings: st, AllowPrivate: true, ArchiveBase: archive.URL, Browser: fr}
 
 	p, err := f.Fetch(context.Background(), site.URL+"/item", "auto", "", 0)
 	if err != nil || p.Via != "browser" || !strings.Contains(p.Body, "fetched like a person") {
@@ -76,7 +76,7 @@ func TestChallengeAt200EscalatesToTheBrowser(t *testing.T) {
 	}))
 	defer site.Close()
 	fr := &fakeRenderer{body: "<html><body>the content behind the shell</body></html>"}
-	f := &Fetcher{Settings: st, AllowPrivate: true, Browser: fr, FlareProbeURL: deadProbe()}
+	f := &Fetcher{Settings: st, AllowPrivate: true, Browser: fr}
 
 	p, err := f.Fetch(context.Background(), site.URL+"/page", "auto", "", 0)
 	if err != nil || p.Via != "browser" || !strings.Contains(p.Body, "behind the shell") {
@@ -106,7 +106,7 @@ func TestBrowserStillBlockedFallsToArchive(t *testing.T) {
 	}))
 	defer archive.Close()
 	fr := &fakeRenderer{body: "<html><body>Please verify you are human by completing the check below.</body></html>"}
-	f := &Fetcher{Settings: st, AllowPrivate: true, ArchiveBase: archive.URL, Browser: fr, FlareProbeURL: deadProbe()}
+	f := &Fetcher{Settings: st, AllowPrivate: true, ArchiveBase: archive.URL, Browser: fr}
 
 	p, err := f.Fetch(context.Background(), site.URL+"/item", "auto", "", 0)
 	if err != nil || p.Via != "archive" || !strings.Contains(p.Body, "archive remembers it") {
@@ -140,5 +140,25 @@ func TestCloudflareServedContentIsNotAChallenge(t *testing.T) {
 	}
 	if fr.calls.Load() != 0 {
 		t.Fatalf("the browser must not be woken for a page that served fine, got %d calls", fr.calls.Load())
+	}
+}
+
+// The vendor walls the acf solver knows: Qrator's captcha form (Avito and
+// friends) and DDoS-Guard's challenge paths must read as challenges at the
+// marker level, so a 200 shell of either kind still climbs the ladder.
+func TestVendorWallMarkersCountAsChallenges(t *testing.T) {
+	for _, tc := range []struct{ name, body string }{
+		{"qrator form", `<html><body><form class="js-firewall-form" action="/web/5/firewallCaptcha/verify"></form></body></html>`},
+		{"qrator block page", `<html><head><title>Доступ ограничен: проблема с IP</title></head><body>captcha_solved=1</body></html>`},
+		{"ddos-guard", `<html><head><script src="/.well-known/ddos-guard/id/4f3a"></script><script src="https://check.ddos-guard.net/check.js"></script></head><body>checking</body></html>`},
+	} {
+		if !LooksLikeChallenge(tc.body) {
+			t.Errorf("%s must count as a challenge: %q", tc.name, tc.body)
+		}
+	}
+	// and the negative edge: prose naming the vendors is not the wall — the
+	// markers are the beacons every real shell must carry, not the brand names
+	if LooksLikeChallenge(`<html><body><p>Our site stays up behind ddos-guard protection and a Qrator-style firewall.</p></body></html>`) {
+		t.Error("prose mentioning the vendors must not count as a challenge")
 	}
 }

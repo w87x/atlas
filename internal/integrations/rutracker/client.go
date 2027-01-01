@@ -12,11 +12,13 @@
 // table — come from reference implementations of the rutracker web forum.
 //
 // The site sits behind Cloudflare / DDoS-Guard interstitials. A challenge is
-// detected (isChallenge), solved once through FlareSolverr (the Solver field),
-// and the retried request carries the clearance cookies together with the
-// user agent they were solved under — the FlareSolverr contract: a clearance
+// detected (isChallenge), solved once through a ChallengeSolver (the Solver
+// field), and the retried request carries the clearance cookies together with
+// the user agent they were solved under — the solver contract: a clearance
 // under another user agent re-triggers the challenge, so the pair always
-// travels together.
+// travels together. No solver is wired by default (the built-in acf solver
+// serves the web fetch ladder, not the tracker client); a challenge then
+// surfaces as an honest not-configured error until one is.
 package rutracker
 
 import (
@@ -35,7 +37,6 @@ import (
 
 	"golang.org/x/net/html/charset"
 
-	"atlas/internal/integrations/flaresolverr"
 	"atlas/internal/linkstore"
 	"atlas/internal/netguard"
 	"atlas/internal/settings"
@@ -65,14 +66,30 @@ const maxResponseBytes = 8 << 20
 // string before any of the interesting logic is reached.
 const userAgent = "Mozilla/5.0 (compatible; atlas)"
 
-// ChallengeSolver is the call surface rutracker needs from a
-// FlareSolverr-compatible solver: pass the challenge in front of rawURL and
-// return the clearance cookies together with the user agent they are bound
-// to. It is an interface so tests can stub the solver and count solves;
-// production wires *flaresolverr.Service. nil means "not wired" and behaves
+// Solution is one solved challenge: the cookies to send with every request
+// and the user agent they are bound to (see the ChallengeSolver contract).
+type Solution struct {
+	Cookies []SolutionCookie
+	UA      string
+}
+
+// SolutionCookie is one clearance cookie by name and value. The other fields
+// of a solver's reply (domain, expiry, path) are dropped on purpose: the
+// consumer reaches one known host, the domain binding was decided when it
+// picked the URL to solve, and the browser that produced the cookie stores
+// nothing that outlives the session anyway.
+type SolutionCookie struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// ChallengeSolver is the call surface rutracker needs from a challenge solver:
+// pass the challenge in front of rawURL and return the clearance cookies
+// together with the user agent they are bound to. It is an interface so tests
+// can stub the solver and count solves; nil means "not wired" and behaves
 // like a solver that is not configured.
 type ChallengeSolver interface {
-	Solve(ctx context.Context, rawURL string) (flaresolverr.Solution, error)
+	Solve(ctx context.Context, rawURL string) (Solution, error)
 }
 
 // Service wires the rutracker tools to the settings and the token store.
@@ -83,9 +100,10 @@ type ChallengeSolver interface {
 type Service struct {
 	Settings *settings.Store
 	Links    *linkstore.Store
-	// Solver passes Cloudflare / DDoS-Guard challenges to a FlareSolverr
-	// instance. nil (tests build a Service without it) is tolerated and
-	// turns a challenge into an honest not-configured error.
+	// Solver passes Cloudflare / DDoS-Guard challenges for the tracker (a
+	// ChallengeSolver). nil (the default — the built-in acf solver serves the
+	// web fetch ladder, not the tracker client) is tolerated and turns a
+	// challenge into an honest not-configured error.
 	Solver ChallengeSolver
 
 	mu       sync.Mutex
@@ -95,9 +113,9 @@ type Service struct {
 
 // session is the state every request must carry: the bb_data forum cookie,
 // and once a challenge was solved the clearance cookies together with the
-// user agent they are bound to. The pair travels as one unit (the
-// FlareSolverr contract: a clearance under another user agent re-triggers
-// the challenge), so ua is stored beside cf, not in a separate knob.
+// user agent they are bound to. The pair travels as one unit (the solver
+// contract: a clearance under another user agent re-triggers the challenge),
+// so ua is stored beside cf, not in a separate knob.
 type session struct {
 	cookie string            // bb_data value of the current session; "" = not logged in yet
 	cf     map[string]string // challenge clearance cookies by name
@@ -352,15 +370,14 @@ func (s *Service) resolveChallenge(ctx context.Context, cfg settings.Rutracker, 
 func (s *Service) solveChallengeLocked(ctx context.Context, cfg settings.Rutracker) error {
 	if s.Solver == nil {
 		// Both facts, honestly: the site demanded a Cloudflare-style
-		// interstitial, and FlareSolverr is not there to pass it.
-		return errors.New("rutracker is behind a Cloudflare / DDoS-Guard challenge and FlareSolverr is not configured — Settings → Integrations.")
+		// interstitial, and no solver is wired for the tracker client.
+		return errors.New("rutracker is behind a Cloudflare / DDoS-Guard challenge and no challenge solver is wired for the tracker client")
 	}
 	sol, err := s.Solver.Solve(ctx, cfg.BaseURL)
 	if err != nil {
-		// An unconfigured or unreachable solver surfaces its own reason here
-		// (for instance the not-configured error), which names the missing
-		// integration too.
-		return fmt.Errorf("solving the Cloudflare challenge through FlareSolverr: %w", err)
+		// An unreachable solver surfaces its own reason here, which names
+		// the missing piece too.
+		return fmt.Errorf("solving the Cloudflare challenge: %w", err)
 	}
 	cf := make(map[string]string, len(sol.Cookies))
 	for _, c := range sol.Cookies {
@@ -369,9 +386,9 @@ func (s *Service) solveChallengeLocked(ctx context.Context, cfg settings.Rutrack
 		}
 	}
 	if len(cf) == 0 || sol.UA == "" {
-		// The contract needs cookies AND their user agent; the solver service
+		// The contract needs cookies AND their user agent; the wiring
 		// enforces this, a stub may not.
-		return errors.New("the FlareSolverr solution carries no usable clearance (no cookies or no user agent)")
+		return errors.New("the solver's solution carries no usable clearance (no cookies or no user agent)")
 	}
 	s.sess.cf = cf
 	s.sess.ua = sol.UA
@@ -450,7 +467,7 @@ func (s *Service) searchPage(ctx context.Context, q SearchQuery) (searchPage, er
 		return searchPage{}, fmt.Errorf("rutracker search landed on the login page even after a fresh login: %w", err)
 	}
 	if errors.Is(err, errChallenge) {
-		return searchPage{}, fmt.Errorf("rutracker search stayed behind a Cloudflare challenge even after one FlareSolverr solve: %w", err)
+		return searchPage{}, fmt.Errorf("rutracker search stayed behind a Cloudflare challenge even after one solve: %w", err)
 	}
 	if err != nil {
 		return searchPage{}, err
@@ -545,7 +562,7 @@ func (s *Service) fetch(ctx context.Context, topicID int64) ([]byte, error) {
 		return nil, fmt.Errorf("rutracker answered the login page instead of the .torrent file for topic %d, even after a fresh login", topicID)
 	}
 	if errors.Is(err, errChallenge) {
-		return nil, fmt.Errorf("rutracker kept answering the .torrent request for topic %d with a Cloudflare challenge even after one FlareSolverr solve", topicID)
+		return nil, fmt.Errorf("rutracker kept answering the .torrent request for topic %d with a Cloudflare challenge even after one solve", topicID)
 	}
 	if err != nil {
 		return nil, err
