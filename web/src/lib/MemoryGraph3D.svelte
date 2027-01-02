@@ -3,13 +3,16 @@
   // links. Placement is spatial — every bank gets its own region on a sphere (a Fibonacci lattice, so regions are evenly
   // apart), the facts of a bank gather round their region's centre, entities float in the middle between the banks that
   // mention them, and a 3D force simulation settles the rest (linked things attract, everything repels). Drag to orbit,
-  // wheel / pinch to zoom, right button or two fingers to pan, click to select (its links light up), double-click to open a fact.
+  // wheel / pinch to zoom, right button or two fingers to pan, click to select (its links light up), double-click to warp
+  // to a node — curved flight path, widening field of view, speed lines over the top; double-click it again where you
+  // landed to open it.
   import { onMount, untrack } from 'svelte';
   import { call } from './store.svelte.js';
   import Button from './ui/Button.svelte';
   let { bank = 0, history = false, onopen = () => {} } = $props();
 
   let host = $state();
+  let wc = $state(); // the warp speed-lines overlay
   let tip = $state(null);
   let sel = $state(null); // the selected node (plain data)
   let spin = $state(false);
@@ -73,7 +76,7 @@
       const r = await call('memory.full_graph', { bank_id: bank, history, limit: 220 }, { quiet: true });
       busy = false;
       if (!r) return;
-      more = r.more || 0; sel = null; selI = -1; hoverI = -1;
+      more = r.more || 0; sel = null; selI = -1; hoverI = -1; flight = null; atNode = -1;
       clear();
       const banks = [...new Set(r.nodes.filter((n) => n.type === 'fact').map((n) => n.bank))].sort();
       radius = banks.length > 1 ? 240 + banks.length * 16 : 140;
@@ -150,8 +153,9 @@
     }
 
     function reset() {
+      flight = null; atNode = -1; controls.enabled = true; camera.fov = 50; camera.updateProjectionMatrix();
       const d = Math.max(300, radius * 2.6); camera.position.set(d * 0.3, d * 0.35, d * 0.9); controls.target.set(0, 0, 0);
-      controls.minDistance = 40; controls.maxDistance = d * 4; controls.update();
+      controls.minDistance = 14; controls.maxDistance = d * 4; controls.update();
     }
     function select(i) {
       selI = i;
@@ -161,8 +165,43 @@
     }
     api = { load, reset, fill: () => {} };
 
-    function resize() { const w = host.clientWidth || 300, h = host.clientHeight || 300; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+    function resize() { const w = host.clientWidth || 300, h = host.clientHeight || 300; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); if (wc) { wc.width = w; wc.height = h; } }
     const ro = new ResizeObserver(resize); ro.observe(host); resize();
+
+    // ── warp: double-click a node and the camera flies to it along a curved path — spin-up, cruise, soft landing —
+    // with the field of view widening mid-flight and speed lines over the top. Press anywhere during the flight to
+    // take the controls back; double-click the node you landed on to open it.
+    let flight = null, atNode = -1, wasFlight = false;
+    const UPV = new THREE.Vector3(0, 1, 0);
+    const eio = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2); // ease in-out cubic
+    const streaks = Array.from({ length: 44 }, () => ({ a: Math.random() * 6.283, l: 0.35 + Math.random() * 0.65, w: 0.5 + Math.random() * 1.5, o: 0.3 + Math.random() * 0.7 }));
+    const hiCss = '#' + C.hi.getHexString();
+    function warpTo(i) {
+      const n = nodes[i]; if (!n) return;
+      const from = camera.position.clone(), tgt = n.p.clone();
+      let dir = from.clone().sub(tgt); // approach from the side the camera is already on, so the node does not flip
+      if (dir.lengthSq() < 1e-6) dir.set(0.3, 0.35, 0.9);
+      const dist = Math.min(56, Math.max(26, n.size * 4.2)); // close enough to read, far enough to keep the neighbours in view
+      const to = tgt.clone().add(dir.normalize().multiplyScalar(dist));
+      const d = to.clone().sub(from), len = d.length();
+      const side = new THREE.Vector3().crossVectors(d, UPV); // bend the path sideways so it reads as an arc, not a slide
+      if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+      const ctrl = from.clone().add(to).multiplyScalar(0.5).addScaledVector(side.normalize(), len * 0.16).addScaledVector(UPV, len * 0.05);
+      flight = { t0: performance.now(), dur: Math.min(1700, Math.max(750, 620 + len * 1.15)), from, ctrl, to, tf: controls.target.clone(), tt: tgt };
+      atNode = i; controls.enabled = false;
+      for (const s of streaks) s.a = Math.random() * 6.283;
+    }
+    function drawWarp(g, k) {
+      const w = wc.width, h = wc.height, cx = w / 2, cy = h / 2, R = Math.hypot(cx, cy);
+      g.clearRect(0, 0, w, h); g.lineCap = 'round'; g.strokeStyle = hiCss;
+      for (const s of streaks) {
+        const al = s.o * k * k; if (al < 0.02) continue;
+        const r0 = R * (0.14 + 0.45 * k) * (0.35 + 0.65 * s.l), r1 = r0 + R * s.l * (0.2 + 0.9 * k);
+        g.globalAlpha = Math.min(1, al); g.lineWidth = s.w * (0.6 + k);
+        g.beginPath(); g.moveTo(cx + Math.cos(s.a) * r0, cy + Math.sin(s.a) * r0); g.lineTo(cx + Math.cos(s.a) * r1, cy + Math.sin(s.a) * r1); g.stroke();
+      }
+      g.globalAlpha = 1;
+    }
 
     const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(); let down = null, lastClick = 0;
     const pick = (e) => {
@@ -170,11 +209,14 @@
       const h = ray.intersectObjects(nodes.map((n) => n.sprite), false)[0]; return h ? h.object.userData.i : -1;
     };
     const el = renderer.domElement;
-    const onDown = (e) => { down = { x: e.clientX, y: e.clientY }; };
+    const onDown = (e) => { down = { x: e.clientX, y: e.clientY }; if (flight) { flight = null; atNode = -1; controls.enabled = true; camera.fov = 50; camera.updateProjectionMatrix(); } }; // a press during a flight takes the controls back
     const onUp = (e) => {
       if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) {
         const i = pick(e), now = Date.now();
-        if (i >= 0 && i === selI && now - lastClick < 400 && nodes[i].d.type === 'fact') onopen(Number(nodes[i].d.id.slice(1)));
+        if (i >= 0 && i === selI && now - lastClick < 400) {
+          if (i === atNode && !flight) { if (nodes[i].d.type === 'fact') onopen(Number(nodes[i].d.id.slice(1))); } // already landed here: open it
+          else warpTo(i);
+        }
         select(i); lastClick = now;
       }
       down = null;
@@ -200,12 +242,32 @@
         const wantLabel = hov || n.i === selI || (selI < 0 && n.top) || (selI >= 0 && near.has(n.i) && near.size < 14);
         if (wantLabel && !labels.has(n.i)) { const sp = labelSprite(n.d.text, C.hi); group.add(sp); labels.set(n.i, sp); }
         const sp = labels.get(n.i);
-        if (sp) { sp.position.set(n.p.x, n.p.y - s * 0.5 - 8, n.p.z); sp.material.opacity += ((wantLabel ? 1 : 0) - sp.material.opacity) * 0.2; sp.visible = sp.material.opacity > 0.03; }
+        // a label is a 96-unit-wide plate — on the final approach it would fill the screen, so fade it as the camera closes in; the selection panel carries the text
+        const fade = Math.min(1, Math.max(0.1, (camera.position.distanceTo(n.p) - 38) / 55));
+        if (sp) { sp.position.set(n.p.x, n.p.y - s * 0.5 - 8, n.p.z); sp.material.opacity += ((wantLabel ? fade : 0) - sp.material.opacity) * 0.2; sp.visible = sp.material.opacity > 0.03; }
       }
-      controls.autoRotate = spin; controls.update(); renderer.render(scene, camera);
+      controls.autoRotate = spin && !flight; // the flight drives the camera itself
+      controls.update();
+      // warp flight: curve the camera towards the node, widen the field of view mid-flight, run the speed lines
+      let wp = 0;
+      if (flight) {
+        const p = Math.min(1, (performance.now() - flight.t0) / flight.dur), e = eio(p);
+        wp = Math.sin(Math.PI * p);
+        const q = 1 - e;
+        camera.position.set(q * q * flight.from.x + 2 * q * e * flight.ctrl.x + e * e * flight.to.x,
+          q * q * flight.from.y + 2 * q * e * flight.ctrl.y + e * e * flight.to.y,
+          q * q * flight.from.z + 2 * q * e * flight.ctrl.z + e * e * flight.to.z);
+        controls.target.lerpVectors(flight.tf, flight.tt, e);
+        camera.fov = 50 + 26 * wp; camera.updateProjectionMatrix();
+        if (p >= 1) { flight = null; controls.enabled = true; camera.fov = 50; camera.updateProjectionMatrix(); }
+      }
+      if (wc) { const g = wc.getContext('2d'); if (flight) drawWarp(g, wp); else if (wasFlight) g.clearRect(0, 0, wc.width, wc.height); }
+      wasFlight = !!flight;
+      renderer.render(scene, camera);
     }
     raf = requestAnimationFrame(frame);
     api.load();
+    if (import.meta.env.DEV) window.__mg3 = { get nodes() { return nodes; }, camera, controls }; // for debugging in the dev server only
 
     return () => {
       cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener('pointerup', onUp); el.removeEventListener('pointerdown', onDown); el.removeEventListener('pointermove', onMove);
@@ -215,6 +277,7 @@
 </script>
 
 <div class="g3" bind:this={host}>
+  <canvas class="wp" bind:this={wc}></canvas>
   <div class="bt">
     <button type="button" class="ibtn" class:on={spin} onclick={() => (spin = !spin)} title="slowly turn the graph" aria-pressed={spin}>⟳</button>
     <button type="button" class="ibtn" onclick={() => api?.reset()} title="reset the view">⌖</button>
@@ -232,6 +295,7 @@
 
 <style>
   .g3 { position: relative; flex: 1; min-height: 0; overflow: hidden; border: 1px solid var(--line-2); background: radial-gradient(circle at 50% 50%, var(--bg-2) 0%, var(--bg) 100%); }
+  .wp { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
   .bt { position: absolute; left: 8px; top: 8px; z-index: 4; display: flex; flex-direction: column; gap: 4px; }
   .st { position: absolute; right: 10px; top: 8px; z-index: 4; font-size: var(--fs-sm); color: var(--fg-mute); }
   .tip { position: absolute; z-index: 5; max-width: 320px; padding: 5px 8px; background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r); color: var(--fg-hi); font-size: var(--fs-sm); pointer-events: none; }
