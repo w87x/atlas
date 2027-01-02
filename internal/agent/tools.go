@@ -22,6 +22,7 @@ func (e *Engine) RegisterTools(reg *tools.Registry) {
 		e.toolSleep(),
 		e.toolEscalate(),
 		e.toolTaskStatus(),
+		e.toolTaskDoneWhen(),
 		e.toolTaskTranscript(),
 		e.toolNotify(),
 		e.toolToolSearch(),
@@ -216,6 +217,35 @@ func (e *Engine) toolTaskStatus() *tools.Tool {
 				return "", err
 			}
 			return formatTaskResult(t), nil
+		},
+	}
+}
+
+// toolTaskDoneWhen sets the task's done-condition — the line that says when the task counts as
+// done. The user says "done when the tests pass" and it is the agent's job to record it; the
+// runner then checks the final answer against it before accepting (see donecond.go).
+func (e *Engine) toolTaskDoneWhen() *tools.Tool {
+	return &tools.Tool{
+		Name: "task_done_when", Category: "agents", Risk: tools.RiskWrite,
+		Description: "Set, change or clear the task's done-condition — the line that says when this task counts as done (\"done when the tests pass\", \"when the PR is up\"). " +
+			"The runner checks the final answer against it before accepting: an unmet condition sends the answer back to work (twice), and one still unmet after that finishes the task with the gap noted and badged on the task. " +
+			"Set it when the user says \"done when X\" or the task names its own completion line, change it when the condition changes; empty text clears it.",
+		Params: tools.Obj("when", tools.Str("when", "the condition in the user's own words; empty clears it")),
+		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
+			a, err := tools.Decode[struct{ When string }](raw)
+			if err != nil {
+				return "", err
+			}
+			if env == nil || env.TaskID == 0 {
+				return "", errors.New("no task in flight — the done-condition belongs to a task run")
+			}
+			if err := e.Tasks.SetDoneCondition(ctx, env.TaskID, a.When); err != nil {
+				return "", err
+			}
+			if strings.TrimSpace(a.When) == "" {
+				return "Done-condition cleared.", nil
+			}
+			return fmt.Sprintf("Done-condition set: %q — the final answer will be checked against it before the task is accepted.", a.When), nil
 		},
 	}
 }

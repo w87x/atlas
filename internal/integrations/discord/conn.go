@@ -33,7 +33,7 @@ type Event struct {
 	// ParentID is the channel a thread message lives in; "" outside threads (and when unknown).
 	ParentID    string
 	Text        string
-	Reference   string      // the message this one replies to ("" when none)
+	Reference   string // the message this one replies to ("" when none)
 	Attachments []Attachment
 }
 

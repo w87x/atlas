@@ -150,6 +150,12 @@ func (s *Service) FireEvents(ctx context.Context, trackerName string, events []t
 	if s == nil || s.DB == nil || s.Tasks == nil || len(events) == 0 {
 		return 0, nil
 	}
+	if s.quietActive(ctx, time.Now()) {
+		// quiet hours: event firings are skipped, not made up — the tracker's events are committed,
+		// and a job waiting on them reacts to the next one after the window (as the no-model skip does)
+		s.logf("info", "quiet hours: %d event(s) from %q held for the window", len(events), trackerName)
+		return 0, nil
+	}
 	rows, err := s.DB.Query(ctx, `SELECT `+cronCols+` FROM crons WHERE enabled AND trigger IS NOT NULL AND lower(trigger->>'tracker')=lower($1)`, trackerName)
 	if err != nil {
 		return 0, err

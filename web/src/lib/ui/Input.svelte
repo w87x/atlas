@@ -5,7 +5,7 @@
 </script>
 
 <span class="inp {size}" class:invalid class:disabled>
-  <input {...rest} type={isPw && !reveal ? 'password' : 'text'} bind:value {placeholder} {disabled} {readonly} class:mono autocomplete="off" spellcheck="false"
+  <input {...rest} type={isPw ? (reveal ? 'text' : 'password') : type} bind:value {placeholder} {disabled} {readonly} class:mono autocomplete="off" spellcheck="false"
     oninput={(e) => oninput?.(e)} onkeydown={(e) => { if (e.key === 'Enter') onenter?.(e); }} />
   {#if isPw}<button type="button" class="eye" tabindex="-1" title={reveal ? 'hide' : 'show'} onclick={() => (reveal = !reveal)}>{reveal ? '◉' : '○'}</button>{/if}
 </span>

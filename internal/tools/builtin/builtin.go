@@ -34,6 +34,11 @@ type Deps struct {
 	Emit     func(typ string, data any)
 	// Notify delivers a message to the user (download finished etc.).
 	Notify func(ctx context.Context, agent, text string)
+	// RememberRepo files a repository's orientation facts in its project bank — the engine-mediated
+	// half of repo orientation: repo_scan and workspace_open call it (wired to
+	// memory.Service.StoreRepoFacts) so the next coding task starts knowing the repository instead
+	// of rediscovering it. Returns (stored, already known). Nil where memory is not wired.
+	RememberRepo func(ctx context.Context, agent string, taskID int64, repo string, facts []string, tainted bool) (int, int, error)
 }
 
 // allowPrivate reports whether the user let web tools reach local/LAN addresses (Settings → Web).

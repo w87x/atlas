@@ -61,6 +61,9 @@ func errorObservation(err error) observation {
 // one, but a hand-edited row can) also lands as an error state: it heals on
 // the next watch_read_page edit instead of wedging the row.
 func (s *Service) observe(ctx context.Context, w watch) (observation, error) {
+	if s.Sim {
+		return s.simObserve(w), nil
+	}
 	text, err := s.fetchText(ctx, w.URL)
 	if err != nil {
 		return errorObservation(err), nil

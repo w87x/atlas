@@ -31,6 +31,9 @@ type Status struct {
 	Asks       int    `json:"asks"`
 	RawPending int    `json:"raw_pending"`
 	Vector     bool   `json:"pgvector"`
+	// Simulation: the runtime sim lane — the UI wears a visible label so a
+	// simulated world is never mistaken for the live one.
+	Simulation bool `json:"simulation,omitempty"`
 	// Starting: atlas is up but still opening its database and starting services; Startup says how far it is.
 	Starting bool         `json:"starting,omitempty"`
 	Startup  *StartupInfo `json:"startup,omitempty"`
@@ -64,6 +67,7 @@ func (a *App) Status(ctx context.Context) Status {
 		return st
 	}
 	st.Vector = a.DB.Vector
+	st.Simulation = a.Simulated
 	st.Onboarded = settings.Load(ctx, a.Settings, settings.KeyOnboarding, settings.Onboarding{}).Done
 	if n := a.DisplayName(ctx); n != agent.AtlasName { // "" = Atlas: the UI's brand fallback keeps working
 		st.Name = n

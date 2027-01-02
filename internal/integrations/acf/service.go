@@ -103,6 +103,37 @@ func (s *Service) Cookies(ctx context.Context, rawURL string) ([]*cf.Cookie, err
 	return s.storeFor().Cookies(ctx, hostOf(rawURL))
 }
 
+// Attempts is the solve history for a host — the read side of the attempts the
+// solver logs as it works: which engine took a run at the wall, what answered,
+// how long it took. cf_cache shows it; a host that keeps failing names its own
+// dead end instead of guessing.
+func (s *Service) Attempts(ctx context.Context, rawURL string, limit int) ([]cf.Attempt, error) {
+	return s.storeFor().Attempts(ctx, hostOf(rawURL), limit)
+}
+
+// sessionFor is the tracker side of the store: the user agent a clearance for
+// rawURL's host is bound to, and the host's cookies. The clearance row is the
+// source of truth for the agent — it carries what the client actually fetched
+// with — and the settings formula (the same one clientFor builds the client
+// from) only fills in when no clearance was ever stored for the host. The
+// rutracker session sends this pair back on every request: a clearance
+// presented under another user agent re-triggers the challenge.
+func (s *Service) sessionFor(ctx context.Context, rawURL string) (string, []*cf.Cookie, error) {
+	st := s.storeFor()
+	host := hostOf(rawURL)
+	ua := ""
+	if cl, err := st.Clearance(ctx, host); err == nil && cl != nil {
+		ua = cl.UserAgent
+	}
+	if ua == "" {
+		ac := s.cfg(ctx)
+		w := settings.Load(ctx, s.Settings, settings.KeyWeb, settings.Web{})
+		ua = firstNonEmpty(ac.UserAgent, w.UserAgent)
+	}
+	cookies, err := st.Cookies(ctx, host)
+	return ua, cookies, err
+}
+
 // Close releases the client (the store is the pool: nothing to close there).
 func (s *Service) Close() error {
 	s.mu.Lock()

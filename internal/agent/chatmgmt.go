@@ -8,18 +8,6 @@ import (
 	"atlas/internal/tools"
 )
 
-// Greet posts Atlas's opening message when the web conversation is still empty, so the
-// conversation starts with Atlas rather than an empty box.
-func (e *Engine) Greet(ctx context.Context, text string) {
-	var n int
-	_ = e.DB.QueryRow(ctx, `SELECT count(*) FROM chat_messages WHERE channel='web' AND topic=''`).Scan(&n)
-	if n > 0 {
-		return
-	}
-	e.logChat(ctx, "agent", "Atlas", text, "web", "", 0)
-	e.NoteToChat(ctx, "web", "Atlas", text)
-}
-
 // StopChat cancels the active Atlas turn of a conversation.
 func (e *Engine) StopChat(key string) bool {
 	e.mu.Lock()

@@ -28,7 +28,7 @@ var Actions = []Action{
 	{"routine", "Routine jobs (cron, standing intents)", "Autonomy", "aux"},
 	{"escalate", "Answer an escalation from a routine job", "Autonomy", "main"},
 	{"notice_filter", "Judge whether a background report is worth telling you", "Autonomy", "aux"},
-	{"promise_review", "Check that cron runs did what they said", "Autonomy", "aux"},
+	{"promise_review", "Check a run's final answer against its done-condition or its promises", "Autonomy", "aux"},
 	{"acceptance", "Check a delegated result against its acceptance criteria", "Autonomy", "main"},
 	{"audit", "Sampled re-check of a cheap model's routine runs", "Autonomy", "main"},
 	{"runbook", "Write a runbook for a routine job from its successful runs", "Autonomy", "main"},

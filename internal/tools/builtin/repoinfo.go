@@ -223,10 +223,41 @@ func (r RepoSummary) String() string {
 	return sb.String()
 }
 
+// rememberRepo files the scan's facts in the repository's project bank and words the tool's closing
+// note. The engine files them the way memory_store would: the old instruction ("store the useful
+// ones…") left a step the model can forget, and a fact never filed is a fact the next task
+// rediscovers. No memory wired (tests, helpers) or memory having a moment: fall back to the old
+// instruction.
+func rememberRepo(ctx context.Context, d Deps, env *tools.Env, rs RepoSummary) string {
+	ask := fmt.Sprintf("\nStore the useful ones with memory_store (bank \"project:%s\", tags [\"repo\"]).", rs.Name)
+	facts := rs.Facts()
+	if d.RememberRepo == nil || len(facts) == 0 {
+		return ask
+	}
+	var ag string
+	var tid int64
+	var tainted bool
+	if env != nil {
+		ag, tid, tainted = env.Agent, env.TaskID, env.Tainted
+	}
+	stored, known, err := d.RememberRepo(ctx, ag, tid, rs.Name, facts, tainted)
+	if err != nil {
+		return ask
+	}
+	switch {
+	case stored > 0 && known > 0:
+		return fmt.Sprintf("\nFiled in project:%s: %d new fact(s), %d already known. memory_store anything the scan misses.", rs.Name, stored, known)
+	case stored > 0:
+		return fmt.Sprintf("\nFiled %d fact(s) in project:%s. memory_store anything the scan misses.", stored, rs.Name)
+	default:
+		return fmt.Sprintf("\nAll %d facts already known in project:%s.", known, rs.Name)
+	}
+}
+
 func registerRepoInfo(reg *tools.Registry, d Deps) {
 	reg.Register(&tools.Tool{
 		Name: "repo_scan", Category: "code", Risk: tools.RiskRead,
-		Description: "Learn how a repository is built and tested: languages, build / test / lint / run commands (from go.mod, package.json, Makefile, pyproject, Cargo.toml…), layout and convention guides. Returns facts you should then store with memory_store in the project bank (project:<repo name>, tag 'repo') so later tasks start knowing them.",
+		Description: "Learn how a repository is built and tested: languages, build / test / lint / run commands (from go.mod, package.json, Makefile, pyproject, Cargo.toml…), layout and convention guides. The facts are filed automatically in the project bank (project:<repo name>, tag 'repo') so later tasks start knowing them; memory_store anything the scan misses.",
 		Params:      tools.Obj("", tools.Str("path", "repository directory (default: the workspace)")),
 		Run: func(ctx context.Context, env *tools.Env, raw json.RawMessage) (string, error) {
 			a, err := tools.Decode[struct{ Path string }](raw)
@@ -244,7 +275,7 @@ func registerRepoInfo(reg *tools.Registry, d Deps) {
 				return "", err
 			}
 			rs := scanRepo(ctx, p)
-			return rs.String() + fmt.Sprintf("\nStore the useful ones with memory_store (bank \"project:%s\", tags [\"repo\"]).", rs.Name), nil
+			return rs.String() + rememberRepo(ctx, d, env, rs), nil
 		},
 	})
 }

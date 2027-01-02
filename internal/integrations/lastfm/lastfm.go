@@ -36,6 +36,8 @@ type Service struct {
 	Settings *settings.Store
 	client   *http.Client
 	baseURL  string // tests point this at a fake API
+	// Sim: the runtime sim lane — API answers come from fixtures (see sim.go).
+	Sim bool
 }
 
 // New returns a Last.fm service reading its API key from the settings store.
@@ -53,6 +55,9 @@ func New(st *settings.Store) *Service {
 func (s *Service) config(ctx context.Context) (settings.LastFM, error) {
 	cfg := settings.Load(ctx, s.Settings, settings.KeyLastfm, settings.LastFM{})
 	if strings.TrimSpace(cfg.APIKey) == "" {
+		if s.Sim { // the sim lane reads without a key behind it
+			return cfg, nil
+		}
 		return cfg, errNotConfigured
 	}
 	return cfg, nil
@@ -64,6 +69,9 @@ func (s *Service) config(ctx context.Context) (settings.LastFM, error) {
 // out; gateway failures come back as HTML and surface as HTTP errors, the
 // module's convention.
 func (s *Service) call(ctx context.Context, apiKey string, params url.Values, out any) error {
+	if s.Sim {
+		return s.simCall(params, out)
+	}
 	params.Set("api_key", apiKey)
 	params.Set("format", "json")
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.baseURL+"?"+params.Encode(), nil)

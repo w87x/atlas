@@ -14,7 +14,8 @@ import (
 // The person model. The user bank holds facts about the user, but facts are not a working relationship: how they like to be spoken
 // to, when they are around, what annoys them, when not to bother them. That is learned from how they actually use Atlas — their own
 // messages, when they write, what they rated badly and why, the facts memory holds — and kept as one short core-memory block
-// ("working_with_user") that is in the prompt. It is refreshed on demand (RefreshPersonModel), e.g. from a user command.
+// ("working_with_user") that is in the prompt. The memory cycle refreshes it — at most once a day per profile —
+// and the person.refresh RPC forces it.
 
 const personBlock = "working_with_user"
 
@@ -60,10 +61,17 @@ func activeHours(ts []time.Time) string {
 }
 
 // RefreshPersonModel rebuilds the profile from the evidence and stores it as a core block. It returns the new text ("" when there
-// was too little evidence to say anything).
-func (e *Engine) RefreshPersonModel(ctx context.Context) (string, error) {
+// was too little evidence to say anything). force=true rebuilds unconditionally; otherwise a profile less than a day old is left
+// alone — the memory cycle calls every few minutes, and the profile need not chase every message.
+func (e *Engine) RefreshPersonModel(ctx context.Context, force bool) (string, error) {
 	if e.Memory == nil || e.LLM == nil || e.LLM.RoleRef(ctx, "chat") == "" {
 		return "", nil
+	}
+	if !force {
+		var at time.Time
+		if err := e.DB.QueryRow(ctx, `SELECT updated_at FROM core_blocks WHERE label=$1`, personBlock).Scan(&at); err == nil && time.Since(at) < 24*time.Hour {
+			return "", nil
+		}
 	}
 	loc := time.Local
 	if tz := settings.Load(ctx, e.Settings, settings.KeyGeneral, settings.General{}).Timezone; tz != "" {

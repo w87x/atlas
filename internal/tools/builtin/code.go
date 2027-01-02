@@ -3,6 +3,7 @@ package builtin
 import (
 	"bytes"
 	"context"
+	"crypto/sha1"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -568,11 +570,17 @@ func registerCode(reg *tools.Registry, d Deps) {
 					a.MaxChars = 9000
 				}
 				withSyms := a.Symbols == nil || *a.Symbols
+				key := repoMapKey(ctx, root, a.Depth, withSyms, a.MaxChars)
+				if text, ok := cachedRepoMap(key); ok {
+					return text, nil
+				}
 				files, err := codeFiles(ctx, root, 5000)
 				if err != nil {
 					return "", err
 				}
-				return repoMap(root, files, a.Depth, withSyms, a.MaxChars), nil
+				out := repoMap(root, files, a.Depth, withSyms, a.MaxChars)
+				cacheRepoMap(key, out)
+				return out, nil
 			},
 		},
 		&tools.Tool{
@@ -655,6 +663,66 @@ func repoMap(root string, files []string, depth int, withSyms bool, budget int) 
 		shownFiles++
 	}
 	return sb.String()
+}
+
+// ── repo map memo ───────────────────────────────────────────────────────────
+
+// repo_map is the expensive orientation call — a gitignore walk plus a symbol parse of every
+// source file — and the same directory gets mapped repeatedly: a re-map inside a run, the same
+// subdirectory again after a detour. The output is memoized per (directory, HEAD, working-tree
+// state, parameters): any commit or local change produces a fresh key, so a memoized map is never
+// staler than the working tree that produced it, and entries simply age out.
+const repoMapTTL = 30 * time.Minute
+
+type mapEntry struct {
+	text string
+	at   time.Time
+}
+
+var repoMapCache = struct {
+	mu      sync.Mutex
+	entries map[string]mapEntry
+}{entries: map[string]mapEntry{}}
+
+// repoMapKey identifies everything the map depends on. The working tree's state is a hash of
+// git status: tracked edits, renames and untracked files all show up there, which is exactly what
+// codeFiles would see — so a changed key always means a changed map, and an unchanged one a map
+// worth reusing. Outside a repository the git answers come back empty and the path is the key.
+func repoMapKey(ctx context.Context, root string, depth int, withSyms bool, budget int) string {
+	head, _ := runGit(ctx, root, 10*time.Second, "", "rev-parse", "HEAD")
+	st, _ := runGit(ctx, root, 10*time.Second, "", "status", "--porcelain")
+	h := sha1.Sum([]byte(st))
+	return fmt.Sprintf("%s|%s|%x|%d|%v|%d", root, strings.TrimSpace(head), h[:8], depth, withSyms, budget)
+}
+
+func cachedRepoMap(key string) (string, bool) {
+	repoMapCache.mu.Lock()
+	defer repoMapCache.mu.Unlock()
+	e, ok := repoMapCache.entries[key]
+	if !ok {
+		return "", false
+	}
+	if time.Since(e.at) > repoMapTTL {
+		delete(repoMapCache.entries, key)
+		return "", false
+	}
+	return e.text, true
+}
+
+func cacheRepoMap(key, text string) {
+	repoMapCache.mu.Lock()
+	defer repoMapCache.mu.Unlock()
+	if len(repoMapCache.entries) >= 64 { // a memo, not a store: make room by dropping the oldest entry
+		var oldest string
+		var at time.Time
+		for k, e := range repoMapCache.entries {
+			if oldest == "" || e.at.Before(at) {
+				oldest, at = k, e.at
+			}
+		}
+		delete(repoMapCache.entries, oldest)
+	}
+	repoMapCache.entries[key] = mapEntry{text, time.Now()}
 }
 
 func findSymbols(root string, files []string, name string, prefix bool) string {

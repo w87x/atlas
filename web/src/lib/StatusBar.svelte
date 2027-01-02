@@ -39,11 +39,18 @@
     const i = setInterval(() => (now = new Date()), 1000);
     return () => clearInterval(i);
   });
+  // The pre-compaction flush LED: pulses for a few seconds after a memory.flush event, then leaves.
+  const memflush = $derived(S.memflush.at > 0 && now - S.memflush.at < 8000);
   const pad = (n) => String(n).padStart(2, '0');
 </script>
 
 <footer class="sb">
   <div class="leds">
+    {#if memflush}
+      <button class="led" title="pre-compaction memory flush — {S.memflush.n} message(s) harvested into memory" onclick={() => go('memory')}>
+        <Led state="standby" pulse size={8} /><span>memory</span>
+      </button>
+    {/if}
     {#each st?.leds || [] as l (l.id)}
       <button class="led" title="{l.label}{l.detail ? ' — ' + l.detail : ''}" onclick={() => (l.id === 'ask' ? go('chat') : l.id === 'telegram' || l.id === 'browser' || l.id === 'obsidian' ? go('settings') : l.id === 'mcp' ? go('tools') : l.id === 'auto' ? go('autonomy') : null)}>
         <Led state={l.id === 'llm' && S.llm.down ? 'error' : l.id === 'llm' && S.llm.active > 0 ? 'ok' : l.state} pulse={l.state === 'attention'} live={l.id === 'llm' && (S.llm.active > 0 || l.detail === 'generating')} size={8} /><span>{l.label}</span>
@@ -54,6 +61,7 @@
     {#if paused.length}<button class="pausedbtn" title={pausedTitle} onclick={() => go('tools')}><Led state="error" pulse size={7} /> {paused.length === 1 ? paused[0].tool + ' paused' : paused.length + ' tools paused'}</button>{/if}
   </div>
   <div class="right">
+    {#if st?.simulation}<span class="simc" title="simulation mode — the integrations answer from fixtures; nothing dials out on its own"><Led state="standby" size={7} /> sim</span>{/if}
     {#if st?.version}<span class="ver" title="atlas v{st.version} — Settings → General → System has the same number; bumped with every shipped round">v{st.version}</span>{/if}
     {#if st && !st.setup}
       {#if tasks.length}<button class="mute lk" title="tasks: waiting for a worker · being worked on · paused until you answer" onclick={() => go('tasks')}>{tasks.join(' · ')}</button>
@@ -84,6 +92,7 @@
   .wallbtn:hover { color: var(--fg-hi); }
   .actbar { width: 72px; flex: none; opacity: 0.7; }
   .warnc { color: var(--warn); }
+  .simc { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); }
   .pausedbtn { display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; padding: 0; color: var(--err, var(--warn)); font-size: 10.5px; letter-spacing: 0.07em; text-transform: uppercase; }
   .pausedbtn:hover { color: var(--fg-hi); }
   .conn { display: inline-flex; align-items: center; gap: 5px; color: var(--fg-dim); }

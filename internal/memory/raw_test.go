@@ -251,6 +251,43 @@ func TestMemoryModelCallsCarryWhoIsWhoAndUserHints(t *testing.T) {
 	}
 }
 
+// Staged raw messages are staged conversation — a tool result with a key in it, a pasted token — and the
+// distillation prompt carries their excerpts to the extraction model, which is often a cloud one. The facts
+// that come back are gated at Store(); the prompt itself must be redacted on the way out.
+func TestDistilRedactsCredentialsBeforeTheModel(t *testing.T) {
+	s, fake := newSvc(t)
+	ctx := context.Background()
+	// make the fake provider a cloud-kind one so the redaction path runs; the router has not loaded its
+	// snapshot yet — the first model call is the distillation below
+	if _, err := s.db.Exec(ctx, `UPDATE providers SET kind='openai' WHERE name='fake'`); err != nil {
+		t.Fatal(err)
+	}
+	var prompt string
+	fake.Handler = func(req map[string]any, _ int) testutil.Reply {
+		for _, m := range req["messages"].([]any) {
+			if c, _ := m.(map[string]any)["content"].(string); strings.Contains(c, "deploy key") {
+				prompt = c
+			}
+		}
+		return testutil.Reply{Content: `{"facts":[]}`}
+	}
+	if err := s.AddRaw(ctx, RawMsg{From: "user", To: "Atlas", Text: "the deploy key is sk-proj-abcdefghijklmnop1234 — keep it out of the logs", Agent: "Atlas"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Process(ctx, 10, true); err != nil {
+		t.Fatal(err)
+	}
+	if prompt == "" {
+		t.Fatal("the distillation prompt never reached the model")
+	}
+	if strings.Contains(prompt, "sk-proj") {
+		t.Fatalf("the key rode the prompt to the extraction model:\n%s", prompt)
+	}
+	if !strings.Contains(prompt, "[removed: an API key]") {
+		t.Fatalf("the redaction marker is missing:\n%s", prompt)
+	}
+}
+
 // Small local models sometimes answer with nothing, or with a JSON object cut off mid-way ("unexpected end of
 // JSON input"). Background jobs must retry that instead of failing on the first bad reply, and when the model
 // really cannot produce JSON the error must say what came back.

@@ -49,6 +49,9 @@ type parsedItem struct {
 // If-None-Match / If-Modified-Since, so an unchanged feed costs one 304
 // instead of a full re-download and re-parse.
 func (s *Service) fetchFeed(ctx context.Context, feedURL, etag, lastModified string, allowPrivate bool) (*parsedFeed, error) {
+	if s.Sim { // the sim lane: fixtures instead of the network
+		return s.simFetch(feedURL), nil
+	}
 	if !allowPrivate {
 		if err := netguard.CheckURL(ctx, feedURL); err != nil {
 			return nil, err

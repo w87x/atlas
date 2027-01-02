@@ -214,10 +214,6 @@ type RunInfo struct {
 	ChatChannel string `json:"chat_channel,omitempty"`
 }
 
-// NewRunID hands out a run id for work that shows up as an agent in the UI without being an
-// engine run (the knowledge-base writer streams its pages this way).
-func (e *Engine) NewRunID() int64 { return e.runSeq.Add(1) }
-
 // ActiveRun is the serialisable snapshot of an in-flight run.
 type ActiveRun struct {
 	RunInfo
@@ -431,6 +427,16 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 		history = append(history, m)
 		return nil
 	}
+	// tool-call transactions, the recovery half: a run that died between executing its calls and
+	// recording their results left the history's last assistant message dangling. Resolve it before
+	// anything else reads the history — the resumed run, or the user's next message, must see what
+	// actually happened instead of unanswered tool_use.
+	if n, derr := e.resolveDangling(history, add); derr != nil {
+		status, errMsg = "failed", derr.Error()
+		return res, derr
+	} else if n > 0 {
+		e.Emit("run.dangling", map[string]any{"run": ar.Info.ID, "agent": p.Name, "resolved": n})
+	}
 	if spec.Input != "" || len(spec.InputImages) > 0 {
 		prov := spec.Provenance
 		if prov == "" {
@@ -597,6 +603,7 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 	baseIter, extensions := maxIter, 0
 	tokenWarned := false
 	pseudoNudges := 0 // times the model was sent back for writing a tool call as text instead of making it
+	doneSends := 0    // times the done-condition sent the final answer back (see the pass below)
 	calib := 1.0
 	compactedThisRun := 0
 	ctxCfg := settings.Load(ctx, e.Settings, settings.KeyContext, settings.DefaultContext())
@@ -802,12 +809,44 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 					Provenance: "system"})
 				continue
 			}
+			// ── done-condition pass ──
+			// The task may carry a done-condition — the line that says when it counts as done (the
+			// user sets it from the task page, or the agent records it with task_done_when). The
+			// final answer is checked against it before it is accepted: a cheap model judges, and an
+			// unmet condition sends the answer back the way the honesty pass above does — twice. A
+			// verdict that stays unmet through both sends finishes the task with the gap noted in
+			// the answer and badged on the task. The condition is read fresh: the tool may have set
+			// or changed it mid-run.
+			var doneNote string
+			if spec.Task != nil {
+				if crit, has, cerr := e.Tasks.DoneCondition(ctx, spec.Task.ID); cerr == nil && has {
+					if met, ok, why := e.checkDoneCondition(ctx, crit, resp.Content); ok && !met {
+						if doneSends < 2 {
+							doneSends++
+							maxIter += 2 // the correction is owed its turn even at the edge of the budget
+							_ = add(Msg{Message: llm.Message{Role: "user",
+								Content: fmt.Sprintf("[system] You are about to finish, but this task carries a done-condition — the line that says when it counts as done: %q. A reviewer read your answer against it and judged it unmet: %s Do what is still owed, then answer again; if you believe the condition is already met, say so plainly in the answer — the reviewer reads the answer and the reason.", crit, why)},
+								Provenance: "system"})
+							continue
+						}
+						// the budget is spent and the verdict still stands: the answer is accepted
+						// with the gap noted, and the verdict badged on the task
+						doneNote = fmt.Sprintf("[done-condition: %q — judged unmet: %s]", crit, why)
+						e.Tasks.NoteDoneCondition(ctx, spec.Task.ID, false, why)
+					} else if ok {
+						e.Tasks.NoteDoneCondition(ctx, spec.Task.ID, true, "")
+					}
+				}
+			}
 			res.Text = strings.TrimSpace(resp.Content)
 			if res.Text == "" && strings.TrimSpace(resp.Reasoning) != "" {
 				res.Text = strings.TrimSpace(resp.Reasoning)
 			}
 			if resp.FinishReason == "length" {
 				res.Text += "\n\n[…the model hit its output limit and the answer was cut off; ask it to continue, or raise “max output” for this model]"
+			}
+			if doneNote != "" {
+				res.Text += "\n\n" + doneNote
 			}
 			return res, nil
 		}
@@ -816,6 +855,12 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 		results := e.execTools(ctx, ar, env, resp.ToolCalls, &tainted, guard, spec.Steer)
 		needs := ""
 		var sleeping *tools.Sleep
+		// The batch's results are one transaction: the assistant message above is already durable,
+		// and a run that dies before this point is committed would leave its tool calls unanswered.
+		// All the results go in as a single unit, so a crash leaves a clean gap — every call
+		// unresolved — that the next run's dangling resolution closes, instead of a half-answered
+		// batch where only some calls miss their result.
+		tms := make([]Msg, 0, len(resp.ToolCalls)+1)
 		for i, tc := range resp.ToolCalls {
 			r := results[i]
 			if r.needsInput != "" {
@@ -828,10 +873,7 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 			if r.untrusted != "" {
 				prov = r.untrusted
 			}
-			if err := add(Msg{Message: llm.Message{Role: "tool", Content: r.text, ToolCallID: tc.ID, Name: tc.Name}, Provenance: prov, Tainted: r.untrusted != "" || tainted}); err != nil {
-				status, errMsg = "failed", err.Error()
-				return res, err
-			}
+			tms = append(tms, Msg{Message: llm.Message{Role: "tool", Content: r.text, ToolCallID: tc.ID, Name: tc.Name}, Provenance: prov, Tainted: r.untrusted != "" || tainted})
 		}
 		// ── pictures a tool queued for the model ──
 		// An image_zoom crop has to travel to the model as an image part on a user-role
@@ -843,10 +885,16 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec) (*RunResult, error) {
 			attached = append(attached, r.attach...)
 		}
 		if len(attached) > 0 {
-			if err := add(Msg{Message: llm.Message{Role: "user", Content: "[system] Attached to this message as a picture: the image crop a tool call above produced. Look at it before you answer."}, Provenance: "system", Tainted: tainted, ImageIDs: attached}); err != nil {
-				status, errMsg = "failed", err.Error()
-				return res, err
-			}
+			tms = append(tms, Msg{Message: llm.Message{Role: "user", Content: "[system] Attached to this message as a picture: the image crop a tool call above produced. Look at it before you answer."}, Provenance: "system", Tainted: tainted, ImageIDs: attached})
+		}
+		ids, aerr := e.Sessions.AppendBatch(ctx, sess.ID, tms)
+		if aerr != nil {
+			status, errMsg = "failed", aerr.Error()
+			return res, aerr
+		}
+		for k := range tms {
+			tms[k].ID = ids[k]
+			history = append(history, tms[k])
 		}
 		if guard.abort {
 			res.Aborted = "stopped by loop detection"

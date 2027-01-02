@@ -33,6 +33,8 @@ const (
 type Service struct {
 	DB       *pgxpool.Pool
 	Settings *settings.Store
+	// Sim: the runtime sim lane — feeds answer from fixtures (see sim.go).
+	Sim bool
 }
 
 // New builds the service around the app's pool and settings store.

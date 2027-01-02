@@ -76,6 +76,9 @@ type Service struct {
 	running bool
 	// lastFire: the per-cron event cooldown stamp of FireEvents (triggers.go).
 	lastFire map[int64]time.Time
+	// quietNotified: the once-per-window-open flag of the tick loop (quiet.go); only tickCrons
+	// touches it, and only the tick's own goroutine runs there.
+	quietNotified bool
 }
 
 func (s *Service) emit(t string, d any) {
@@ -398,6 +401,19 @@ func (s *Service) tickCrons(ctx context.Context) {
 	}
 	now := time.Now()
 	loc := s.loc(ctx)
+	// quiet hours: one pass over the window per tick, not per cron — and the once-per-window-open
+	// word to the user (FireEvents skips silently, as its own no-model skip does)
+	au := s.autonomy(ctx)
+	quiet := quietWindow(au, now, loc)
+	if quiet && !s.quietNotified {
+		s.quietNotified = true
+		s.logf("info", "quiet hours open (%s–%s): scheduled crons held", au.QuietStart, au.QuietEnd)
+		if s.Notify != nil {
+			s.Notify("cron", "info", "Quiet hours", fmt.Sprintf("scheduled jobs are held until %s — a job due during the window fires once when it closes", au.QuietEnd))
+		}
+	} else if !quiet {
+		s.quietNotified = false
+	}
 	for _, c := range cs {
 		if !c.Enabled {
 			continue
@@ -420,6 +436,9 @@ func (s *Service) tickCrons(ctx context.Context) {
 		}
 		if c.NextRun.After(now) {
 			continue
+		}
+		if quiet {
+			continue // held for the window: next_run stays in the past, the first tick after it fires the job once
 		}
 		next := sched.Next(now.In(loc))
 		_, _ = s.DB.Exec(ctx, `UPDATE crons SET last_run=now(), next_run=$2 WHERE id=$1`, c.ID, next)

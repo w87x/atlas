@@ -137,7 +137,7 @@ func (s *Service) searchTool(ctx context.Context, query string, limit int) (stri
 	feedURL := searchURL(root.searchTemplate, query, cfg.URL)
 	var entries []atomEntry
 	for page := 0; page < searchMaxPages && len(entries) < limit; page++ {
-		feed, err := fetchFeed(ctx, hc, cfg, feedURL)
+		feed, err := s.fetchFeed(ctx, hc, cfg, feedURL)
 		if err != nil {
 			if page == 0 {
 				return "", fmt.Errorf("search failed: %w", err)
@@ -207,7 +207,7 @@ func (s *Service) browseTool(ctx context.Context, path string) (string, error) {
 	if path = strings.TrimSpace(path); path != "" {
 		feedURL = resolveHrefAgainst(path, cfg.URL)
 	}
-	feed, err := fetchFeed(ctx, hc, cfg, feedURL)
+	feed, err := s.fetchFeed(ctx, hc, cfg, feedURL)
 	if err != nil {
 		return "", fmt.Errorf("browse failed: %w", err)
 	}
@@ -261,7 +261,7 @@ func (s *Service) bookTool(ctx context.Context, detail string) (string, error) {
 		return "", errors.New("a book detail path or URL (from opds_browse/opds_search output) is required")
 	}
 	feedURL := resolveHrefAgainst(detail, cfg.URL)
-	feed, err := fetchFeed(ctx, hc, cfg, feedURL)
+	feed, err := s.fetchFeed(ctx, hc, cfg, feedURL)
 	if err != nil {
 		return "", fmt.Errorf("book feed failed: %w", err)
 	}

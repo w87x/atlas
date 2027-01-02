@@ -71,11 +71,6 @@ type Task struct {
 	Tainted bool `json:"tainted,omitempty"`
 }
 
-// Sleeping reports whether the task is queued but waiting for its wake-up time.
-func (t Task) Sleeping() bool {
-	return t.Status == Queued && t.WakeAt != nil && t.WakeAt.After(time.Now())
-}
-
 func (t Task) Terminal() bool { return t.Status == Done || t.Status == Failed || t.Status == Cancelled }
 
 // Rerunnable reports whether a cancelled task may be started again from scratch. Restricted to the user's
@@ -289,6 +284,79 @@ func (s *Store) Breakdown(ctx context.Context, id int64) map[string]int {
 	var b map[string]int
 	_ = json.Unmarshal(raw, &b)
 	return b
+}
+
+// TaskMeta is the task's own meta row (task_meta, one per task): the done-condition and the
+// reviewer's verdict on it, the user's rating of the result, the handover note and the audit stamp.
+// The table is a promise-review-era survivor (dropped with the multi-agent machinery in migration
+// 100, restored in 105); the done-condition half is alive — the runner checks the final answer
+// against the condition before accepting it — and the rest is what that era left behind.
+type TaskMeta struct {
+	TaskID   int64  `json:"task_id"`
+	Criteria string `json:"criteria"`
+	// CriteriaMet is the reviewer's verdict: nil not yet checked, false unmet (CriteriaGap says
+	// what is owed), true met. A fresh condition starts unchecked.
+	CriteriaMet *bool      `json:"criteria_met,omitempty"`
+	CriteriaGap string     `json:"criteria_gap,omitempty"`
+	Rating      int        `json:"rating"`
+	RatingNote  string     `json:"rating_note,omitempty"`
+	RatedAt     *time.Time `json:"rated_at,omitempty"`
+	Handover    string     `json:"handover,omitempty"`
+	Audit       string     `json:"audit,omitempty"`
+	AuditNote   string     `json:"audit_note,omitempty"`
+}
+
+// Meta returns the task's meta row, nil when it has none.
+func (s *Store) Meta(ctx context.Context, id int64) (*TaskMeta, error) {
+	var m TaskMeta
+	var criteriaMet *bool
+	var ratedAt *time.Time
+	err := s.db.QueryRow(ctx, `SELECT task_id,criteria,criteria_met,criteria_gap,rating,rating_note,rated_at,handover,audit,audit_note FROM task_meta WHERE task_id=$1`, id).
+		Scan(&m.TaskID, &m.Criteria, &criteriaMet, &m.CriteriaGap, &m.Rating, &m.RatingNote, &ratedAt, &m.Handover, &m.Audit, &m.AuditNote)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	m.CriteriaMet, m.RatedAt = criteriaMet, ratedAt
+	return &m, nil
+}
+
+// DoneCondition is the task's done-condition (task_meta.criteria): the line that says when the
+// task counts as done. The second return is false when the task carries none.
+func (s *Store) DoneCondition(ctx context.Context, id int64) (string, bool, error) {
+	var crit string
+	err := s.db.QueryRow(ctx, `SELECT criteria FROM task_meta WHERE task_id=$1`, id).Scan(&crit)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	return crit, crit != "", err
+}
+
+// SetDoneCondition writes or clears the done-condition. A fresh condition starts unchecked: the
+// old verdict and gap go with it, so a changed condition is never judged by yesterday's review.
+func (s *Store) SetDoneCondition(ctx context.Context, id int64, criteria string) error {
+	criteria = strings.TrimSpace(criteria)
+	_, err := s.db.Exec(ctx, `INSERT INTO task_meta(task_id,criteria) VALUES($1,$2)
+		ON CONFLICT (task_id) DO UPDATE SET criteria=excluded.criteria, criteria_met=NULL, criteria_gap=''`, id, criteria)
+	return err
+}
+
+// NoteDoneCondition records the reviewer's verdict on the done-condition: whether the final answer
+// met it, and — when it did not — what is still owed.
+func (s *Store) NoteDoneCondition(ctx context.Context, id int64, met bool, gap string) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO task_meta(task_id,criteria_met,criteria_gap) VALUES($1,$2,$3)
+		ON CONFLICT (task_id) DO UPDATE SET criteria_met=excluded.criteria_met, criteria_gap=excluded.criteria_gap`, id, met, gap)
+	return err
+}
+
+// Rate records the user's thumbs on the result — the feedback the personality model reads back
+// (person.go). A zero rating clears it; the stamp rides either way (readers filter on the rating).
+func (s *Store) Rate(ctx context.Context, id int64, rating int, note string) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO task_meta(task_id,rating,rating_note,rated_at) VALUES($1,$2,$3,now())
+		ON CONFLICT (task_id) DO UPDATE SET rating=excluded.rating, rating_note=excluded.rating_note, rated_at=excluded.rated_at`, id, rating, note)
+	return err
 }
 
 // Finish records the outcome and wakes waiters.

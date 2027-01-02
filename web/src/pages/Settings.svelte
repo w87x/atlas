@@ -657,7 +657,7 @@
             <Field label="Solver URL" hint="firewall engine: CapSolver-compatible base for the geeTest / hCaptcha rungs (Avito and friends); empty = those rungs off"><Input bind:value={acfS.solver_url} mono placeholder="https://api.capsolver.com" /></Field>
             <Field label="Solver key"><Input type="password" bind:value={acfS.solver_key} /></Field>
             <div class="row"><Button variant="primary" onclick={saveAcf}>Save</Button></div>
-            <div class="sm mute">The built-in solver the web_fetch ladder tries first when a site answers like a wall: embedded JS (goja) for Cloudflare, the protocol engines (firewall, ddosguard) for Qrator and DDoS-Guard walls, then a real Chrome over DevTools, then a local LLM. Cookies, clearance tokens and solve attempts live in the atlas database — a cleared host is reused by every web_* tool until its clearance expires, and the cf_cache tool lists and clears it.</div>
+            <div class="sm mute">The built-in solver the web_fetch ladder tries first when a site answers like a wall: embedded JS (goja) for Cloudflare, the protocol engines (firewall, ddosguard) for Qrator and DDoS-Guard walls, then a real Chrome over DevTools, then a local LLM. It also serves the rutracker client's challenge knob. Cookies, clearance tokens and solve attempts live in the atlas database — a cleared host is reused by every web_* tool until its clearance expires, and the cf_cache tool lists, clears and inspects it.</div>
           </Panel>
           <!-- one service, one override: an empty URL inherits the web_fetch setting, then the
                default bind a running container answers on — zero configuration to start with -->

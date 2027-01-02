@@ -49,6 +49,8 @@ type Service struct {
 	db      *pgxpool.Pool
 	client  *http.Client
 	baseURL string // tests point this at a fake API server
+	// Sim: the runtime sim lane — API answers come from fixtures (see sim.go).
+	Sim bool
 }
 
 // New returns a TVMaze service that keeps its watchlist in db.
@@ -64,6 +66,9 @@ func New(db *pgxpool.Pool) *Service {
 // decodes to errNotFound rather than the raw status; anything else non-OK is
 // reported with its status code. The body read is capped.
 func (s *Service) get(ctx context.Context, path string, out any) error {
+	if s.Sim {
+		return s.simGet(path, out)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.baseURL+path, nil)
 	if err != nil {
 		return err

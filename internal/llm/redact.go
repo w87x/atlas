@@ -19,6 +19,21 @@ func redactMessages(ms []Message) []Message {
 		if clean, found := redact.Secrets(m.Content); len(found) > 0 {
 			m.Content = clean
 		}
+		// tool-call arguments are egress too: a result carried a key in (redacted above), and the model's
+		// echo of it — a command line, a file body — would otherwise ride back out unredacted. The slice is
+		// shared with the caller's message, so it is cloned before the first write.
+		cloned := false
+		for j := range m.ToolCalls {
+			clean, found := redact.Secrets(m.ToolCalls[j].Arguments)
+			if len(found) == 0 {
+				continue
+			}
+			if !cloned {
+				m.ToolCalls = append([]ToolCall(nil), m.ToolCalls...)
+				cloned = true
+			}
+			m.ToolCalls[j].Arguments = clean
+		}
 		out[i] = m
 	}
 	return out

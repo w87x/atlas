@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -35,6 +36,10 @@ type Bot struct {
 	Engine   *agent.Engine
 	DB       *pgxpool.Pool
 	Logf     func(level, source, format string, args ...any)
+	// Sim: the runtime sim lane — API calls answer from fixtures and notices
+	// land in the logs instead of the wire (see sim.go).
+	Sim       bool
+	simMsgIDs atomic.Int64
 	// APIBase overrides https://api.telegram.org (tests).
 	APIBase string
 	// UploadDir is where files the user sends are saved for the agents (the workspace uploads folder); empty: files are not accepted.
@@ -102,6 +107,9 @@ type apiResp struct {
 }
 
 func (b *Bot) call(ctx context.Context, token, method string, params any, out any) error {
+	if b.Sim {
+		return b.simCall(ctx, method, params, out)
+	}
 	base := b.APIBase
 	if base == "" {
 		base = "https://api.telegram.org"
@@ -795,6 +803,10 @@ func (b *Bot) Notice(ctx context.Context, n agent.Notice) { _, _ = b.Deliver(ctx
 // Deliver is Notice that says what actually happened, so an agent asking for a topic is told the truth: where the
 // message went, or why it did not go where it was asked to.
 func (b *Bot) Deliver(ctx context.Context, n agent.Notice) (string, error) {
+	if b.Sim { // the sim lane's channel: the notice lands in the logs
+		b.logf("info", "notice (simulated) %s: %s", n.Agent, n.Text)
+		return "telegram (simulated)", nil
+	}
 	c, ok := b.active(ctx)
 	if !ok {
 		return "", fmt.Errorf("%w: Telegram is disabled, has no owner set, or the bot is offline", agent.ErrSinkInactive)
@@ -931,6 +943,10 @@ func (b *Bot) topic(ctx context.Context, c settings.Telegram, name, by, purpose 
 
 // AskUser presents a question or confirmation in the DM (buttons when there are options).
 func (b *Bot) AskUser(ctx context.Context, id int64, ag string, q tools.Question) {
+	if b.Sim { // nobody answers on the far side: the ask lands in the logs
+		b.logf("info", "ask (simulated) %s: %s", ag, q.Text)
+		return
+	}
 	c, ok := b.active(ctx)
 	if !ok {
 		return

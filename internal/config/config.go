@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"atlas/internal/simulation"
 )
 
 type Config struct {
@@ -74,6 +76,18 @@ func Load() (*Config, error) {
 	}
 	if v := os.Getenv("ATLAS_DATA"); v != "" {
 		c.DataDir = v
+	}
+	// Simulation: the whole world moves over — the database gains a _sim suffix
+	// and the data dir a simulation subdirectory — so a simulated run touches
+	// neither the live database nor its artifacts. Explicit overrides win, and
+	// none of this is persisted: Save keeps the file's values, not these.
+	if simulation.Enabled() {
+		if os.Getenv("ATLAS_DSN") == "" {
+			c.DSN = simulation.SuffixDSN(c.DSN)
+		}
+		if os.Getenv("ATLAS_DATA") == "" {
+			c.DataDir = filepath.Join(c.DataDir, "simulation")
+		}
 	}
 	if err := os.MkdirAll(c.DataDir, 0o755); err != nil {
 		return nil, err

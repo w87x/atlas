@@ -84,7 +84,7 @@ type treeListing struct {
 // to serve an infinite-depth request, and none of those should turn into a
 // failed tool call when a slower path is available.
 func (c *dsmClient) walkTree(ctx context.Context, webdavURL, path string, depth int, opt treeFormat) (*treeListing, error) {
-	if webdavURL != "" {
+	if webdavURL != "" && !c.sim { // the sim lane has no WebDAV server: the FileStation lister answers
 		root, dirs, err := c.walkTreeWebDAV(ctx, webdavURL, path, depth)
 		switch {
 		case err == nil:

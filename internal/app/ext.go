@@ -177,7 +177,7 @@ func (a *App) buildExtensions(ctx context.Context) error {
 	x.Ingest.Recover(ctx)
 
 	// ElevenLabs: speech, sound effects, images
-	x.Voice = &elevenlabs.Service{Settings: a.Settings, Save: func(ctx context.Context, name, mime string, data []byte, by string) (int64, error) {
+	x.Voice = &elevenlabs.Service{Settings: a.Settings, Sim: a.Simulated, Save: func(ctx context.Context, name, mime string, data []byte, by string) (int64, error) {
 		art, err := builtin.SaveArtifact(ctx, builtin.Deps{DB: a.DB.Pool, DataDir: a.Cfg.DataDir, Emit: a.Emit}, name, mime, data, by)
 		if err != nil {
 			return 0, err
@@ -194,23 +194,24 @@ func (a *App) buildExtensions(ctx context.Context) error {
 	}
 
 	// Telegram
-	x.Telegram = &telegram.Bot{Settings: a.Settings, Engine: a.Engine, DB: a.DB.Pool, Logf: a.Logf, UploadDir: filepath.Join(a.Cfg.DataDir, "work", "uploads")}
+	x.Telegram = &telegram.Bot{Settings: a.Settings, Engine: a.Engine, DB: a.DB.Pool, Sim: a.Simulated, Logf: a.Logf, UploadDir: filepath.Join(a.Cfg.DataDir, "work", "uploads")}
 	a.Engine.Sinks = append(a.Engine.Sinks, x.Telegram)
 
 	// Discord (a second reach channel: DMs with the owner and threads for notices)
-	x.Discord = &discord.Bot{Settings: a.Settings, Engine: a.Engine, DB: a.DB.Pool, Logf: a.Logf, UploadDir: filepath.Join(a.Cfg.DataDir, "work", "uploads")}
+	x.Discord = &discord.Bot{Settings: a.Settings, Engine: a.Engine, DB: a.DB.Pool, Sim: a.Simulated, Logf: a.Logf, UploadDir: filepath.Join(a.Cfg.DataDir, "work", "uploads")}
 	a.Engine.Sinks = append(a.Engine.Sinks, x.Discord)
 
 	// Synology NAS and Jackett search share one staged-link store
 	x.Links = linkstore.New(6*time.Hour, 512)
-	x.Synology = &synology.Service{Settings: a.Settings, Links: x.Links}
+	x.Synology = &synology.Service{Settings: a.Settings, Links: x.Links, Sim: a.Simulated}
 	synology.RegisterTools(a.Tools, x.Synology)
-	x.Jackett = &jackett.Service{Settings: a.Settings, Links: x.Links}
+	x.Jackett = &jackett.Service{Settings: a.Settings, Links: x.Links, Sim: a.Simulated}
 	jackett.RegisterTools(a.Tools, x.Jackett)
-	// rutracker keeps its Solver knob (a ChallengeSolver) for when a solver
-	// ships for the tracker client; nothing is wired today, so a challenge on
-	// the tracker is an honest not-configured error.
-	x.Rutracker = &rutracker.Service{Settings: a.Settings, Links: x.Links}
+	// rutracker's challenge knob takes the built-in solver: a Cloudflare /
+	// DDoS-Guard wall on the tracker is solved in place — acf's engine chain
+	// passes it, and the solution's cookies plus the user agent the clearance
+	// is bound to travel back into the tracker's session.
+	x.Rutracker = &rutracker.Service{Settings: a.Settings, Links: x.Links, Sim: a.Simulated, Solver: acf.NewTrackerSolver(x.ACF)}
 	rutracker.RegisterTools(a.Tools, x.Rutracker)
 
 	// scheduler: user crons and the Heartbeat checklist
@@ -220,20 +221,25 @@ func (a *App) buildExtensions(ctx context.Context) error {
 
 	// RSS subscriptions with persistent read state
 	x.RSS = rss.New(a.DB.Pool, a.Settings)
+	x.RSS.Sim = a.Simulated
 	rss.RegisterTools(a.Tools, x.RSS)
 
 	// TVMaze watchlist
 	x.TVMaze = tvmaze.New(a.DB.Pool)
+	x.TVMaze.Sim = a.Simulated
 	tvmaze.RegisterTools(a.Tools, x.TVMaze)
 
 	// OPDS catalog and Last.fm lookups (credentials in Settings → Integrations)
 	x.OPDS = opds.New(a.Settings)
+	x.OPDS.Sim = a.Simulated
 	opds.RegisterTools(a.Tools, x.OPDS)
 	x.LastFM = lastfm.New(a.Settings)
+	x.LastFM.Sim = a.Simulated
 	lastfm.RegisterTools(a.Tools, x.LastFM)
 
 	// page watches: poll watched URLs, alert on change
 	x.WatchPage = watchpage.New(a.DB.Pool)
+	x.WatchPage.Sim = a.Simulated
 	x.WatchPage.Notify = func(title, body string) { a.Notify("watchpage", "info", title, body) }
 	x.WatchPage.Brief = func(subject, title, body string) {
 		_, _ = a.AddBriefing(context.Background(), "Atlas", title, body, 2, subject)
@@ -273,9 +279,17 @@ func (a *App) buildExtensions(ctx context.Context) error {
 func (a *App) startExtensions(ctx context.Context) {
 	x := &a.Ext
 	x.MCP.Start(ctx)
+	x.Sched.Start(ctx)
+	if a.Simulated {
+		// The sim lane: nothing dials out on its own — no bots, no page
+		// poller, no NAS watcher. The integrations answer from fixtures when a
+		// tool asks, and sink notices (telegram/discord Deliver) land in the
+		// logs table as the sim's inbox.
+		a.Logf("info", "sim", "simulation mode: integrations answer from fixtures")
+		return
+	}
 	go x.Telegram.Run(ctx)
 	go x.Discord.Run(ctx)
-	x.Sched.Start(ctx)
 	go x.DownloadWatch.Run(ctx)
 	go x.WatchPage.Run(ctx)
 }

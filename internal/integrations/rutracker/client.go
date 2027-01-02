@@ -16,9 +16,10 @@
 // field), and the retried request carries the clearance cookies together with
 // the user agent they were solved under — the solver contract: a clearance
 // under another user agent re-triggers the challenge, so the pair always
-// travels together. No solver is wired by default (the built-in acf solver
-// serves the web fetch ladder, not the tracker client); a challenge then
-// surfaces as an honest not-configured error until one is.
+// travels together. The app wires the built-in acf solver into the knob
+// (acf.NewTrackerSolver), so a challenge on the tracker is solved in place;
+// a Service with no solver turns a challenge into an honest not-configured
+// error.
 package rutracker
 
 import (
@@ -105,6 +106,9 @@ type Service struct {
 	// web fetch ladder, not the tracker client) is tolerated and turns a
 	// challenge into an honest not-configured error.
 	Solver ChallengeSolver
+	// Sim: the runtime sim lane — search and fetch answer from fixtures (see
+	// sim.go) instead of the tracker.
+	Sim bool
 
 	mu       sync.Mutex
 	sess     session
@@ -385,10 +389,12 @@ func (s *Service) solveChallengeLocked(ctx context.Context, cfg settings.Rutrack
 			cf[c.Name] = c.Value
 		}
 	}
-	if len(cf) == 0 || sol.UA == "" {
-		// The contract needs cookies AND their user agent; the wiring
-		// enforces this, a stub may not.
-		return errors.New("the solver's solution carries no usable clearance (no cookies or no user agent)")
+	if sol.UA == "" {
+		// The contract needs the user agent the clearance is bound to; the
+		// wiring enforces it, a stub may not. Cookies may ride empty: a wall
+		// can fall without leaving a cookie behind (see acf.TrackerSolver),
+		// and the session then sends the bound agent alone.
+		return errors.New("the solver's solution carries no user agent")
 	}
 	s.sess.cf = cf
 	s.sess.ua = sol.UA
@@ -449,6 +455,9 @@ func (s *Service) search(ctx context.Context, q SearchQuery) ([]Result, error) {
 // re-login once when the reply turns out to be the login page, then filter.
 // The site total is kept alongside so the tool can say how much was trimmed.
 func (s *Service) searchPage(ctx context.Context, q SearchQuery) (searchPage, error) {
+	if s.Sim {
+		return s.simSearchPage(q), nil
+	}
 	cfg, err := s.config(ctx)
 	if err != nil {
 		return searchPage{}, err
@@ -544,6 +553,9 @@ func (s *Service) fetchSearch(ctx context.Context, hc *http.Client, cfg settings
 
 // fetch downloads the .torrent file of a topic.
 func (s *Service) fetch(ctx context.Context, topicID int64) ([]byte, error) {
+	if s.Sim {
+		return simTorrent(topicID), nil
+	}
 	cfg, err := s.config(ctx)
 	if err != nil {
 		return nil, err

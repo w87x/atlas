@@ -37,6 +37,9 @@ const pollTick = 60 * time.Second
 // RegisterTools, and run the poller with go s.Run(ctx).
 type Service struct {
 	DB *pgxpool.Pool
+	// Sim: the runtime sim lane — observations come from fixtures (see sim.go)
+	// instead of the network, and the poller does not run.
+	Sim bool
 	// Notify and Brief each receive one call per detected change: title is
 	// "Page watch: <label or site>" and body the one-line change report. Brief also
 	// receives the watch's stable subject key, so the app can supersede the still-unread

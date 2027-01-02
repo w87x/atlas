@@ -134,32 +134,30 @@ type Browser struct {
 type Autonomy struct {
 	Enabled      bool `json:"enabled"`
 	DreamEnabled bool `json:"dream_enabled"`
-	AutoEvolve   bool `json:"auto_evolve"` // apply soul proposals without review
 	// HireLimit is how many agents other agents may hire per week (each starts on probation); 0 forbids it.
 	HireLimit int `json:"hire_limit"`
-	// PromiseReview: after an autonomous run (cron, standing intent) a reviewer checks that what the agent said it did, or would
-	// do, really happened. "" or "fix" (the default): tell the user and ask the agent once to make it real; "report": only tell
-	// the user (and list it in Today); "off": no review.
-	PromiseReview string `json:"promise_review"`
 	// NoticeFilter: what an autonomous run (cron, standing intent) may tell the user. "smart" (the default): the agent is asked to
 	// stay silent (NO_REPLY) when its condition is not met, a stray NO_REPLY anywhere in a message silences it, and a cheap
 	// check drops messages that merely say nothing was found or nothing changed. "all": every reply is delivered as before.
 	NoticeFilter string `json:"notice_filter"`
+	// QuietStart/QuietEnd ("HH:MM", the user's time zone): a window in which scheduled autonomy stays quiet. A job due
+	// inside it is held, not lost — its next_run stays in the past, so the first tick after the window fires it once, the
+	// way a schedule missed while the machine slept does. Event-driven firings are skipped with no make-up. The window may
+	// cross midnight; either end empty, or both ends equal, means off. One-shot jobs are exempt: a time the user asked for
+	// is not autonomy guessing.
+	QuietStart string `json:"quiet_start"`
+	QuietEnd   string `json:"quiet_end"`
 	// RoutineModel: which model runs cron and standing-intent jobs (checking listings, polling pages…). "" or "fast" (the default):
 	// the small, cheap fast model, which may call the core_escalate tool to ask the main model when it is unsure; "main": the main
 	// chat model like any other task; or the name of a specific model. An agent whose profile pins a model keeps it.
 	RoutineModel string `json:"routine_model"`
 	// RunbooksOff stops the learning of runbooks (the default is on: a routine job runs on the main model until it has succeeded
 	// twice, the main model writes down how, and the small model follows that from then on, going back to the main model when it
-	// fails). AuditOneIn: how often the main model silently re-checks a small-model run: one in N (0 → 8, negative → never).
-	// EvolveMode / JobsMode are the autonomy dial for changes atlas proposes to itself: agents' souls, tools and traits (EvolveMode) and
-	// the scheduled jobs (JobsMode: merging near-duplicates, rewriting one that keeps failing). "" or "safe": every change waits for
-	// you; "guarded": small, low-risk changes are applied and watched (and rolled back if results get worse), the rest wait;
-	// "armed": every change is applied, watched, and undoable. The older AutoEvolve switch means armed for EvolveMode.
-	EvolveMode  string `json:"evolve_mode"`
+	// fails). JobsMode is the autonomy dial for changes atlas proposes to itself in the scheduled jobs (merging near-duplicates,
+	// rewriting one that keeps failing). "" or "safe": every change waits for you; "guarded": small, low-risk changes are applied
+	// and watched (and rolled back if results get worse), the rest wait; "armed": every change is applied, watched, and undoable.
 	JobsMode    string `json:"jobs_mode"`
 	RunbooksOff bool   `json:"runbooks_off"`
-	AuditOneIn  int    `json:"audit_one_in"`
 }
 
 // DialLevel normalises a dial setting to safe | guarded | armed.
@@ -171,27 +169,8 @@ func DialLevel(mode string) string {
 	return "safe"
 }
 
-// EvolveLevel is the effective dial for agent evolution.
-func (a Autonomy) EvolveLevel() string {
-	if a.EvolveMode == "" && a.AutoEvolve {
-		return "armed"
-	}
-	return DialLevel(a.EvolveMode)
-}
-
 // JobsLevel is the effective dial for scheduled-job changes.
 func (a Autonomy) JobsLevel() string { return DialLevel(a.JobsMode) }
-
-// AuditEvery is the effective sampling rate: 0 means never.
-func (a Autonomy) AuditEvery() int {
-	switch {
-	case a.AuditOneIn < 0:
-		return 0
-	case a.AuditOneIn == 0:
-		return 8
-	}
-	return a.AuditOneIn
-}
 
 // Review is the four-eyes setting: with Enabled, a tool call that would ask the user for approval is first judged by the main
 // model, which approves what clearly follows from the request, refuses what clearly does not and leaves the rest to the user.
@@ -223,15 +202,6 @@ func (a Autonomy) RoutineModelRef() string {
 func (a Autonomy) QuietNotices() bool { return a.NoticeFilter != "all" }
 
 func DefaultAutonomy() Autonomy { return Autonomy{HireLimit: 3} }
-
-// PromiseReviewMode is the effective promise-review setting: fix | report | off.
-func (a Autonomy) PromiseReviewMode() string {
-	switch a.PromiseReview {
-	case "off", "report":
-		return a.PromiseReview
-	}
-	return "fix"
-}
 
 type Memory struct {
 	ProcessEvery int `json:"process_every_s"` // raw → facts cadence

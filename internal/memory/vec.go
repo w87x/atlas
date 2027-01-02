@@ -55,7 +55,5 @@ func Dot(a, b []float32) float64 {
 	return s
 }
 
-// Normalize and Encode/Decode are exported for other packages (doc index).
+// Normalize is exported for other packages (the doc index).
 func Normalize(v []float32) []float32 { return normalize(v) }
-func EncodeVec(v []float32) []byte    { return encodeVec(v) }
-func DecodeVec(b []byte) []float32    { return decodeVec(b) }

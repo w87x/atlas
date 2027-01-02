@@ -31,6 +31,8 @@ type dsmClient struct {
 	cfg  settings.Synology // url, account, password, timeouts… frozen at build
 	base string            // cfg.URL, trailing slash trimmed
 	hc   *http.Client      // shared keep-alive client (see newHTTPClient)
+	// sim: the runtime sim lane — call() answers from fixtures (see sim.go).
+	sim bool
 
 	mu     sync.Mutex
 	sid    string
@@ -423,6 +425,9 @@ func (c *dsmClient) doCall(ctx context.Context, cgiPath string, params url.Value
 // re-logs in once (single-flight, see reLogin) and retries; on a network
 // failure of an idempotent request it retries once.
 func (c *dsmClient) call(ctx context.Context, cgiPath string, params url.Values) ([]byte, error) {
+	if c.sim {
+		return simDSMCall(c, params), nil
+	}
 	sid := c.sessionID()
 
 	body, code, err := c.doCall(ctx, cgiPath, params, sid)
@@ -672,6 +677,9 @@ func (c *dsmClient) fetchStatistic(ctx context.Context) (dsStatistic, error) {
 // query string, not as a form field. On session errors it re-logs in once
 // and retries, mirroring call().
 func (c *dsmClient) upload(ctx context.Context, cgiPath string, fields map[string]string, filename string, content []byte) ([]byte, error) {
+	if c.sim { // the upload lands nowhere: the success envelope is the answer
+		return []byte(`{"success":true,"data":{}}`), nil
+	}
 	sid := c.sessionID()
 
 	do := func(sid string) ([]byte, int, error) {

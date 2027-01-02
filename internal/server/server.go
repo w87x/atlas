@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"html"
 	"io/fs"
@@ -195,5 +194,3 @@ func rpc[P any, R any](s *Server, name string, fn func(ctx context.Context, p P)
 func rpcOpen[P any, R any](s *Server, name string, fn func(ctx context.Context, p P) (R, error)) {
 	s.Hub.Handle(name, hub.Typed(fn))
 }
-
-func toJSON(v any) json.RawMessage { b, _ := json.Marshal(v); return b }

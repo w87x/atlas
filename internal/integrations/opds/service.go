@@ -58,6 +58,8 @@ var errNotConfigured = errors.New("no OPDS catalog configured — Settings → I
 // per settings change. A single Service is safe for concurrent use.
 type Service struct {
 	Settings *settings.Store
+	// Sim: the runtime sim lane — the catalog answers from fixtures (see sim.go).
+	Sim bool
 
 	mu      sync.Mutex
 	rootFor string    // settings fingerprint the cached root belongs to
@@ -89,6 +91,9 @@ func (s *Service) config(ctx context.Context) (settings.Opds, error) {
 	cfg := settings.Load(ctx, s.Settings, settings.KeyOpds, settings.DefaultOpds())
 	cfg.URL = strings.TrimRight(strings.TrimSpace(cfg.URL), "/")
 	if cfg.URL == "" {
+		if s.Sim { // the sim lane answers from fixtures even unconfigured
+			return cfg, nil
+		}
 		return cfg, errNotConfigured
 	}
 	if !strings.HasPrefix(cfg.URL, "http://") && !strings.HasPrefix(cfg.URL, "https://") {
@@ -144,6 +149,9 @@ func httpClient(cfg settings.Opds) *http.Client {
 // caching it on a miss. Unlike the module, failures are not cached: a catalog
 // that was unreachable gets retried on the next call.
 func (s *Service) ensureRoot(ctx context.Context, hc *http.Client, cfg settings.Opds) (*rootFeed, error) {
+	if s.Sim {
+		return s.simRoot(cfg), nil
+	}
 	fp := fingerprint(cfg)
 
 	s.mu.Lock()
@@ -154,7 +162,7 @@ func (s *Service) ensureRoot(ctx context.Context, hc *http.Client, cfg settings.
 	}
 	s.mu.Unlock()
 
-	feed, err := fetchFeed(ctx, hc, cfg, cfg.URL)
+	feed, err := s.fetchFeed(ctx, hc, cfg, cfg.URL)
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +267,10 @@ func fetch(ctx context.Context, hc *http.Client, cfg settings.Opds, rawURL strin
 
 // fetchFeed fetches and parses one Atom feed. Non-UTF-8 charset declarations
 // pass the bytes through undecoded (stdlib-only house rule; UTF-8 is native).
-func fetchFeed(ctx context.Context, hc *http.Client, cfg settings.Opds, rawURL string) (*atomFeed, error) {
+func (s *Service) fetchFeed(ctx context.Context, hc *http.Client, cfg settings.Opds, rawURL string) (*atomFeed, error) {
+	if s.Sim {
+		return s.simFetch(cfg, rawURL), nil
+	}
 	body, err := fetch(ctx, hc, cfg, rawURL)
 	if err != nil {
 		return nil, err

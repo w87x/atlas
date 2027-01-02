@@ -50,6 +50,9 @@ type Bot struct {
 	// Connect builds the Discord connection for a token and returns the bot's username
 	// (tests swap in a fake so no real token is needed).
 	Connect func(ctx context.Context, token string) (Conn, string, error)
+	// Sim: the runtime sim lane — notices land in the logs instead of the wire
+	// and the connection is never dialed.
+	Sim bool
 
 	mu        sync.Mutex
 	state     string
@@ -135,6 +138,9 @@ func (b *Bot) dial(ctx context.Context, token string) (Conn, string, error) {
 
 // Test validates a token and returns the bot's username.
 func (b *Bot) Test(ctx context.Context, token string) (string, error) {
+	if b.Sim {
+		return "atlas-sim", nil
+	}
 	conn, user, err := b.dial(ctx, token)
 	if err != nil {
 		return "", err
@@ -185,7 +191,7 @@ func (b *Bot) setConn(c Conn) {
 func (b *Bot) serve(ctx context.Context, c Config, conn Conn) {
 	if err := conn.Open(ctx, func(ev Event) { b.handle(ctx, conn, ev) }); err != nil {
 		b.set("error", scrub(c.Token, err).Error())
-		sleep(ctx, 15 * time.Second) // back off, then let the outer loop re-validate the token
+		sleep(ctx, 15*time.Second) // back off, then let the outer loop re-validate the token
 		return
 	}
 	for ctx.Err() == nil {
@@ -530,6 +536,10 @@ func (b *Bot) Notice(ctx context.Context, n agent.Notice) { _, _ = b.Deliver(ctx
 // Deliver is Notice that says what actually happened, so an agent asking for a topic is told the truth: where the
 // message went, or why it did not go where it was asked to.
 func (b *Bot) Deliver(ctx context.Context, n agent.Notice) (string, error) {
+	if b.Sim { // the sim lane's channel: the notice lands in the logs
+		b.logf("info", "notice (simulated) %s: %s", n.Agent, n.Text)
+		return "discord (simulated)", nil
+	}
 	c, conn, ok := b.active(ctx)
 	if !ok {
 		return "", fmt.Errorf("%w: Discord is disabled, has no owner set, or the bot is offline", agent.ErrSinkInactive)

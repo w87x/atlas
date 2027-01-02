@@ -180,6 +180,9 @@ func meta(r apiResult) string {
 // search merges one indexer's or all indexers' results, applies the
 // min_seeders filter, sorts by seeders descending and caps at limit.
 func (s *Service) search(ctx context.Context, hc *http.Client, cfg settings.Jackett, p searchParams) ([]apiResult, []string, error) {
+	if s.Sim {
+		return s.simSearch(p), nil, nil
+	}
 	var results []apiResult
 	var warnings []string
 	if p.indexer != "" && p.indexer != "all" {

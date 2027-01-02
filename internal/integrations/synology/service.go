@@ -27,6 +27,8 @@ import (
 type Service struct {
 	Settings *settings.Store
 	Links    *linkstore.Store
+	// Sim: the runtime sim lane — the NAS answers from fixtures (see sim.go).
+	Sim bool
 
 	mu  sync.Mutex
 	key string     // settings generation the client was built from
@@ -60,6 +62,25 @@ func periodKey(cfg settings.Synology) string {
 // counts rapid successive ones).
 func (s *Service) client(ctx context.Context) (*dsmClient, error) {
 	cfg := s.cfg(ctx)
+	if s.Sim {
+		// The simulated NAS: the same client shape, answering from fixtures —
+		// no discovery, no login, and no session to log out of.
+		base := strings.TrimRight(strings.TrimSpace(cfg.URL), "/")
+		if base == "" {
+			base = "https://nas.sim.local"
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.cl == nil || s.key != simClientKey {
+			c := newDSMClient(cfg, base, nil)
+			c.sim = true
+			// ds_complete gates on this API being present; the sim client
+			// carries it so the gate passes (dsAPI still falls back to DS1).
+			c.apiMap["SYNO.DownloadStation2.Task.Complete"] = apiInfo{Path: "DownloadStation/entry.cgi", MaxVersion: 2}
+			s.cl, s.key = c, simClientKey
+		}
+		return s.cl, nil
+	}
 	if strings.TrimSpace(cfg.URL) == "" || strings.TrimSpace(cfg.Account) == "" {
 		return nil, errors.New("no Synology NAS configured (Settings → Synology)")
 	}

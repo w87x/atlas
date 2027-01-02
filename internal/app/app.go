@@ -26,6 +26,7 @@ import (
 	"atlas/internal/search"
 	"atlas/internal/secrets"
 	"atlas/internal/settings"
+	"atlas/internal/simulation"
 	"atlas/internal/tasks"
 	"atlas/internal/tasksum"
 	"atlas/internal/textutil"
@@ -37,11 +38,15 @@ import (
 // (see .github/workflows/release.yml); a plain `go build` keeps this default. The number is
 // bumped as we build: a shipped feature round bumps the minor, a fix round the patch — the
 // status bar shows it, so what is running is always one glance away.
-var Version = "0.47.0"
+var Version = "0.48.0"
 
 type App struct {
 	Cfg *config.Config
 	Hub *hub.Hub
+	// Simulated: the runtime sim lane (ATLAS_SIMULATION=true) — integrations
+	// answer from fixtures, the database is the simulation's own, and the UI
+	// wears a visible label so the world is never mistaken for the live one.
+	Simulated bool
 
 	live liveFeed // tails of in-flight runs, for windows that join mid-run (see livefeed.go)
 
@@ -151,6 +156,13 @@ func (a *App) Connect(ctx context.Context, dsn string) (err error) {
 
 func (a *App) build(ctx context.Context) error {
 	a.startupStage("Starting services", "")
+	a.Simulated = simulation.Enabled()
+	// the database says which world it belongs to, once: a simulated instance
+	// must not pick up the live one and the live one must not pick up a
+	// simulated one (see internal/simulation)
+	if err := simulation.EnsureMode(ctx, a.DB.Pool, a.Simulated); err != nil {
+		return err
+	}
 	a.Settings = settings.New(a.DB.Pool)
 	a.LLM = llm.NewRouter(a.DB.Pool, a.Settings)
 	a.Tools = tools.NewRegistry(a.DB.Pool)
@@ -205,7 +217,8 @@ func (a *App) build(ctx context.Context) error {
 	tasksum.RegisterTools(a.Tools, a.TaskSum)
 	secrets.RegisterTools(a.Tools, a.Secrets)
 	a.Downloads, a.Processes = builtin.Register(a.Tools, builtin.Deps{DB: a.DB.Pool, Settings: a.Settings, LLM: a.LLM, DataDir: a.Cfg.DataDir, Emit: a.Emit,
-		Notify: func(ctx context.Context, ag, text string) { a.Engine.Notify(ctx, agent.Notice{Agent: ag, Text: text}) }})
+		Notify:       func(ctx context.Context, ag, text string) { a.Engine.Notify(ctx, agent.Notice{Agent: ag, Text: text}) },
+		RememberRepo: a.Memory.StoreRepoFacts})
 	a.Engine.SaveImage = func(ctx context.Context, name, mime string, data []byte) (int64, error) {
 		art, err := builtin.SaveArtifact(ctx, builtin.Deps{DB: a.DB.Pool, DataDir: a.Cfg.DataDir, Emit: a.Emit}, name, mime, data, "user")
 		if err != nil {
@@ -712,6 +725,22 @@ func (a *App) memoryLoop(ctx context.Context) {
 			} else {
 				a.memJob("cross-check", off, false, nil)
 			}
+
+			// the person model: how to work with the user, learned from their own messages and their
+			// ratings of results. The pass keeps its own clock inside RefreshPersonModel — a profile
+			// less than a day old is left alone; person.refresh forces it.
+			a.memStage("refreshing the person model")
+			pt, perr := a.Engine.RefreshPersonModel(ctx, false)
+			if perr != nil {
+				a.Logf("warn", "memory", "person model refresh failed: %v", perr)
+			} else if pt != "" {
+				a.Logf("info", "memory", "person model refreshed (%d characters)", len([]rune(pt)))
+			}
+			summary := "fresh"
+			if pt != "" {
+				summary = fmt.Sprintf("%d characters", len([]rune(pt)))
+			}
+			a.memJob("person model", summary, pt != "", perr)
 
 			// dreaming: every extracted fact is checked ONCE against the very conversation it was
 			// extracted from — receipts are filed so nothing is re-checked, a fact its own

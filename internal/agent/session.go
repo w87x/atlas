@@ -131,6 +131,37 @@ func (s *SessionStore) Append(ctx context.Context, sessionID int64, m Msg) (int6
 	return id, err
 }
 
+// AppendBatch persists a group of messages as one transaction. A batch's tool results go in as a
+// unit — all durable or none — so a run that dies mid-write leaves every call of the batch
+// unanswered rather than half-answered, and the next run's dangling resolution has one clean shape
+// to close.
+func (s *SessionStore) AppendBatch(ctx context.Context, sessionID int64, ms []Msg) ([]int64, error) {
+	if len(ms) == 0 {
+		return nil, nil
+	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	ids := make([]int64, len(ms))
+	for i, m := range ms {
+		m = cleanMsg(m)
+		var tc []byte
+		if len(m.ToolCalls) > 0 {
+			tc, _ = json.Marshal(m.ToolCalls)
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO session_messages(session_id,role,content,tool_calls,tool_call_id,name,provenance,tainted,images)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, sessionID, m.Role, m.Content, tc, m.ToolCallID, m.Name, m.Provenance, m.Tainted, imgs(m.ImageIDs)).Scan(&ids[i]); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE sessions SET updated_at=now() WHERE id=$1`, sessionID); err != nil {
+		return nil, err
+	}
+	return ids, tx.Commit(ctx)
+}
+
 // Replace atomically rewrites a session's messages (used by compaction).
 func (s *SessionStore) Replace(ctx context.Context, sessionID int64, ms []Msg) ([]Msg, error) {
 	tx, err := s.db.Begin(ctx)

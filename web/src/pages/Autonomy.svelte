@@ -153,6 +153,10 @@
 <div class="pg">
   <div class="ctl">
     <Switch bind:checked={cfg.enabled} label="autonomy" onchange={saveCfg} />
+    <span class="sm mute" title="a window in which scheduled autonomy stays quiet: a job due inside it is held until the window closes and fires once, event firings wait for the next event after it. May cross midnight; empty = off.">quiet</span>
+    <span class="quiet-in" title="start (your time zone)"><Input size="sm" type="time" bind:value={cfg.quiet_start} onchange={saveCfg} disabled={!cfg.enabled} /></span>
+    <span class="sm mute">–</span>
+    <span class="quiet-in" title="end (your time zone)"><Input size="sm" type="time" bind:value={cfg.quiet_end} onchange={saveCfg} disabled={!cfg.enabled} /></span>
   </div>
   <Tabs tabs={[{ id: 'brief', label: 'Briefings', badge: briefBadge }, { id: 'cron', label: 'Schedules', badge: crons.length ? `${crons.length}${pendingProps.length ? ' · ' + pendingProps.length + '↑' : ''}` : '' }, { id: 'heart', label: 'Heartbeat' }]} bind:active={tab} />
 
@@ -350,6 +354,7 @@
   .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; flex: none;
     /* phone: one scrolling line instead of a tall wrapped block */ padding: 4px 8px; border: 1px solid var(--line); background: var(--bg-1); }
   .bar { display: flex; align-items: center; gap: 8px; flex: none; }
+  .quiet-in { width: 108px; flex: none; }
   tr.off td { opacity: 0.45; }
   .trig { display: inline-block; max-width: 30rem; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
   .body { padding: 18px clamp(14px, 4vw, 56px); display: flex; flex-direction: column; gap: 10px; overflow: auto; min-height: 0; flex: 1; }

@@ -288,6 +288,10 @@ func (s *Server) registerCore() {
 		if sm, err := a.TaskSum.Get(ctx, r.ID); err == nil {
 			out["summary"] = sm
 		}
+		// the task's meta row: the done-condition and its verdict, the rating, the handover note
+		if tm, err := a.Tasks.Meta(ctx, r.ID); err == nil && tm != nil {
+			out["meta"] = tm
+		}
 		// the task's own steps, open first then done — the checkpoints the run
 		// wrote for itself, shown under the task it advances
 		if a.Ext.Todo != nil {
@@ -302,6 +306,27 @@ func (s *Server) registerCore() {
 		ID int64 `json:"id"`
 	}) (bool, error) {
 		return true, a.Tasks.Acknowledge(ctx, r.ID)
+	})
+	// the task's done-condition: the line that says when it counts as done — the runner checks the
+	// final answer against it before accepting (task_meta.criteria; see the runner's done-condition
+	// pass). The user's half of the setting: the agent records it with task_done_when.
+	rpc(s, "tasks.done_when", func(ctx context.Context, r struct {
+		ID   int64  `json:"id"`
+		When string `json:"when"`
+	}) (bool, error) {
+		return true, a.Tasks.SetDoneCondition(ctx, r.ID, r.When)
+	})
+	// the user's thumbs on a finished result — the feedback the personality model reads back
+	rpc(s, "tasks.rate", func(ctx context.Context, r struct {
+		ID     int64  `json:"id"`
+		Rating int    `json:"rating"`
+		Note   string `json:"note"`
+	}) (bool, error) {
+		return true, a.Tasks.Rate(ctx, r.ID, r.Rating, r.Note)
+	})
+	// rebuild the working_with_user profile now, instead of waiting for the cycle's daily gate
+	rpc(s, "person.refresh", func(ctx context.Context, _ struct{}) (string, error) {
+		return a.Engine.RefreshPersonModel(ctx, true)
 	})
 	rpc(s, "tasks.answer", func(ctx context.Context, r struct {
 		ID     int64  `json:"id"`

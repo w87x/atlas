@@ -318,43 +318,6 @@ type anyItem struct {
 	Content string `json:"content"`
 }
 
-// ExtractAnySearch fetches page content via AnySearch's MCP "extract" tool.
-func ExtractAnySearch(ctx context.Context, c settings.Web, target string) (string, error) {
-	base := strings.TrimRight(c.AnySearchURL, "/")
-	if base == "" {
-		base = "https://api.anysearch.com"
-	}
-	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "extract", "arguments": map[string]any{"url": target}}})
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/mcp", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.AnySearchKey)
-	resp, err := apiClient(c, 60*time.Second).Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	var r struct {
-		Result struct {
-			Content []struct{ Type, Text string } `json:"content"`
-		} `json:"result"`
-		Error *struct{ Message string } `json:"error"`
-	}
-	if err := json.Unmarshal(readAll(resp.Body), &r); err != nil {
-		return "", err
-	}
-	if r.Error != nil {
-		return "", errors.New(r.Error.Message)
-	}
-	var parts []string
-	for _, b := range r.Result.Content {
-		if b.Type == "text" && b.Text != "" {
-			parts = append(parts, b.Text)
-		}
-	}
-	return strings.Join(parts, "\n"), nil
-}
-
 // ── Yandex Search API v2 (async operation) ─────────────────────────────────
 
 // yandexSearchURL is a variable so tests can point the provider at a local server.

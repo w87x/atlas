@@ -51,6 +51,7 @@ export const S = $state({
   notifs: { items: [], unread: 0 },
   llm: { active: 0, down: false, reason: '' }, // model calls in flight (any caller)
   mem: { step: '', at: 0 }, // the memory loop's current background stage ("" = idle) and when it began — the thinking wall shows it as its own tile
+  memflush: { at: 0, n: 0 }, // the last pre-compaction memory flush: when it happened and how many messages it harvested — the status bar pulses a memory LED for a few seconds after it
   paused: [], // tools the pain reflex has cut off for everyone: { tool, until, last }
   peekRun: null, // run whose live view is open (held by reference, so it outlives its removal from `runs`)
   onboardingOpen: false,
@@ -127,6 +128,7 @@ function replayTail(r, events) {
       else { r.buf = (r.buf + e.text).slice(-BUF); r.phase = e.kind === 'thinking' ? 'thinking' : 'acting'; }
     } else if (e.type === 'run.tool') { toolLines(r, e); timelineTool(r, e); recordToolActivity(S.activity, e, r); if (e.phase === 'start') r.phase = 'acting'; else if (e.phase === 'end') r.phase = 'thinking'; }
     else if (e.type === 'run.compacted') { r.buf += '\n⟲ context compacted\n'; timelineNote(r, '⟲ context compacted'); }
+    else if (e.type === 'run.dangling') { r.buf += `\n⟳ resolved ${e.resolved} interrupted tool call${e.resolved === 1 ? '' : 's'}\n`; timelineNote(r, '⟳ resolved interrupted tool calls'); }
   }
 }
 
@@ -177,6 +179,9 @@ function wire() {
   // shows it as a tile so a long background pass — digesting, dreaming — is no longer invisible;
   // a joining window syncs the stage from memory.status when it opens.
   on('memory.step', (e) => { S.mem.step = e.step || ''; S.mem.at = Date.now(); });
+  // Pre-compaction flush: a task or subtask session about to be compacted hands the head the summary
+  // is about to replace to the raw bank, message by message. The LED says so, briefly.
+  on('memory.flush', (e) => { S.memflush = { at: Date.now(), n: e.n || 0 }; });
   on('tool.paused', loadPaused);
   on('tool.resumed', loadPaused);
   on('llm.health', (e) => { S.llm.down = !!e.down; S.llm.reason = e.reason || ''; });
@@ -235,6 +240,14 @@ function wire() {
   on('run.usage', (e) => {
     const r = S.runs[e.run];
     if (r) Object.assign(r, { tokens_in: e.tokens_in, tokens_out: e.tokens_out, context: e.context, window: e.window, breakdown: e.breakdown || r.breakdown, _baseCtx: e.context, _estChars: 0 });
+  });
+  // the recovery half of a tool-call transaction: this run found tool calls its dead predecessor
+  // executed but never recorded, and resolved them (see dangling.go)
+  on('run.dangling', (e) => {
+    const r = S.runs[e.run];
+    if (!r) return;
+    r.buf += `\n⟳ resolved ${e.resolved} interrupted tool call${e.resolved === 1 ? '' : 's'}\n`;
+    timelineNote(r, '⟳ resolved interrupted tool calls');
   });
   // the planner pre-step's verdict for a turn: {kind: 'convo'|'task', title, steps}. Attached to the
   // run row whenever the row exists and held in the stash until it does; the chat shows a card for

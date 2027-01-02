@@ -750,9 +750,6 @@ func renderPage(p *Page, format string) (body, title string) {
 	return r.MD, r.Title
 }
 
-// RenderText renders a fetched page as plain readable text (used by watchers).
-func RenderText(p *Page) (string, string) { return renderPage(p, "text") }
-
 func archiveProvenance(page *Page) string {
 	stamp := page.ArchiveTimestamp
 	if stamp == "" {

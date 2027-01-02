@@ -111,8 +111,20 @@
     askNote = false; downNote = '';
     detail = await call('tasks.get', { id: t.id });
     if (detail) {
+      doneWhenDraft = detail.meta?.criteria || '';
       steps[t.id] = detail.todos || []; // the detail fetch is also the lazy step load for the tree
       detailOpen = true;
+    }
+  }
+  // the done-condition: the line that says when the task counts as done. The runner checks the
+  // final answer against it before accepting (the verdict badges the task above); the agent sets
+  // the same thing mid-run with task_done_when.
+  let doneWhenDraft = $state('');
+  async function saveDoneWhen(t) {
+    const when = doneWhenDraft.trim();
+    if (await call('tasks.done_when', { id: t.id, when })) {
+      detail.meta = { ...(detail.meta || {}), criteria: when, criteria_met: null, criteria_gap: '' };
+      toast(when ? 'Done-condition set — the answer will be checked against it' : 'Done-condition cleared');
     }
   }
   // a Today-page link sets S.selectedTask before navigating here; open it directly rather than making the
@@ -285,6 +297,12 @@
     {/if}
     <Breakdown b={detail.breakdown} />
     <Field label="Input"><pre>{t.input}</pre></Field>
+    <Field label="Done when">
+      <div class="row gap-8">
+        <input class="grow" bind:value={doneWhenDraft} placeholder="what must be true for this to count as done — the runner checks the final answer against it before accepting" onkeydown={(e) => e.key === 'Enter' && saveDoneWhen(t)} />
+        <Button size="sm" variant="ghost" title="Set from here or in chat — the agent records it with task_done_when; the verdict badges the task above" onclick={() => saveDoneWhen(t)}>{detail.meta?.criteria ? 'Update' : 'Set'}</Button>
+      </div>
+    </Field>
     {#if t.question}<Field label="Waiting for"><pre class="attn">{t.question}</pre></Field>{/if}
     {#if t.result}<details class="fold" open><summary>Result</summary><pre>{t.result}</pre></details>{/if}
     {#if detail.meta?.handover}<details class="fold"><summary>Handover note</summary><pre>{detail.meta.handover}</pre></details>{/if}

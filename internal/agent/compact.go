@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"atlas/internal/llm"
+	"atlas/internal/memory"
 	"atlas/internal/textutil"
 )
 
@@ -115,11 +116,67 @@ func (e *Engine) compact(ctx context.Context, spec RunSpec, sess *Session, histo
 		return e.persistCompaction(ctx, sess, ms)
 	}
 	head, tail := ms[:tailStart], ms[tailStart:]
+	e.flushHead(ctx, sess, head)
 	summary, tainted := e.summarize(ctx, head)
 	out := make([]Msg, 0, len(tail)+1)
 	out = append(out, Msg{Message: llm.Message{Role: "user", Content: summaryAttribution(tainted) + "\n" + summary}, Provenance: "system", Tainted: tainted})
 	out = append(out, tail...)
 	return e.persistCompaction(ctx, sess, out)
+}
+
+// flushHead harvests the head the compaction is about to fold into a summary: per-message rows in
+// the memory raw bank, digested by the distillation loop like any other conversation. The summary
+// keeps the shape of the head — goal, decisions, done — and drops the texture: established values,
+// names, the order things happened in. A task or subtask session is the rescue target because
+// nothing harvests it live: chat messages are remembered as they arrive (chatrun), so a chat
+// compaction would distil the same turns twice; task and subtask sessions are harvested nowhere
+// else, and the compaction is their only chance.
+//
+// The gate is the session kind, the cap keeps it to the newest slice (the oldest head is
+// summary fodder, folded once already), system-provenance messages are skipped (earlier summaries
+// and system notes — the compaction's own bookkeeping), and tool results ride as one brief line
+// each. A known grain: a later compaction re-harvests the previous tail, which sits in the new
+// head — the memory store's duplicate merge is the safety net there.
+func (e *Engine) flushHead(ctx context.Context, sess *Session, head []Msg) {
+	if e.Memory == nil || sess == nil || (sess.Kind != "task" && sess.Kind != "sub") {
+		return
+	}
+	const capMsgs = 120
+	if len(head) > capMsgs {
+		head = head[len(head)-capMsgs:]
+	}
+	n := 0
+	for _, m := range head {
+		if m.Provenance == "system" {
+			continue
+		}
+		var raw memory.RawMsg
+		switch m.Role {
+		case "user":
+			raw = memory.RawMsg{From: "user", To: sess.Agent, Text: m.Content}
+		case "assistant":
+			if m.Content == "" {
+				continue // a tool-calling turn speaks through its results, not its own text
+			}
+			raw = memory.RawMsg{From: sess.Agent, To: "user", Text: m.Content}
+		case "tool":
+			raw = memory.RawMsg{From: sess.Agent, To: "user", Text: "tool " + m.Name + " result: " + textutil.Brief(m.Content, 300)}
+		default:
+			continue
+		}
+		if strings.TrimSpace(raw.Text) == "" {
+			continue
+		}
+		raw.TaskID = sess.TaskID
+		raw.Agent = sess.Agent
+		raw.Tainted = m.Tainted
+		if err := e.Memory.AddRaw(ctx, raw); err == nil {
+			n++
+		}
+	}
+	if n > 0 && e.Emit != nil {
+		e.Emit("memory.flush", map[string]any{"n": n, "agent": sess.Agent})
+	}
 }
 
 func (e *Engine) persistCompaction(ctx context.Context, sess *Session, ms []Msg) ([]Msg, error) {

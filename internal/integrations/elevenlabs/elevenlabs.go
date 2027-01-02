@@ -31,6 +31,9 @@ type SaveFunc func(ctx context.Context, name, mime string, data []byte, by strin
 type Service struct {
 	Settings *settings.Store
 	Save     SaveFunc
+	// Sim: the runtime sim lane — generation answers with fixture media (see
+	// sim.go) instead of the API.
+	Sim bool
 	// Base overrides the API root (tests).
 	Base string
 	HTTP *http.Client
@@ -62,6 +65,9 @@ func (s *Service) client() *http.Client {
 
 // Configured reports whether an API key is set.
 func (s *Service) Configured(ctx context.Context) bool {
+	if s.Sim { // the simulated world has a voice and a wallet
+		return true
+	}
 	return strings.TrimSpace(s.cfg(ctx).APIKey) != ""
 }
 
@@ -173,6 +179,9 @@ func (s Subscription) Remaining() int64 { return max(0, s.Limit-s.Used) }
 
 // Subscription reads the plan and credit usage for key (empty → the saved key).
 func (s *Service) Subscription(ctx context.Context, key string) (*Subscription, error) {
+	if s.Sim {
+		return s.simSubscription(), nil
+	}
 	if key == "" {
 		var err error
 		if key, err = s.key(ctx); err != nil {
@@ -204,6 +213,9 @@ type Voice struct {
 
 // Voices lists the account's voices (cached for a few minutes).
 func (s *Service) Voices(ctx context.Context, key string) ([]Voice, error) {
+	if s.Sim {
+		return simVoices, nil
+	}
 	saved := key == "" // only the saved key's list is cached; a key typed into the settings form is just being tried
 	if key == "" {
 		s.mu.Lock()
@@ -323,6 +335,9 @@ func (s *Service) store(ctx context.Context, name, mime string, data []byte, by 
 
 // Speak turns text into an mp3 artifact.
 func (s *Service) Speak(ctx context.Context, text, voice, by string) (*Media, error) {
+	if s.Sim {
+		return s.simSpeak(ctx, text, voice, by)
+	}
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil, errors.New("nothing to say")
@@ -359,6 +374,9 @@ func (s *Service) Speak(ctx context.Context, text, voice, by string) (*Media, er
 
 // SoundEffect generates a sound from a description (durationS 0 → let the model decide).
 func (s *Service) SoundEffect(ctx context.Context, prompt string, durationS float64, by string) (*Media, error) {
+	if s.Sim {
+		return s.simSoundEffect(ctx, prompt, durationS, by)
+	}
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
 		return nil, errors.New("describe the sound")
@@ -393,6 +411,9 @@ func (s *Service) SoundEffect(ctx context.Context, prompt string, durationS floa
 // Image generates a picture. ElevenLabs' image API is asynchronous and needs a Pro plan (or above): on the
 // free plan the first call fails with a clear message.
 func (s *Service) Image(ctx context.Context, prompt, model, aspect, resolution, by string) (*Media, error) {
+	if s.Sim {
+		return s.simImage(ctx, prompt, by)
+	}
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
 		return nil, errors.New("describe the image")

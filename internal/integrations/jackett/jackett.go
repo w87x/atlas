@@ -46,6 +46,9 @@ const maxResponseBytes = 8 << 20
 type Service struct {
 	Settings *settings.Store
 	Links    *linkstore.Store
+	// Sim: the runtime sim lane — searches answer from fixtures (see sim.go)
+	// instead of a Jackett instance.
+	Sim bool
 
 	mu             sync.Mutex
 	cachedIndexers []struct{ ID, Name string }
@@ -59,6 +62,12 @@ func (s *Service) config(ctx context.Context) (settings.Jackett, error) {
 	cfg := settings.Load(ctx, s.Settings, settings.KeyJackett, settings.DefaultJackett())
 	cfg.URL = strings.TrimRight(strings.TrimSpace(cfg.URL), "/")
 	if cfg.URL == "" || strings.TrimSpace(cfg.APIKey) == "" {
+		if s.Sim { // the sim lane searches without a Jackett behind it
+			if cfg.TimeoutSeconds <= 0 {
+				cfg.TimeoutSeconds = defaultTimeoutSeconds
+			}
+			return cfg, nil
+		}
 		return cfg, errNotConfigured
 	}
 	if cfg.TimeoutSeconds <= 0 {
@@ -84,6 +93,9 @@ func httpClient(cfg settings.Jackett) *http.Client {
 // Indexers metadata instead. The result is cached for indexerCacheTTL, and a
 // settings change (different URL or API key) invalidates it immediately.
 func (s *Service) discover(ctx context.Context, cfg settings.Jackett) ([]struct{ ID, Name string }, error) {
+	if s.Sim {
+		return s.simDiscover(ctx, cfg)
+	}
 	fp := cfg.URL + "\x00" + cfg.APIKey
 
 	s.mu.Lock()

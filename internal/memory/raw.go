@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"atlas/internal/llm"
+	"atlas/internal/redact"
 )
 
 type RawMsg struct {
@@ -388,7 +389,13 @@ func (s *Service) distil(ctx context.Context, owner string, raws []rawRow, proje
 		fmt.Fprintf(&sb, "Existing project/domain banks (reuse one of these when a fact fits):\n%s\n\n", names)
 	}
 	for _, r := range raws {
+		// raw messages are staged conversation, secrets and all — a tool result with a key, a pasted token.
+		// Store() gates the facts that come back, but the prompt itself is egress: redact what the model
+		// reads and keep the bank's copy whole.
 		t := r.text
+		if clean, found := redact.Secrets(t); len(found) > 0 {
+			t = clean
+		}
 		if len(t) > 1500 {
 			t = t[:1500] + "…"
 		}
