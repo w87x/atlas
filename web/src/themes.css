@@ -505,6 +505,217 @@ body::after {
   mask-image: linear-gradient(to bottom, transparent calc(50vh - 6px), #000 calc(50vh - 6px), #000 calc(50vh + 6px), transparent calc(50vh + 6px));
 }
 
+/* ── Radar ─ the scope itself: range rings at fixed instrument distances, a sweep frozen mid-rotation
+   with its bright leading edge, blips and the short tails the sweep leaves behind them. Static wedges,
+   not a rotating element — a moving full-screen gradient repaints too slowly (see Tanzanite). ── */
+:root[data-theme='radar'] {
+  --rgb-fg: 85 255 154;
+  --rgb-accent: 255 193 77;
+  --rgb-attn: 255 106 77;
+  --rgb-warn: 255 230 109;
+
+  --bg: #020705;
+  --bg-1: #04100a;
+  --bg-2: #071a10;
+  --bg-3: #0b2818;
+  --bg-4: #103a22;
+  --line: #0d2b1c;
+  --line-2: #1d5233;
+  --line-3: #2e7d4d;
+
+  --fg: #55ff9a;
+  --fg-hi: #d9ffe8;
+  --fg-dim: #3ad17c;
+  --fg-mute: #2ba361;
+  --fg-faint: #1d6e42;
+
+  --ico: #58c4a8;
+  --ico-hi: #93e6cd;
+
+  /* target data blocks read as amber on the scope, like the track readouts of a real PPI */
+  --accent: #ffc14d;
+  --accent-hi: #ffd98f;
+  --accent-dim: #b8862e;
+  --accent-bg: #241a05;
+
+  --attn: #ff6a4d;
+  --attn-hi: #ffa494;
+  --attn-dim: #a8452f;
+  --attn-bg: #230c07;
+
+  --warn: #ffe66d;
+  --warn-dim: #a89c40;
+  --warn-bg: #1d1b07;
+
+  /* standby lamps read as cockpit floodlight blue, apart from the amber accent */
+  --info: #56b4ff;
+
+  /* scope glass: flatter and darker than the mineral glass, a faint range-line etch */
+  --panel-bg:
+    repeating-linear-gradient(to bottom, transparent 0 5px, rgb(85 255 154 / 0.015) 5px 6px),
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-2) 88%, transparent), color-mix(in srgb, var(--bg-1) 82%, transparent));
+}
+:root[data-theme='radar'] body {
+  background:
+    /* blips, and the tails the sweep left behind them */
+    radial-gradient(circle 2.5px at 37% 41%, rgb(85 255 154 / 0.55) 0 98%, transparent 100%),
+    conic-gradient(from 205deg at 37% 41%, rgb(85 255 154 / 0.10), transparent 26deg),
+    radial-gradient(circle 2px at 64% 30%, rgb(85 255 154 / 0.4) 0 98%, transparent 100%),
+    conic-gradient(from 195deg at 64% 30%, rgb(85 255 154 / 0.08), transparent 22deg),
+    radial-gradient(circle 2px at 55% 74%, rgb(255 193 77 / 0.35) 0 98%, transparent 100%),
+    /* the sweep: a trailing wedge and its bright leading edge, frozen mid-rotation */
+    conic-gradient(from 208deg at 50% 58%, rgb(85 255 154 / 0.085), transparent 38deg),
+    conic-gradient(from 208deg at 50% 58%, rgb(85 255 154 / 0.28) 0deg 0.6deg, transparent 0.6deg),
+    /* the crosshair through the scope centre */
+    linear-gradient(to bottom, transparent calc(58vh - 0.5px), rgb(85 255 154 / 0.05) calc(58vh - 0.5px) calc(58vh + 0.5px), transparent calc(58vh + 0.5px)),
+    linear-gradient(to right, transparent calc(50vw - 0.5px), rgb(85 255 154 / 0.05) calc(50vw - 0.5px) calc(50vw + 0.5px), transparent calc(50vw + 0.5px)),
+    /* range rings at fixed instrument distances */
+    radial-gradient(circle at 50% 58%, transparent 89px, rgb(85 255 154 / 0.085) 89px 90px, transparent 90px),
+    radial-gradient(circle at 50% 58%, transparent 179px, rgb(85 255 154 / 0.07) 179px 180px, transparent 180px),
+    radial-gradient(circle at 50% 58%, transparent 269px, rgb(85 255 154 / 0.06) 269px 270px, transparent 270px),
+    radial-gradient(circle at 50% 58%, transparent 359px, rgb(85 255 154 / 0.05) 359px 360px, transparent 360px),
+    radial-gradient(circle at 50% 58%, transparent 449px, rgb(85 255 154 / 0.04) 449px 450px, transparent 450px),
+    /* the glow of the scope face from below */
+    radial-gradient(ellipse 90% 55% at 50% 112%, rgb(85 255 154 / 0.05), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* ── MFD ─ the two-tone display: everything the panel draws is amber on near-black — a moving map at
+   night with the active course, contour rings and waypoints. Red stays for the caution annunciators,
+   which is the only hue that breaks the two-tone. ── */
+:root[data-theme='mfd'] {
+  --rgb-fg: 255 176 0;
+  --rgb-accent: 255 194 77;
+  --rgb-attn: 255 90 61;
+  --rgb-warn: 255 224 102;
+
+  --bg: #0a0500;
+  --bg-1: #120a02;
+  --bg-2: #1a0f03;
+  --bg-3: #271705;
+  --bg-4: #382008;
+  --line: #2b1a06;
+  --line-2: #57350d;
+  --line-3: #8a5514;
+
+  --fg: #ffb000;
+  --fg-hi: #ffd9a0;
+  --fg-dim: #d18f00;
+  --fg-mute: #a36f00;
+  --fg-faint: #6b4800;
+
+  --ico: #cc9a4d;
+  --ico-hi: #edc98f;
+
+  /* the accent is the brighter amber of the interactive fields on the same phosphor */
+  --accent: #ffc24d;
+  --accent-hi: #ffe0a3;
+  --accent-dim: #b8842e;
+  --accent-bg: #241703;
+
+  --attn: #ff5a3d;
+  --attn-hi: #ffa191;
+  --attn-dim: #a83c28;
+  --attn-bg: #230b06;
+
+  --warn: #ffe066;
+  --warn-dim: #a8963f;
+  --warn-bg: #1d1806;
+
+  /* panel fields: the amber data fields of the display, ruled every few lines */
+  --panel-bg:
+    repeating-linear-gradient(to bottom, transparent 0 23px, rgb(255 176 0 / 0.02) 23px 24px),
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-2) 88%, transparent), color-mix(in srgb, var(--bg-1) 82%, transparent));
+}
+:root[data-theme='mfd'] body {
+  background:
+    /* waypoints: a ring with a centre dot */
+    radial-gradient(circle 1.2px at 31% 38%, rgb(255 176 0 / 0.5) 0 98%, transparent 100%),
+    radial-gradient(circle at 31% 38%, transparent 4px, rgb(255 176 0 / 0.3) 4px 5px, transparent 5px),
+    radial-gradient(circle 1.2px at 72% 64%, rgb(255 176 0 / 0.4) 0 98%, transparent 100%),
+    radial-gradient(circle at 72% 64%, transparent 4px, rgb(255 176 0 / 0.24) 4px 5px, transparent 5px),
+    /* contour rings, like a terrain overlay in the corner of the map */
+    repeating-radial-gradient(circle at 84% 80%, transparent 0 44px, rgb(255 176 0 / 0.05) 44px 45px),
+    /* the active course across the page, and the leg behind it */
+    linear-gradient(63deg, transparent calc(50% - 0.5px), rgb(255 176 0 / 0.13) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+    linear-gradient(112deg, transparent calc(37% - 0.5px), rgb(255 176 0 / 0.06) calc(37% - 0.5px) calc(37% + 0.5px), transparent calc(37% + 0.5px)),
+    /* panel light from above */
+    radial-gradient(ellipse 85% 42% at 50% -10%, rgb(255 176 0 / 0.06), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* ── NVG ─ night vision: blue-green phosphor through the grain of an image-intensifier tube, a bright
+   centre where the eye is and dark edges where the lens falls off. The grain is one 120 px noise tile
+   repeated over the field — small enough to rasterise once, unlike the full-screen feTurbulence graphs
+   that once hung Safari. Headings take a stencil face. ── */
+:root[data-theme='nvg'] {
+  --rgb-fg: 150 255 184;
+  --rgb-accent: 143 212 255;
+  --rgb-attn: 255 122 92;
+  --rgb-warn: 255 224 138;
+
+  --bg: #04080a;
+  --bg-1: #061014;
+  --bg-2: #09181d;
+  --bg-3: #0d242b;
+  --bg-4: #12343d;
+  --line: #0e2a30;
+  --line-2: #1d525c;
+  --line-3: #2d7d8a;
+
+  --fg: #96ffb8;
+  --fg-hi: #e2ffec;
+  --fg-dim: #6fe096;
+  --fg-mute: #52b374;
+  --fg-faint: #367a4e;
+
+  --ico: #86c4b8;
+  --ico-hi: #bce8df;
+
+  /* the pale blue of the tube's own glow — apart from MFD amber, close to nothing else here */
+  --accent: #8fd4ff;
+  --accent-hi: #c4e7ff;
+  --accent-dim: #5a93bd;
+  --accent-bg: #0a1a26;
+
+  --attn: #ff7a5c;
+  --attn-hi: #ffb4a1;
+  --attn-dim: #a84f3a;
+  --attn-bg: #230d08;
+
+  --warn: #ffe08a;
+  --warn-dim: #a89455;
+  --warn-bg: #1d1808;
+
+  --font-display: 'Saira Stencil One', 'JetBrains Mono', ui-monospace, monospace;
+
+  --panel-bg:
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-2) 86%, transparent), color-mix(in srgb, var(--bg-1) 78%, transparent));
+}
+:root[data-theme='nvg'] body {
+  background:
+    /* the bright centre of the tube and the falloff at its edges */
+    radial-gradient(ellipse 58% 52% at 50% 46%, rgb(150 255 184 / 0.055), transparent 72%),
+    radial-gradient(ellipse 96% 92% at 50% 50%, transparent 54%, rgb(0 0 0 / 0.5) 100%),
+    /* a wash of green light from the panel below */
+    radial-gradient(ellipse 90% 50% at 50% 112%, rgb(150 255 184 / 0.04), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+/* the grain: one noise tile repeated over the whole field, under everything */
+:root[data-theme='nvg'] body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E") repeat;
+}
+/* stencil lettering: the headings stop asking for a weight the face doesn't have */
+:root[data-theme='nvg'] :is(h1, h2, h3, h4) { font-weight: 400; letter-spacing: 0.06em; }
+
 /* ═══ Electronics family ═══ the workbench: glowing parts on dark panels. The family owns the parts of the
    design language that are not colour: the LEDs become glowing lamps with the faint warm flicker of a
    tube instead of the mineral swell (steady glow, not a hard blink — an electronics part glows, an
@@ -704,6 +915,193 @@ body::after {
     radial-gradient(ellipse 3% 6% at 66% 78%, rgb(255 176 84 / 0.12), transparent 70%),
     /* panel light from above */
     radial-gradient(ellipse 90% 40% at 50% -10%, rgb(180 130 240 / 0.05), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* ── CRT ─ a P1 green monitor: the beam's raster over everything, phosphor bloom, the vignette of
+   curved glass, and pixel headings in VT323. Two-tone discipline — the accent is a brighter green, not
+   a second hue; attention is the amber caution lamp of an old terminal. ── */
+:root[data-theme='crt'] {
+  --rgb-fg: 69 255 125;
+  --rgb-accent: 157 255 196;
+  --rgb-attn: 255 179 71;
+  --rgb-warn: 255 230 109;
+
+  --bg: #030805;
+  --bg-1: #051009;
+  --bg-2: #081a0e;
+  --bg-3: #0c2814;
+  --bg-4: #113a1d;
+  --line: #0d2b17;
+  --line-2: #1d5230;
+  --line-3: #2e7d4a;
+
+  --fg: #45ff7d;
+  --fg-hi: #ccffdd;
+  --fg-dim: #33cc66;
+  --fg-mute: #27994d;
+  --fg-faint: #1a6634;
+
+  --ico: #58c48f;
+  --ico-hi: #93e6bb;
+
+  /* two-tone: the accent is the brighter green of selected fields, not a second hue */
+  --accent: #9dffc4;
+  --accent-hi: #d4ffe4;
+  --accent-dim: #5fbf85;
+  --accent-bg: #07231a;
+
+  --attn: #ffb347;
+  --attn-hi: #ffd699;
+  --attn-dim: #b57a2a;
+  --attn-bg: #221503;
+
+  --warn: #ffe66d;
+  --warn-dim: #a89c40;
+  --warn-bg: #1d1b07;
+
+  --font-display: 'VT323', 'JetBrains Mono', ui-monospace, monospace;
+
+  /* panels are the monitor's glass: the scanline etch runs over them too */
+  --panel-bg:
+    repeating-linear-gradient(to bottom, transparent 0 2px, rgb(69 255 125 / 0.025) 2px 3px),
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-2) 88%, transparent), color-mix(in srgb, var(--bg-1) 82%, transparent));
+}
+:root[data-theme='crt'] body {
+  background:
+    /* the raster: one dark line every three, the beam's footprint */
+    repeating-linear-gradient(to bottom, rgb(0 0 0 / 0.17) 0 1px, transparent 1px 3px),
+    /* phosphor bloom where the beam lingers */
+    radial-gradient(ellipse 70% 55% at 50% 38%, rgb(69 255 125 / 0.05), transparent 70%),
+    /* the vignette of curved glass: the corners fall away into black */
+    radial-gradient(ellipse 104% 98% at 50% 50%, transparent 56%, rgb(0 0 0 / 0.46) 100%),
+    /* a wash of green light from the panel below */
+    radial-gradient(ellipse 90% 45% at 50% 112%, rgb(69 255 125 / 0.045), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+/* VT323 has a single weight; the headings stop asking for one they don't have */
+:root[data-theme='crt'] :is(h1, h2, h3, h4) { font-weight: 400; }
+
+/* ── LED ─ red segments on black: an alarm clock at three in the morning. Everything the display shows
+   is red; the accent is the green standby lamp beside it, the only cool colour on the faceplate. The
+   clock runs in DSEG7, a real seven-segment face vendored under src/fonts. ── */
+:root[data-theme='led'] {
+  --rgb-fg: 255 68 51;
+  --rgb-accent: 69 224 124;
+  --rgb-attn: 255 179 71;
+  --rgb-warn: 255 224 102;
+
+  --bg: #070302;
+  --bg-1: #0e0605;
+  --bg-2: #150a08;
+  --bg-3: #20100c;
+  --bg-4: #2e1711;
+  --line: #26110d;
+  --line-2: #4d211a;
+  --line-3: #7a3327;
+
+  --fg: #ff4433;
+  --fg-hi: #ff9d8f;
+  --fg-dim: #d13527;
+  --fg-mute: #a32a1f;
+  --fg-faint: #6e1d15;
+
+  --ico: #cc7a6a;
+  --ico-hi: #eda99c;
+
+  /* the green standby lamp */
+  --accent: #45e07c;
+  --accent-hi: #9cf2bc;
+  --accent-dim: #2e9c56;
+  --accent-bg: #06230f;
+
+  --attn: #ffb347;
+  --attn-hi: #ffd699;
+  --attn-dim: #b57a2a;
+  --attn-bg: #221503;
+
+  --warn: #ffe066;
+  --warn-dim: #a8963f;
+  --warn-bg: #1d1806;
+
+  --font-seg: 'DSEG7', 'JetBrains Mono', ui-monospace, monospace;
+
+  --panel-bg:
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-2) 88%, transparent), color-mix(in srgb, var(--bg-1) 82%, transparent));
+}
+:root[data-theme='led'] body {
+  background:
+    /* light leaking from the display below the frame */
+    radial-gradient(ellipse 75% 30% at 50% 110%, rgb(255 68 51 / 0.09), transparent 70%),
+    /* a warm room light from above */
+    radial-gradient(ellipse 90% 32% at 50% -8%, rgb(255 120 90 / 0.035), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+/* the clock is a segment display now: bigger, spaced, in DSEG7 */
+:root[data-theme='led'] .clock { font-size: 12.5px; letter-spacing: 0.05em; }
+
+/* ── Carbon ─ the resistor on the bench: a kraft-paper body, the colour bands near one end, gold for
+   the tolerance ring. The bands are fixed-px stripes at the left edge — the end of a resistor leaning
+   into the frame — and the body's cylinder shading runs over the whole field. ── */
+:root[data-theme='carbon'] {
+  --rgb-fg: 227 201 162;
+  --rgb-accent: 232 179 77;
+  --rgb-attn: 255 106 77;
+  --rgb-warn: 255 210 77;
+
+  --bg: #16100a;
+  --bg-1: #1d150d;
+  --bg-2: #261c11;
+  --bg-3: #352717;
+  --bg-4: #4a3620;
+  --line: #2e2113;
+  --line-2: #574023;
+  --line-3: #856437;
+
+  --fg: #e3c9a2;
+  --fg-hi: #fff3dd;
+  --fg-dim: #c4a678;
+  --fg-mute: #9c8158;
+  --fg-faint: #66533a;
+
+  --ico: #b8a184;
+  --ico-hi: #ddcdb4;
+
+  /* gold: the tolerance band, and the working accent */
+  --accent: #e8b34d;
+  --accent-hi: #ffd98f;
+  --accent-dim: #a87e2e;
+  --accent-bg: #241a05;
+
+  --attn: #ff6a4d;
+  --attn-hi: #ffa494;
+  --attn-dim: #a8452f;
+  --attn-bg: #230c07;
+
+  --warn: #ffd24d;
+  --warn-dim: #a8873a;
+  --warn-bg: #1d1606;
+
+  /* panels are the body itself: kraft with faint mould lines running along it */
+  --panel-bg:
+    repeating-linear-gradient(0deg, transparent 0 10px, rgb(227 201 162 / 0.018) 10px 11px),
+    linear-gradient(155deg, color-mix(in srgb, var(--bg-2) 82%, transparent), color-mix(in srgb, var(--bg-1) 70%, transparent) 55%, color-mix(in srgb, var(--bg-1) 78%, transparent));
+}
+:root[data-theme='carbon'] body {
+  background:
+    /* the colour bands near one end: brown, red, orange, and the gold tolerance ring */
+    linear-gradient(90deg,
+      transparent 0 58px, rgb(122 74 38 / 0.12) 58px 72px, transparent 72px 102px,
+      rgb(178 62 44 / 0.12) 102px 116px, transparent 116px 146px,
+      rgb(208 108 44 / 0.12) 146px 160px, transparent 160px 190px,
+      rgb(232 179 77 / 0.14) 190px 204px, transparent 204px),
+    /* the cylinder shading of the body: light on top, shadow under the curve */
+    linear-gradient(180deg, rgb(255 240 210 / 0.03) 0%, transparent 30%, transparent 70%, rgb(0 0 0 / 0.16) 100%),
+    /* bench light from above */
+    radial-gradient(ellipse 85% 42% at 50% -10%, rgb(227 201 162 / 0.04), transparent 60%),
     var(--bg);
   background-attachment: fixed;
 }

@@ -57,6 +57,10 @@
   --glow-err: 0 0 5px rgb(var(--rgb-err) / 0.55), 0 0 14px rgb(var(--rgb-err) / 0.22);
 
   --font: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  /* per-theme faces for the parts that are not body text: headings read --font-display, numeric readouts
+     --font-seg. Both default to the mono; CRT and NVG swap the display face, LED the segment face. */
+  --font-display: var(--font);
+  --font-seg: var(--font);
   --fs: 12.5px;
   --fs-sm: 11px;
   --fs-lg: 14.5px;
@@ -78,6 +82,14 @@ html { touch-action: manipulation; overscroll-behavior: none; -webkit-tap-highli
   src: url('@fortawesome/fontawesome-free/webfonts/fa-solid-900.woff2') format('woff2');
 }
 .fa { font-family: 'FA'; font-weight: 900; font-style: normal; line-height: 1; display: inline-block; text-align: center; }
+/* seven-segment numerals for the LED theme's readouts, vendored under src/fonts (SIL OFL 1.1, © keshikan) */
+@font-face {
+  font-family: 'DSEG7';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('./fonts/DSEG7Classic-Regular.woff2') format('woff2');
+}
 
 body {
   /* soft gradients plus a fine ½ cm grid (19 px) */
@@ -94,8 +106,10 @@ body {
 ::selection { background: var(--fg); color: var(--bg); }
 a { color: var(--accent-hi); text-decoration: none; }
 a:hover { text-decoration: underline; }
-h1, h2, h3, h4 { margin: 0; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fg-hi); }
+h1, h2, h3, h4 { margin: 0; font-family: var(--font-display); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fg-hi); }
 h1 { font-size: 16px; } h2 { font-size: 14px; } h3 { font-size: 12.5px; } h4 { font-size: 11.5px; color: var(--fg-dim); }
+/* numeric readouts take the theme's segment face (DSEG7 under LED; the rest default to the mono) */
+.clock { font-family: var(--font-seg); }
 p { margin: 0 0 6px; }
 code, pre, kbd { font-family: var(--font); }
 code { background: var(--bg-3); padding: 0 4px; border-radius: var(--r); color: var(--fg-hi); }
