@@ -25,9 +25,15 @@ export const THEMES = [
   { id: 'moonstone', family: 'mineral', name: 'Moonstone', blurb: 'milky blue-white with a slow floating sheen', swatch: ['#090c14', '#d6def5', '#5a6b96', '#8fa8ff'] },
   { id: 'obsidian', family: 'mineral', name: 'Obsidian', blurb: 'volcanic glass: neutral greys, cool cyan', swatch: ['#060606', '#d4d4d8', '#5b5e66', '#44d9e6'] },
   { id: 'hud', family: 'avionics', name: 'HUD', blurb: 'phosphor green symbology on cockpit glass', swatch: ['#020606', '#3dff8f', '#ffb347', '#ff5a4d'] },
+  { id: 'radar', family: 'avionics', name: 'Radar', blurb: 'PPI scope: range rings, a slow sweep, blips with tails on night glass', swatch: ['#020705', '#55ff9a', '#ffc14d', '#ff6a4d'] },
+  { id: 'mfd', family: 'avionics', name: 'MFD', blurb: 'two-tone amber display: course line, contour rings, waypoints', swatch: ['#0a0500', '#ffb000', '#ffc24d', '#ff5a3d'] },
+  { id: 'nvg', family: 'avionics', name: 'NVG', blurb: 'night vision: blue-green phosphor through grain, a bright centre', swatch: ['#04080a', '#96ffb8', '#8fd4ff', '#ff7a5c'] },
   { id: 'nixie', family: 'electronics', name: 'Nixie', blurb: 'neon digits glowing in glass tubes on a dark faceplate', swatch: ['#0a0605', '#ff8f3f', '#57e0a8', '#ff6a52'] },
   { id: 'copper', family: 'electronics', name: 'Copper', blurb: 'bare board: solder-mask green, copper traces, silkscreen white', swatch: ['#071009', '#dba57c', '#dde6dd', '#ff5a4d'] },
   { id: 'valve', family: 'electronics', name: 'Valve', blurb: 'violet glass over an amber filament, warm and glowing', swatch: ['#0b0608', '#c99bf2', '#ffb054', '#ff5a4d'] },
+  { id: 'crt', family: 'electronics', name: 'CRT', blurb: 'P1 green monitor: scanlines, bloom, pixel headings', swatch: ['#030805', '#45ff7d', '#9dffc4', '#ffb347'] },
+  { id: 'led', family: 'electronics', name: 'LED', blurb: 'red segments on black — an alarm clock at three in the morning', swatch: ['#070302', '#ff4433', '#45e07c', '#ffb347'] },
+  { id: 'carbon', family: 'electronics', name: 'Carbon', blurb: 'resistor body: kraft, colour bands, a gold tolerance ring', swatch: ['#16100a', '#e3c9a2', '#e8b34d', '#ff5a4d'] },
 ];
 // names used by earlier versions
 const LEGACY = { terminal: 'emerald', cobalt: 'cobaltite' };

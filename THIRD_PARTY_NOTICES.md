@@ -1,8 +1,9 @@
 # Third-party notices
 
 PRISM itself is MIT-licensed (see `LICENSE`). It depends on the open-source components below, which keep their own
-licenses. Nothing is vendored into this repository; Go modules and npm packages are fetched at build time, and the
-built binary embeds the web UI together with the fonts listed here.
+licenses. Nothing is vendored into this repository except one font file (`web/src/fonts/DSEG7Classic-Regular.woff2`);
+Go modules and npm packages are fetched at build time, and the built binary embeds the web UI together with the
+fonts listed here.
 
 ## Go modules linked into the binary
 
@@ -22,6 +23,9 @@ built binary embeds the web UI together with the fonts listed here.
 |---|---|---|
 | svelte, vite, @sveltejs/vite-plugin-svelte | MIT | build tooling / compiled into the UI |
 | @fontsource/jetbrains-mono | OFL-1.1 | JetBrains Mono, © The JetBrains Mono Project Authors |
+| @fontsource/vt323 | OFL-1.1 | VT323, © The VT323 Project Authors |
+| @fontsource/saira-stencil-one | OFL-1.1 | Saira Stencil One, © The Saira Project Authors |
+| DSEG7 Classic (vendored woff2, `web/src/fonts`) | OFL-1.1 | DSEG, © keshikan — license in `web/src/fonts/DSEG-LICENSE.txt` |
 | @fortawesome/fontawesome-free | CC-BY-4.0 (icons), OFL-1.1 (fonts), MIT (code) | © Fonticons, Inc.; https://fontawesome.com/license/free |
 
 ## Runtime tools PRISM can call (not bundled)
