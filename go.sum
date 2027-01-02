@@ -56,8 +56,8 @@ github.com/stretchr/testify v1.3.0/go.mod h1:M5WIy9Dh21IEIfnGCwXGc5bZfKNJtfHm1UV
 github.com/stretchr/testify v1.7.0/go.mod h1:6Fq8oRcR53rry900zMqJjRRixrwX3KX962/h/Wwjteg=
 github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu7U=
 github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD981Nm4B6U=
-github.com/w87x/acf v0.2.0 h1:mgFba+yPiRbHb72jSeKYVGoQHKx0hb6yXWz10icIK1o=
-github.com/w87x/acf v0.2.0/go.mod h1:d2NPMh9eJMyPfumIcK44FdU/dx/xALTOni20xpHCpwI=
+github.com/w87x/acf v0.3.0 h1:vqSmAfWLvUj+VSkBwnZMZ3iL3Nr6vtT0wP/TEudgEt0=
+github.com/w87x/acf v0.3.0/go.mod h1:d2NPMh9eJMyPfumIcK44FdU/dx/xALTOni20xpHCpwI=
 github.com/w87x/wextract v0.3.1 h1:TFzLQm4BWoZpPwrmLdRCtQ7RAHdAdKFAc42tu/kIc7g=
 github.com/w87x/wextract v0.3.1/go.mod h1:AgFCrf44QxgiXreThaONVCK+2X/GY2aOd7nh5ggkZdk=
 github.com/w87x/ydl v0.4.0 h1:9VPb8KtkfwfYl90MOZiL7ZApAVowTznOaaszaFzO4Bw=
